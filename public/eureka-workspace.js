@@ -1,8 +1,8 @@
-/* EurekaWorld workspace (BUI-35): /workspace opens the AI's own EurekaWorld avatar workspace.
+/* EurekaWorld workspace (BUI-35): /eureka opens the headless avatar; /workspace attaches the actual Windows viewer.
    Preview = refreshing rendered snapshot (free), click = fullscreen, prompts drive the avatar. */
 (function(){
   'use strict';
-  const RX = /^\s*\/(workspace|eureka|eurekaworld)\b\s*/i;
+  const RX = /^\s*\/(eureka|eurekaworld)\b\s*/i;
   const tok = () => localStorage.getItem('lz.authToken') || '';
   const H = () => { const h = {'content-type':'application/json'}; const t = tok(); if (t) h['x-lz-token'] = t; return h; };
   const api = async (path, body, method) => {
@@ -39,7 +39,7 @@
     tile.scrollIntoView({behavior:'smooth', block:'center'});
     tile.querySelector('.ew-screen').onclick = openFs;
     tile.querySelector('.ew-full').onclick = openFs;
-    tile.querySelector('.ew-close').onclick = async () => { stopPolling(); try { await api('/api/eureka/stop', {}); } catch {} setStatus('Disconnected. Type /workspace to open it again.'); tile.classList.add('ew-off'); };
+    tile.querySelector('.ew-close').onclick = async () => { stopPolling(); try { await api('/api/eureka/stop', {}); } catch {} setStatus('Disconnected. Type /eureka to open it again.'); tile.classList.add('ew-off'); };
     tile.querySelector('.ew-form').onsubmit = e => { e.preventDefault(); const i = tile.querySelector('.ew-input'); const v = i.value.trim(); if (v) { i.value = ''; runPrompt(v); } };
     tile.querySelectorAll('.ew-chips button').forEach(b => b.onclick = () => runPrompt(b.dataset.p));
     tile.querySelector('.ew-linkbtn').onclick = linkAvatar;
@@ -131,7 +131,7 @@
         const s = await api('/api/eureka/state');
         serverLog = s.log || [];
         const dot = tile && tile.querySelector('.ew-dot'); if (dot) dot.className = 'ew-dot ew-' + (s.status || 'none');
-        if (s.status === 'offline' && Date.now() - startedAt > 20000) setStatus('Avatar went offline. Type /workspace to reconnect.');
+        if (s.status === 'offline' && Date.now() - startedAt > 20000) setStatus('Avatar went offline. Type /eureka to reconnect.');
         renderLog();
       } catch {}
     };
@@ -177,6 +177,136 @@
   window.addEventListener('click', e => {
     const b = e.target && e.target.closest && e.target.closest('#sendBtn'); if (!b) return;
     const ta = document.getElementById('prompt'); if (ta && RX.test(ta.value)) { e.preventDefault(); e.stopImmediatePropagation(); intercept(ta.value); }
+  }, true);
+
+
+  const WINDOWS = /^\s*\/workspace(?=\s|$)\s*/i;
+  let windowsTile = null, opening = false, working = false;
+  function fullscreen(card, on) {
+    const button = card.querySelector('.ew-win-full');
+    card.classList.toggle('ew-win-expanded', on);
+    button.textContent = on ? 'Exit fullscreen' : 'Fullscreen';
+    button.setAttribute('aria-expanded', String(on));
+    if (on && card.requestFullscreen) {
+      try { card.requestFullscreen().catch(() => {}); } catch {}
+    } else if (!on && document.fullscreenElement === card) {
+      try { document.exitFullscreen().catch(() => {}); } catch {}
+    }
+  }
+  document.addEventListener('fullscreenchange', () => {
+    if (windowsTile && !document.fullscreenElement && windowsTile.classList.contains('ew-win-expanded')) fullscreen(windowsTile, false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && windowsTile && windowsTile.classList.contains('ew-win-expanded')) fullscreen(windowsTile, false);
+  });
+  async function windowsAction(card, prompt) {
+    if (working || windowsTile !== card || !card.querySelector('iframe')) return;
+    working = true;
+    const log = card.querySelector('.ew-win-log');
+    const submit = card.querySelector('.ew-go');
+    log.textContent = 'Waiting for the Windows viewer…';
+    submit.disabled = true;
+    try {
+      const reply = await api('/api/eureka/windows/act', {prompt});
+      log.textContent = reply.message || 'The EurekaWorld viewer confirmed the action.';
+    } catch (e) { log.textContent = e.message; }
+    finally { working = false; submit.disabled = false; }
+  }
+  async function openWindows(code, prompt) {
+    const composer = code && document.getElementById('lc2In')?.closest('.lc2-box');
+    const chat = document.getElementById('messages');
+    if (!composer && !chat) return;
+    if (opening) return;
+    if (windowsTile?.isConnected && windowsTile.querySelector('iframe')) {
+      windowsTile.scrollIntoView({block:'nearest'});
+      if (prompt) windowsAction(windowsTile,prompt);
+      return;
+    }
+    if (windowsTile) windowsTile.remove();
+    const card = windowsTile = el('<section class="ew-tile ew-win" role="region" aria-label="Windows EurekaWorld Workspace">'+
+      '<header class="ew-head"><b>Windows · EurekaWorld</b><span class="ew-sp"></span><button class="ew-btn ew-win-full" type="button" aria-expanded="false" disabled>Fullscreen</button><button class="ew-btn ew-win-close" type="button">Close</button></header>'+
+      '<div class="ew-win-preview"><p class="ew-win-status" role="status">Connecting to the dedicated Windows viewer…</p></div>'+
+      '<p class="ew-win-log" role="status" aria-live="polite"></p>'+
+      '<form class="ew-form" hidden><input class="ew-input" aria-label="EurekaWorld command" placeholder="Walk forward 2 meters" maxlength="100"><button class="ew-go" type="submit">Run</button></form></section>');
+    if (composer) composer.before(card); else chat.append(card);
+    card.scrollIntoView({block:'nearest'});
+    const status = card.querySelector('.ew-win-status');
+    const full = card.querySelector('.ew-win-full');
+    const form = card.querySelector('form');
+    card.querySelector('.ew-win-close').onclick = async () => {
+      if (opening) return;
+      const close = card.querySelector('.ew-win-close');
+      const attached = !!card.querySelector('iframe');
+      fullscreen(card, false);
+      card.querySelector('iframe')?.remove();
+      full.disabled = true;
+      form.hidden = true;
+      close.disabled = true;
+      if (attached) try { await api('/api/eureka/windows/close', {}); }
+      catch (e) {
+        status.hidden = false;
+        status.textContent = e.message;
+        close.disabled = false;
+        return;
+      }
+      if (windowsTile === card) windowsTile = null;
+      card.remove();
+    };
+    full.onclick = () => fullscreen(card, !card.classList.contains('ew-win-expanded'));
+    form.onsubmit = event => {
+      event.preventDefault();
+      const input = form.querySelector('input');
+      const value = input.value.trim();
+      if (value && !working) { input.value = ''; windowsAction(card, value); }
+    };
+    if (!tok()) { status.textContent = 'Sign in with the verified owner account to use the Windows Workspace.'; return; }
+    opening = true;
+    try {
+      const session = await api('/api/eureka/windows/open', {});
+      if (!card.isConnected) {
+        await api('/api/eureka/windows/close', {}).catch(() => {});
+        return;
+      }
+      const src = new URL(session.previewUrl);
+      if (src.protocol !== 'https:' || src.origin === location.origin) throw new Error('The Windows preview URL is invalid.');
+      const frame = document.createElement('iframe');
+      frame.title = 'Live EurekaWorld Windows viewer';
+      frame.referrerPolicy = 'no-referrer';
+      frame.sandbox = 'allow-scripts allow-same-origin';
+      frame.src = src.href;
+      status.hidden = true;
+      card.querySelector('.ew-win-preview').appendChild(frame);
+      form.hidden = false;
+      full.disabled = false;
+      if (prompt) windowsAction(card,prompt);
+    } catch (e) { status.hidden = false; status.textContent = e.message; }
+    finally { opening = false; }
+  }
+
+  function consumeWindows(input) {
+    const command = input.value.replace(WINDOWS, '').trim();
+    const menu = document.getElementById('slashMenu'); if (menu) menu.hidden = true;
+    input.value = '';
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+    openWindows(input.id === 'lc2In', command);
+  }
+  window.addEventListener('keydown', e => {
+    const input = e.target;
+    if (!input || !['prompt','lc2In'].includes(input.id) || e.key !== 'Enter' || e.shiftKey || e.isComposing || !WINDOWS.test(input.value)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); consumeWindows(input);
+  }, true);
+  window.addEventListener('submit', e => {
+    if (e.target?.id !== 'composer') return;
+    const input = document.getElementById('prompt');
+    if (!input || !WINDOWS.test(input.value)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); consumeWindows(input);
+  }, true);
+  window.addEventListener('click', e => {
+    const button = e.target?.closest?.('#sendBtn,.lc2-box [data-act="send"]');
+    if (!button) return;
+    const input = document.getElementById(button.id === 'sendBtn' ? 'prompt' : 'lc2In');
+    if (!input || !WINDOWS.test(input.value)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); consumeWindows(input);
   }, true);
 
   window.LZEureka = { open, runPrompt, uploadLsl: (code, scriptName, target) => api('/api/eureka/upload-lsl', {code, scriptName, target}) };

@@ -38,6 +38,11 @@ export function parseEurekaWindowCommand(input: unknown) {
 export function registerEurekaWindowsRoutes(app: express.Express, helpers: { getAuthUser: (req: express.Request) => AccountRecord | undefined | null }) {
   function owner(req: express.Request, res: express.Response) {
     res.set('Cache-Control', 'no-store');
+    // Require an explicit session header; browser cross-site forms cannot supply it.
+    if (!req.get('x-lz-token')?.trim()) {
+      res.status(401).json({error: 'Sign in with the verified owner account to use the Windows Workspace.'});
+      return null;
+    }
     const user = helpers.getAuthUser(req);
     if (!user || sanitizeAccount(user).ownerGoogleAdmin !== true) {
       res.status(user ? 403 : 401).json({error: 'Sign in with the verified owner account to use the Windows Workspace.'});

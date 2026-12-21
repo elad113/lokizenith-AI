@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/cloud-run-preview.yml']
+    paths: ['.github/workflows/cloud-run-preview.yml', 'Dockerfile', 'package.json', 'package-lock.json', '.npmrc']
 
 permissions: {}
 

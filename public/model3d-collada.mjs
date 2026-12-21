@@ -83,14 +83,15 @@ export async function packCollada(THREE, root, title, opts={}) {
   const sizeFloor=.001;
   let totalFaces=0, sizeWarnings=0, skipped=0;
   function material(mat, uv) {
-    const texture=mat?.map && uv ? mat.map : null;
-    if (mat?.map && !uv) throw new Error('A material has a texture but the model is missing its UV coordinates.');
+    const map=mat?.map || mat?.userData?._savedMap;
+    const texture=map && uv ? map : null;
+    if (map && !uv) throw new Error('A material has a texture but the model is missing its UV coordinates.');
     const key=(mat?.uuid||'default')+(texture?'/uv':'');
     if(materialKeys.has(key)) return materialKeys.get(key);
     const id='material-'+materials.length;
     let img=null;
     if(texture) {
-      const tint=mat.color;
+      const tint=mat.userData?._savedMapColor || mat.color;
       const key=(texture.source?.uuid||texture.uuid)+'/'+rgba(tint);
       if(!imageKeys.has(key)) {
         if(textures.length>=96) throw new Error('This model has too many texture images for a lightweight Eureka package.');
@@ -125,7 +126,7 @@ export async function packCollada(THREE, root, title, opts={}) {
     const meshBounds=new THREE.Box3();
     for(const group of groups) {
       const mat=Array.isArray(o.material)?o.material[group.materialIndex]:o.material;
-      const map=mat?.map, uv=g.getAttribute(map?.channel ? 'uv'+map.channel : 'uv');
+      const map=mat?.map || mat?.userData?._savedMap, uv=g.getAttribute(map?.channel ? 'uv'+map.channel : 'uv');
       const id=geomId+'-group-'+triangles.length, mid=material(mat,uv);
       const xs=[], ns=[], uvs=[], indices=[], remap=new Map();
       const bounds=new THREE.Box3();

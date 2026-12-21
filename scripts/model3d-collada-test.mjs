@@ -11,6 +11,9 @@ const shared = [
   new THREE.MeshStandardMaterial({name:'Stone',map:texture}),
   ...Array.from({length:4},()=>new THREE.MeshStandardMaterial())
 ];
+shared[0].userData._savedMap = texture;
+shared[0].userData._savedMapColor = shared[0].color.clone();
+shared[0].map = null; // preview texture visibility must never change exported texture files
 const door = new THREE.Mesh(new THREE.BoxGeometry(1,2,.12), shared);
 door.name = 'Door & jamb';
 door.position.set(3, 1, 0);

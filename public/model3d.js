@@ -1841,9 +1841,14 @@
         seen[m.uuid] = true;
         if ('wireframe' in m) m.wireframe = P.wire;
         if (P.textured) {
-          if (m.userData._savedMap) { m.map = m.userData._savedMap; m.bumpMap = m.userData._savedMap; }
+          if (m.userData._savedMap) {
+            m.map = m.userData._savedMap; m.bumpMap = m.userData._savedBumpMap || null;
+            if (m.userData._savedMapColor && m.color) m.color.copy(m.userData._savedMapColor);
+          }
         } else if (m.map) {
           m.userData._savedMap = m.map;
+          m.userData._savedBumpMap = m.bumpMap;
+          if (m.color) m.userData._savedMapColor = m.color.clone();
           m.map = null; m.bumpMap = null;
           if (m.userData.baseColor && m.color) m.color.set(m.userData.baseColor);
         }
@@ -2250,7 +2255,7 @@
       var button=P.el && P.el.querySelector('[data-act="dae"]');
       if (button) button.disabled=true;
       setStatus('Packing the DAE and textures...');
-      import('/model3d-collada.mjs?v=1').then(function(mod){
+      import('/model3d-collada.mjs?v=2').then(function(mod){
         return mod.packCollada(THREE,model,title);
       }).then(function(out){
         downloadBlob(out.blob,out.name);
@@ -2381,6 +2386,6 @@
     _interpret: interpret,
     _exportGLB: function () { return P.model ? exportGLB(P.THREE, P.model, P.title) : Promise.reject(new Error('no model')); },
     _exportOBJ: function () { return P.model ? exportOBJ(P.THREE, P.model, P.title, slugify(P.title)) : null; },
-    _exportDAE: function () { return P.model ? import('/model3d-collada.mjs?v=1').then(function(m) { return m.packCollada(P.THREE,P.model,P.title); }) : null; }
+    _exportDAE: function () { return P.model ? import('/model3d-collada.mjs?v=2').then(function(m) { return m.packCollada(P.THREE,P.model,P.title); }) : null; }
   };
 })();

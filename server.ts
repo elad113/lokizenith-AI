@@ -1,4 +1,5 @@
 import express from 'express';
+import { sendWorkspaceJson } from './src/server/workspaceJson.ts';
 import http from 'http';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
@@ -2212,7 +2213,7 @@ How you work:
     return `${proto}://${host}/auth/callback`;
   }
 
-  function buildAuthSuccessResponse(out: any) {
+  function buildAuthSuccessResponse(out: any, compact = false) {
     if (out.inviter) {
       const inv = out.inviter;
       sendToUser(inv.user.id, { type: 'quota:update', account: sanitizeAccount(inv.user) });
@@ -2223,19 +2224,24 @@ How you work:
         notification: inv.notification,
       });
     }
-    const data = store.userData[out.user.id] || { convs: [], settings: {}, updatedAt: Date.now() };
     pushAdminOverviewToAdmins();
     const authUser = getUserByToken(out.token);
-    return {
+    const session = {
       token: out.token,
       user: authUser ? enhanceSanitizedAccount(authUser, sanitizeAccount(authUser)) : { ...out.user, ownerGoogleAdmin: false, isAdmin: false, isRootAdmin: false, adminAccessLevel: 'none', adminPermissions: [] },
       isNewAccount: !!out.isNewAccount,
-      data,
+      sessionExpiresAt: out.token ? (refreshSession(out.token)?.expiresAt || null) : null,
+    };
+    // The browser fetches workspace data after the OAuth popup. Inlining it here
+    // made established accounts exceed Cloud Run's unstreamed response limit.
+    if (compact) return { ...session, workspaceDeferred: true };
+    return {
+      ...session,
+      data: store.userData[out.user.id] || { convs: [], settings: {}, updatedAt: Date.now() },
       teamChats: getUserTeamChats(out.user.id),
       lokiTeams: getUserLokiTeams(out.user.id),
       notifications: getUserNotifications(out.user.id),
       onlineUsers: getOnlineUsernames(),
-      sessionExpiresAt: out.token ? (refreshSession(out.token)?.expiresAt || null) : null,
       platformConfig: publicPlatformConfig(getEffectivePlatformConfig()),
       activeEvent: (() => {
         const ev = getActiveCommunityEvent();
@@ -2269,6 +2275,8 @@ How you work:
     process.env.FIREBASE_API_KEY || '';
 
   const handleGoogleOAuthCallback = async (req: express.Request, res: express.Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     if (await maybeHandlePluginOAuthCallback(req, res)) return; // BUI-50: Gmail/Calendar/Drive plugin connections
     const code = String(req.query?.code || '').trim();
     const errorParam = String(req.query?.error || '').trim();
@@ -2384,11 +2392,10 @@ How you work:
         });
       }
 
-      const authPayload = buildAuthSuccessResponse(out);
+      const authPayload = buildAuthSuccessResponse(out, true);
       return renderPopupPostMessage({
         type: 'LZ_GOOGLE_AUTH_SUCCESS',
         payload: authPayload,
-        auth: authPayload,
       });
     } catch (err: any) {
       return renderPopupPostMessage({
@@ -2654,7 +2661,7 @@ How you work:
     recordUserDevice(user, getReqDeviceMeta(req));
     const sess = refreshSession(extractTokenFromReq(req));
     const data = store.userData[user.id] || { convs: [], settings: {}, updatedAt: Date.now() };
-    return res.json({
+    return sendWorkspaceJson(res, {
       sessionExpiresAt: sess?.expiresAt || null,
       user: enhanceSanitizedAccount(user, sanitizeAccount(user, now)),
       data,
@@ -2805,7 +2812,7 @@ How you work:
     if (since > 0 && Number(data.updatedAt || 0) <= since) {
       return res.json({ unchanged: true, updatedAt: Number(data.updatedAt || 0) });
     }
-    return res.json({ data });
+    return sendWorkspaceJson(res, { data });
   });
 
   app.post('/api/user/sync', express.text({ type: 'text/plain', limit: '20mb' }), (req, res) => {

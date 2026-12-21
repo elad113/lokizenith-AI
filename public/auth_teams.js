@@ -657,7 +657,7 @@ function updateAccount(acc){
   const inviteTopBtn = $('#inviteTopBtn');
   const inviteSideBtn = $('#lzInviteBtn');
 
-  const isEffectiveAdmin = Boolean(acc.isAdmin || state.inspectBackup);
+  const isEffectiveAdmin = acc.ownerGoogleAdmin === true && !state.inspectBackup;
   const dispName = acc.displayName || acc.username || 'Account';
   const avatarSrc = acc.avatarUrl || acc.googlePicture || '';
   const effPlan = String(acc.plan || acc.effectivePlan || acc.planTier || 'free').toLowerCase();
@@ -698,7 +698,7 @@ function updateAccount(acc){
         : '🛡️ ADMIN';
     }
   }
-  const hasDirPerm = Boolean(acc.isRootAdmin || acc.adminAccessLevel === 'full' || (acc.adminPermissions || []).includes('directory') || state.inspectBackup);
+  const hasDirPerm = isEffectiveAdmin;
   if (adminBtn) adminBtn.hidden = !hasDirPerm;
   if (adminPanelBtn) adminPanelBtn.hidden = !isEffectiveAdmin;
   if (!isEffectiveAdmin && $('#adminDashboardModal') && !$('#adminDashboardModal').hidden){

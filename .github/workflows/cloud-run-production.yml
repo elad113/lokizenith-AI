@@ -83,6 +83,8 @@ jobs:
           candidate="$SERVICE-$suffix"
           gcloud run deploy "$SERVICE" --project "$PROJECT" --region "$REGION" \
             --image "$IMAGE_REPO@$DIGEST" --service-account "$RUNTIME" \
+            --update-env-vars 'LOKIZEN_GOOGLE_LOGIN_CLIENT_ID=786820759239-9mcjs5e0tj4c5tp7umtmusfpdlqe3olq.apps.googleusercontent.com' \
+            --update-secrets 'LOKIZEN_GOOGLE_LOGIN_CLIENT_SECRET=lokizenith-web-login-oauth-secret:1' \
             --revision-suffix "$suffix" --no-traffic --quiet
           gcloud run revisions describe "$candidate" --project "$PROJECT" --region "$REGION" \
             --format='json(status.conditions)' |

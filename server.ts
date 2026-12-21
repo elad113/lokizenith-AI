@@ -1609,8 +1609,8 @@ How you work:
       const userId = (ws as any).userId as string | undefined;
       const username = (ws as any).username as string | undefined;
       if (!userId || !username) return;
-      const wsUser = store.users[userId];
-      if (!wsUser) return;
+      const wsUser = getUserByToken(String((ws as any).authToken || ''));
+      if (!wsUser || wsUser.id !== userId) return;
       if (isAccountBanned(wsUser)) {
         sendWs(ws, { type: 'admin:banned', banInfo: getBanInfo(wsUser) });
         return;
@@ -2189,13 +2189,16 @@ How you work:
   }
 
   // ---- Auth, Google OAuth, Invite Referrals, Quota, Admin, Team Chat, LokiCode Teams & Sharing API ----
-  const GOOGLE_OAUTH_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim();
-  const GOOGLE_OAUTH_CLIENT_SECRET = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  const WEBSITE_GOOGLE_CLIENT_ID = String(process.env.LOKIZEN_GOOGLE_LOGIN_CLIENT_ID || '').trim();
+  const WEBSITE_GOOGLE_CLIENT_SECRET = String(process.env.LOKIZEN_GOOGLE_LOGIN_CLIENT_SECRET || '').trim();
+  const GOOGLE_OAUTH_CLIENT_ID = WEBSITE_GOOGLE_CLIENT_ID || String(process.env.GOOGLE_CLIENT_ID || '').trim();
+  const GOOGLE_OAUTH_CLIENT_SECRET = WEBSITE_GOOGLE_CLIENT_ID ? WEBSITE_GOOGLE_CLIENT_SECRET : String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
   if (!GOOGLE_OAUTH_CLIENT_ID || !GOOGLE_OAUTH_CLIENT_SECRET) {
     console.warn('[Auth] GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET are not set — Google sign-in is disabled until they are configured.');
   }
 
   function resolveOAuthRedirectUri(req: express.Request, explicitOrigin?: string): string {
+    if (WEBSITE_GOOGLE_CLIENT_ID) return 'https://lokizenith.com/auth/callback';
     const fromQuery = String(explicitOrigin || req.query?.origin || '').trim().replace(/\/+$/, '');
     if (fromQuery && /^https?:\/\//i.test(fromQuery)) {
       return `${fromQuery}/auth/callback`;
@@ -2222,10 +2225,10 @@ How you work:
     }
     const data = store.userData[out.user.id] || { convs: [], settings: {}, updatedAt: Date.now() };
     pushAdminOverviewToAdmins();
-    const authUser = durableStore.users[out.user?.id] || out.user;
+    const authUser = getUserByToken(out.token);
     return {
       token: out.token,
-      user: authUser ? enhanceSanitizedAccount(authUser, out.user) : out.user,
+      user: authUser ? enhanceSanitizedAccount(authUser, sanitizeAccount(authUser)) : { ...out.user, ownerGoogleAdmin: false, isAdmin: false, isRootAdmin: false, adminAccessLevel: 'none', adminPermissions: [] },
       isNewAccount: !!out.isNewAccount,
       data,
       teamChats: getUserTeamChats(out.user.id),
@@ -2302,7 +2305,7 @@ How you work:
       var data = ${safeJson};
       try {
         if (window.opener && !window.opener.closed) {
-          window.opener.postMessage(data, '*');
+          window.opener.postMessage(data, window.location.origin);
           setTimeout(function() { window.close(); }, 180);
           return;
         }
@@ -2328,7 +2331,7 @@ How you work:
     }
 
     try {
-      const redirectUri = stateData.redirectUri || resolveOAuthRedirectUri(req);
+      const redirectUri = WEBSITE_GOOGLE_CLIENT_ID ? resolveOAuthRedirectUri(req) : (stateData.redirectUri || resolveOAuthRedirectUri(req));
       const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -2352,7 +2355,7 @@ How you work:
         headers: { Authorization: `Bearer ${tokenData.access_token}` },
       });
       const profile: any = await profileRes.json();
-      if (!profileRes.ok || (!profile?.sub && !profile?.email)) {
+      if (!profileRes.ok || !profile?.sub || !profile?.email || profile.email_verified !== true) {
         return renderPopupPostMessage({
           type: 'LZ_GOOGLE_AUTH_ERROR',
           error: 'Could not retrieve Google account profile.',
@@ -2362,13 +2365,14 @@ How you work:
       const devMeta = getReqDeviceMeta(req);
       const out = loginOrRegisterGoogleAccount(
         {
-          googleId: String(profile.sub || profile.email),
+          googleId: String(profile.sub),
           email: String(profile.email || ''),
           name: String(profile.name || profile.given_name || ''),
           picture: String(profile.picture || ''),
         },
         stateData.inviteCode,
         devMeta,
+        true,
       );
 
       if (!out.ok) {
@@ -2473,16 +2477,6 @@ How you work:
             };
           }
         } catch (_e) {}
-      }
-
-      // 4. Fallback to verified profile payload if provided
-      if (!googleProfile && clientProfile && (clientProfile.email || clientProfile.sub)) {
-        googleProfile = {
-          sub: String(clientProfile.sub || clientProfile.email),
-          email: String(clientProfile.email || ''),
-          name: String(clientProfile.name || ''),
-          picture: String(clientProfile.picture || ''),
-        };
       }
 
       if (!googleProfile || (!googleProfile.sub && !googleProfile.email)) {

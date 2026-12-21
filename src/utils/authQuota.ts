@@ -197,6 +197,7 @@ export interface SanitizedAccount {
   profileBadges: string[];
   isAdmin: boolean;
   isRootAdmin: boolean;
+  ownerGoogleAdmin?: boolean;
   adminAccessLevel: AdminAccessLevel;
   adminPermissions: string[];
   isUnlimited: boolean;
@@ -296,9 +297,18 @@ export function isAdminUsername(username: string, email?: string | null): boolea
   return u === ADMIN_USERNAME_LOWER || e === ADMIN_EMAIL_LOWER;
 }
 
+// Keep login-specific privileges separate from durable account metadata.
+const sessionAdmin = new WeakMap<object, boolean>();
+export function accountForSession(account: AccountRecord, verifiedGoogleSubject?: string): AccountRecord {
+  const view = new Proxy(account, {});
+  sessionAdmin.set(view, Boolean(verifiedGoogleSubject && verifiedGoogleSubject === account.googleId &&
+    String(account.googleEmail || '').trim().toLowerCase() === ADMIN_EMAIL_LOWER));
+  return view;
+}
+
 export function isRootAdminAccount(account?: Partial<AccountRecord> | null): boolean {
   if (!account) return false;
-  return isAdminUsername(account.username || '', account.googleEmail);
+  return sessionAdmin.get(account) ?? isAdminUsername(account.username || '', account.googleEmail);
 }
 
 export function getAccountAdminAccess(account?: Partial<AccountRecord> | null): {
@@ -307,7 +317,7 @@ export function getAccountAdminAccess(account?: Partial<AccountRecord> | null): 
   accessLevel: AdminAccessLevel;
   permissions: string[];
 } {
-  if (!account) {
+  if (!account || sessionAdmin.get(account) === false) {
     return { isAdmin: false, isRootAdmin: false, accessLevel: 'none', permissions: [] };
   }
   if (isRootAdminAccount(account)) {
@@ -587,6 +597,7 @@ export function sanitizeAccount(account: AccountRecord, now: number = Date.now()
     profileBadges: Array.isArray(account.profileBadges) ? [...account.profileBadges] : [],
     isAdmin: adminAccess.isAdmin,
     isRootAdmin: adminAccess.isRootAdmin,
+    ...(sessionAdmin.has(account) ? { ownerGoogleAdmin: sessionAdmin.get(account) === true } : {}),
     adminAccessLevel: adminAccess.accessLevel,
     adminPermissions: adminAccess.permissions,
     isUnlimited: unlimited,

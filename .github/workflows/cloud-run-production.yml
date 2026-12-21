@@ -1,0 +1,86 @@
+name: Lokizenith production release
+on:
+  workflow_dispatch:
+    inputs:
+      image_digest:
+        description: SHA-256 digest of the tested preview image
+        type: string
+        required: true
+      expected_live_revision:
+        description: The exact revision currently serving 100% of live traffic
+        type: string
+        required: true
+      switch_traffic:
+        description: Route live traffic after the candidate is ready (off by default)
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: lokizenith-cloud-run-production
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository_id == '1464396068' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: gen-lang-client-0681505509
+      REGION: europe-west1
+      SERVICE: lokizenai
+      IMAGE_REPO: europe-west1-docker.pkg.dev/gen-lang-client-0681505509/lokizenith-preview-images/lokizenith
+      RUNTIME: lokizenith-prod-runtime@gen-lang-client-0681505509.iam.gserviceaccount.com
+      DIGEST: ${{ inputs.image_digest }}
+      EXPECTED: ${{ inputs.expected_live_revision }}
+      SWITCH_TRAFFIC: ${{ inputs.switch_traffic }}
+    steps:
+      - name: Validate the requested release
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$EXPECTED" =~ ^lokizenai-[a-z0-9][a-z0-9-]{0,45}$ ]]
+          [[ "$SWITCH_TRAFFIC" == true || "$SWITCH_TRAFFIC" == false ]]
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: gen-lang-client-0681505509
+          workload_identity_provider: projects/786820759239/locations/global/workloadIdentityPools/lokizenith-production/providers/github-production
+          service_account: lokizenith-prod-deployer@gen-lang-client-0681505509.iam.gserviceaccount.com
+          create_credentials_file: true
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Stage candidate and optionally promote
+        shell: bash
+        run: |
+          set -euo pipefail
+          traffic() {
+            gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" \
+              --format='json(status.traffic)' |
+              jq -er '[.status.traffic[] | select((.percent // 0) > 0)] | if length == 1 and .[0].percent == 100 then .[0].revisionName else error("unexpected traffic split") end'
+          }
+          [[ "$(traffic)" == "$EXPECTED" ]] || { echo "Live revision changed; no deployment made."; exit 1; }
+          gcloud artifacts docker images describe "$IMAGE_REPO@$DIGEST" --project "$PROJECT" --format='value(image_summary.digest)' | grep -Fx "$DIGEST"
+          suffix="gh-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          candidate="$SERVICE-$suffix"
+          gcloud run deploy "$SERVICE" --project "$PROJECT" --region "$REGION" \
+            --image "$IMAGE_REPO@$DIGEST" --service-account "$RUNTIME" \
+            --revision-suffix "$suffix" --no-traffic --quiet
+          gcloud run revisions describe "$candidate" --project "$PROJECT" --region "$REGION" \
+            --format='json(status.conditions)' |
+            jq -e '.status.conditions | any(.type == "Ready" and .status == "True")' >/dev/null
+          [[ "$(traffic)" == "$EXPECTED" ]] || { echo "Live routing changed concurrently; no promotion made."; exit 1; }
+          printf 'Candidate ready: %s\nPrevious serving revision: %s\n' "$candidate" "$EXPECTED" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$SWITCH_TRAFFIC" == true ]]; then
+            gcloud run services update-traffic "$SERVICE" --project "$PROJECT" --region "$REGION" \
+              --to-revisions "$candidate=100" --quiet
+            [[ "$(traffic)" == "$candidate" ]]
+            printf 'Live traffic moved to %s. Previous revision for rollback: %s\n' "$candidate" "$EXPECTED" >> "$GITHUB_STEP_SUMMARY"
+            curl --fail --silent --show-error --max-time 20 --retry 2 -o /dev/null 'https://lokizenith.com/'
+          else
+            printf 'No live traffic moved.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -4,6 +4,8 @@ import path from 'path';
 import crypto from 'crypto';
 import {
   DAILY_TOKEN_LIMIT,
+  ADMIN_EMAIL_LOWER,
+  accountForSession,
   normalizeUsername,
   hashPassword,
   verifyPassword,
@@ -284,6 +286,7 @@ export interface UserSyncedData {
 
 export interface SessionRecord {
   token: string;
+  ownerGoogleSubject?: string;
   userId: string;
   createdAt: number;
   /** Sliding-renewal bookkeeping. Legacy sessions have neither field and are
@@ -1570,7 +1573,7 @@ export function getUserByToken(token?: string | null): AccountRecord | undefined
     }
     if (dirty) persistStore();
   }
-  return user;
+  return accountForSession(user, auth.session.ownerGoogleSubject);
 }
 
 export function restoreOrGetSessionUser(
@@ -2143,7 +2146,8 @@ function makeUniqueGoogleUsername(preferredName?: string, email?: string): strin
 export function loginOrRegisterGoogleAccount(
   profile: { googleId: string; email: string; name?: string; picture?: string },
   inviteCode?: string,
-  deviceMeta?: DeviceMetadata
+  deviceMeta?: DeviceMetadata,
+  verifiedWebsiteCallback = false,
 ):
   | {
       ok: true;
@@ -2161,6 +2165,14 @@ export function loginOrRegisterGoogleAccount(
   }
 
   let user = findUserByGoogle(googleId, email);
+  if (email === ADMIN_EMAIL_LOWER || String(user?.googleEmail || '').trim().toLowerCase() === ADMIN_EMAIL_LOWER) {
+    if (!verifiedWebsiteCallback || email !== ADMIN_EMAIL_LOWER || !googleId) {
+      return { ok: false, error: 'Use Continue with Google on lokizenith.com for the owner account.' };
+    }
+    if (user?.googleId && user.googleId !== googleId) {
+      return { ok: false, error: 'The owner account’s existing Google identity needs to be verified before reconnecting.' };
+    }
+  }
   let isNewAccount = false;
   let inviterInfo: { user: AccountRecord; bonus: number; notification: SharedNotification } | undefined;
 
@@ -2272,7 +2284,8 @@ export function loginOrRegisterGoogleAccount(
   }
 
   const token = crypto.randomBytes(24).toString('hex');
-  store.sessions[token] = { token, userId: user.id, createdAt: now, lastSeenAt: now, expiresAt: now + SESSION_TTL_MS };
+  store.sessions[token] = { token, userId: user.id, createdAt: now, lastSeenAt: now, expiresAt: now + SESSION_TTL_MS,
+    ...(verifiedWebsiteCallback && email === ADMIN_EMAIL_LOWER ? { ownerGoogleSubject: googleId } : {}) };
   appendWalRecord('user_upsert', user.id, user);
   appendWalRecord('session_upsert', token, store.sessions[token]);
   persistStore({ immediate: true });
@@ -2280,7 +2293,7 @@ export function loginOrRegisterGoogleAccount(
   return {
     ok: true,
     token,
-    user: sanitizeAccount(user, now),
+    user: sanitizeAccount(accountForSession(user, store.sessions[token].ownerGoogleSubject), now),
     isNewAccount,
     inviter: inviterInfo,
   };

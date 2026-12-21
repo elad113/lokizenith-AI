@@ -1344,6 +1344,7 @@ function applyLookupResult(token: string, found: { session?: SessionRecord | nul
     createdAt: Number(found.session.createdAt || Date.now()),
     lastSeenAt: Number((found.session as any).lastSeenAt || 0) || undefined,
     expiresAt: Number((found.session as any).expiresAt || 0) || undefined,
+    ownerGoogleSubject: typeof found.session.ownerGoogleSubject === 'string' ? found.session.ownerGoogleSubject : undefined,
   };
   if (remoteSession.token && !store.sessions[remoteSession.token]) {
     store.sessions[remoteSession.token] = remoteSession;

@@ -3,7 +3,15 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/cloud-run-preview.yml', 'Dockerfile', 'package.json', 'package-lock.json', '.npmrc']
+    paths:
+      - '.github/workflows/cloud-run-preview.yml'
+      - 'Dockerfile'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.npmrc'
+      - 'public/model3d*'
+      - 'src/server/model3d*.ts'
+      - 'scripts/model3d-collada-test.mjs'
 
 permissions: {}
 

@@ -144,10 +144,11 @@ html.rd-code :is(.whatsnew,.wn-toast,[class*="whatsnew"]){display:none!important
 .lc2-img.pending,.lc2-img.failed{display:flex;align-items:center;gap:10px;padding:12px}
 .lc2-img.pending figcaption,.lc2-img.failed figcaption{padding:0}
 
+.lc2-model-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.lc2-model-tools button.lc2-studio{background:#ececec;color:#0a0a0a;border-color:#ececec;font-weight:700}
+.lc2-model-tools button.lc2-studio:hover{background:#fff;border-color:#fff}
+.lc2-model-tools button.lc2-studio:focus-visible{outline:2px solid #a8c7fa;outline-offset:2px}
 /* LokiCode Studio (additive IDE): RD41 black/gray/white */
-.lcs-fab{position:fixed;inset-inline-end:18px;bottom:18px;z-index:8800;display:none;align-items:center;gap:8px;background:#ececec;color:#0a0a0a;border:0;border-radius:999px;padding:11px 18px;font:inherit;font-weight:700;font-size:14px;cursor:pointer;box-shadow:0 12px 36px rgba(0,0,0,.55)}
-.lcs-fab svg{width:17px;height:17px}
-.lcs-fab:hover{background:#fff}
 .lcs-root{position:fixed;inset:0;z-index:8950;display:none;flex-direction:column;background:#050505;color:#ececec;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
 .lcs-root.on{display:flex}
 body.lcs-open{overflow:hidden}
@@ -230,7 +231,6 @@ body.lcs-open{overflow:hidden}
   .lcs-treebtn{display:grid}
   .lcs-saved{display:none}
   #lcsProject{width:110px}
-  .lcs-fab{bottom:86px}
 }
 .lcs-tools{padding:14px;display:flex;flex-direction:column;gap:16px;overflow:auto}
 .lcs-toolsec{display:flex;flex-direction:column;gap:8px;align-items:flex-start}

@@ -3,7 +3,7 @@
  * shell command, account credentials, or remote session identifier. */
 import crypto from 'node:crypto';
 import type express from 'express';
-import { isRootAdminAccount, type AccountRecord } from '../utils/authQuota.ts';
+import { sanitizeAccount, type AccountRecord } from '../utils/authQuota.ts';
 
 function origin(value: string | undefined) {
   try {
@@ -39,7 +39,7 @@ export function registerEurekaWindowsRoutes(app: express.Express, helpers: { get
   function owner(req: express.Request, res: express.Response) {
     res.set('Cache-Control', 'no-store');
     const user = helpers.getAuthUser(req);
-    if (!user || !isRootAdminAccount(user)) {
+    if (!user || sanitizeAccount(user).ownerGoogleAdmin !== true) {
       res.status(user ? 403 : 401).json({error: 'Sign in with the verified owner account to use the Windows Workspace.'});
       return null;
     }

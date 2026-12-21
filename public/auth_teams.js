@@ -1078,7 +1078,8 @@ async function startGoogleOAuthFlow(){
   }
 }
 
-window.addEventListener('message', ev => {
+window.addEventListener('message', async ev => {
+  if (ev.origin !== location.origin) return;
   const d = ev?.data;
   if (!d || typeof d !== 'object') return;
   const authPayload = d.payload || d.auth;
@@ -1090,7 +1091,27 @@ window.addEventListener('message', ev => {
     state.pendingInvite = '';
     state.pendingInviterName = '';
     sessionStorage.removeItem(INVITE_KEY);
-    applyPayloadAfterAuth(authPayload);
+    let sessionPayload = authPayload;
+    if (authPayload.workspaceDeferred && typeof authPayload.token === 'string' && authPayload.token){
+      try {
+        const r = await fetch('/api/auth/me', {
+          headers: { 'x-lz-token': authPayload.token },
+          cache: 'no-store',
+          signal: AbortSignal.timeout(15000)
+        });
+        if (r.ok){
+          const workspace = await r.json();
+          if (workspace.banned && workspace.banInfo){
+            showBannedModal(workspace.banInfo);
+            return;
+          }
+          if (workspace.user?.id && workspace.user.id === authPayload.user?.id){
+            sessionPayload = { ...authPayload, ...workspace, workspaceDeferred: false };
+          }
+        }
+      } catch(_){ /* Keep the valid session and retry the workspace separately. */ }
+    }
+    applyPayloadAfterAuth(sessionPayload);
     startPresenceHeartbeat();
     toast(`✓ Signed in with Google as @${authPayload.user?.username || 'Account'}!`, 'ok');
     if (authPayload.isNewAccount){ try{ window.LZLoader && LZLoader.play('signup'); }catch(_){ } }
@@ -1363,6 +1384,12 @@ function lzSyncAfterAuth(res){
         }
       } catch(_){}
       lzWriteLocalOwner(user);
+    }
+    if (res.workspaceDeferred && !res.data){
+      lzServerDataUpdatedAt = 0;
+      lzStartSyncPoll();
+      await lzPullServerData(true);
+      return;
     }
     const data = res.data || {};
     await lzApplyRemoteData(data);

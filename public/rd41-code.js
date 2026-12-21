@@ -203,11 +203,12 @@
   /* ---------- render ---------- */
   function root(){ const cv = $('#codeView'); if (!cv) return null; let r = $('#lc2', cv); if (!r){ cv.innerHTML = ''; r = document.createElement('div'); r.id = 'lc2'; r.className = 'lc2'; cv.appendChild(r); } return r; }
   const modelChip = () => '<button type="button" class="lc2-chip' + (model() === 'ultron' ? ' on' : '') + (ultronOK() ? '' : ' lock') + '" data-act="model" title="' + (ultronOK() ? 'Ultron 4.1 — default model' : 'Locked by the admin') + '">Ultron 4.1 <em>Default</em>' + (ultronOK() ? '' : '<small>Locked</small>') + '</button><button type="button" class="lc2-chip' + (model() === 'stark' ? ' on' : '') + '" data-act="stark">Lokizen 4.0 Stark</button>';
+  const modelTools = () => '<div class="lc2-model-tools" role="group" aria-label="LokiCode models and Studio">' + modelChip() + '<button type="button" class="lc2-chip lc2-studio" data-act="studio" aria-haspopup="dialog" title="Open LokiCode Studio">' + IC.code + '<span>Studio</span></button></div>';
   const modeSeg = () => '<div class="lc2-mode" role="tablist"><button type="button" data-mode="code" class="' + (V.mode === 'code' ? 'on' : '') + '">' + IC.code + 'Code</button><button type="button" data-mode="ask" class="' + (V.mode === 'ask' ? 'on' : '') + '">' + IC.ask + 'Ask</button><button type="button" data-mode="plan" class="' + (V.mode === 'plan' ? 'on' : '') + '">' + IC.plan + 'Plan</button></div>';
-  function composer(ph){ return '<div class="lc2-box">' + attTray() + '<textarea id="lc2In" rows="2" dir="auto" placeholder="' + esc(ph) + '"></textarea><div class="lc2-bar"><button type="button" class="lc2-ib lc2-attach" data-act="attach" aria-label="Attach files or images" title="Attach files or images">' + IC.attach + '</button><input id="lc2File" type="file" multiple hidden accept="image/*,.txt,.md,.json,.js,.ts,.py,.html,.css,.csv,.pdf,.lsl,.xml,.yaml,.yml">' + modeSeg() + '<button type="button" class="lc2-chip" data-act="plugins" title="Plugins — type @github, @gmail and more">Plugins @</button><button type="button" class="lc2-chip" data-act="github" title="GitHub repository for this environment">' + (env().githubRepo ? 'GitHub: ' + esc(env().githubRepo) : 'GitHub repo') + '</button><span class="lc2-chip lc2-envchip">' + IC.env + esc(env().name) + '</span>' + modelChip() + '<span class="lc2-sp"></span>' + (V.busy ? '<button type="button" class="lc2-go stop" data-act="stop" aria-label="Stop">' + IC.stop + '</button>' : '<button type="button" class="lc2-go" data-act="send" aria-label="Send">' + IC.send + '</button>') + '</div></div>'; }
+  function composer(ph){ return '<div class="lc2-box">' + attTray() + '<textarea id="lc2In" rows="2" dir="auto" placeholder="' + esc(ph) + '"></textarea><div class="lc2-bar"><button type="button" class="lc2-ib lc2-attach" data-act="attach" aria-label="Attach files or images" title="Attach files or images">' + IC.attach + '</button><input id="lc2File" type="file" multiple hidden accept="image/*,.txt,.md,.json,.js,.ts,.py,.html,.css,.csv,.pdf,.lsl,.xml,.yaml,.yml">' + modeSeg() + '<button type="button" class="lc2-chip" data-act="plugins" title="Plugins — type @github, @gmail and more">Plugins @</button><button type="button" class="lc2-chip" data-act="github" title="GitHub repository for this environment">' + (env().githubRepo ? 'GitHub: ' + esc(env().githubRepo) : 'GitHub repo') + '</button><span class="lc2-chip lc2-envchip">' + IC.env + esc(env().name) + '</span>' + '<span class="lc2-sp"></span>' + (V.busy ? '<button type="button" class="lc2-go stop" data-act="stop" aria-label="Stop">' + IC.stop + '</button>' : '<button type="button" class="lc2-go" data-act="send" aria-label="Send">' + IC.send + '</button>') + '</div></div>'; }
   const stIc = s => s === 'running' ? '<span class="lc2-st run">' + IC.spin + '</span>' : s === 'done' ? '<span class="lc2-st ok">' + IC.done + '</span>' : '<span class="lc2-st bad">' + IC.fail + '</span>';
   function home(r){ const e = env(); const tasks = e.tasks;
-    r.innerHTML = '<div class="lc2-home"><h1>What should we code next?</h1>' + composer('Describe a task, e.g. "an LSL door that swings open on touch and closes after 10 s"') +
+    r.innerHTML = '<div class="lc2-home"><h1>What should we code next?</h1>' + modelTools() + composer('Describe a task, e.g. "an LSL door that swings open on touch and closes after 10 s"') +
       '<div class="lc2-sugs">' + ['LSL teleporter with a destination menu', 'OpenSim NPC greeter (OSSL)', 'Landing page in one HTML file', 'Python CSV cleaner script'].map(s => '<button type="button" class="lc2-sug" data-sug="' + esc(s) + '">' + esc(s) + '</button>').join('') + '</div>' +
       '<div class="lc2-tasks"><div class="lc2-th"><b>Tasks</b><small>' + tasks.length + ' in ' + esc(e.name) + '</small></div>' +
       (tasks.length ? tasks.map(t => { const fc = Object.keys(lastFiles(t)).length; return '<button type="button" class="lc2-task" data-task="' + t.id + '">' + stIc(t.status) + '<span class="lc2-tt"><b dir="auto">' + esc(t.title) + '</b><small>' + esc(e.name) + (fc ? ' · ' + fc + ' file' + (fc === 1 ? '' : 's') : '') + ' · ' + (t.status === 'running' ? 'Working' : t.status === 'done' ? 'Done' : t.status === 'stopped' ? 'Stopped' : 'Failed') + '</small></span><time>' + ago(t.updated || t.created) + '</time></button>'; }).join('') : '<div class="lc2-empty">No tasks yet. Describe one above. LokiCode plans it, writes every file, and checks the code.</div>') + '</div></div>';
@@ -219,7 +220,7 @@
       '<pre class="lc2-code' + (V.wrap ? ' wrap' : '') + '"><code>' + String(f.code).split('\n').map((l, n) => '<span class="ln">' + (n + 1) + '</span>' + esc(l)).join('\n') + '</code></pre><div class="lc2-ff">' + lines + ' lines</div><div class="lc2-out" hidden></div></div>'; }
   function md(s){ let n = 0; return esc(stripImageLines(s)).replace(new RegExp(FENCE + '[\\w+-]*\\n([\\s\\S]*?)' + FENCE, 'g'), function(_, code){ n++; return '<div class="lc2-codeblk"><div class="lc2-codebar"><button type="button" data-mdcopy>Copy</button><button type="button" data-mddl>Download</button></div><pre class="lc2-code"><code>' + code + '</code></pre></div>'; }).replace(/\x60([^\x60\n]+)\x60/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>'); }
   function thread(r){ const t = V.task, e = env();
-    r.innerHTML = '<div class="lc2-task-v"><div class="lc2-tv-h"><button type="button" class="lc2-ib" data-act="home" aria-label="All tasks">' + IC.back + '</button><div><b dir="auto">' + esc(t.title) + '</b><small>' + IC.env + esc(e.name) + ' · ' + ago(t.created) + '</small></div><span class="lc2-sp"></span>' + (Object.keys(lastFiles(t)).length ? '<button type="button" class="lc2-btn" data-act="zip">' + IC.zip + 'Download all</button>' : '') + '</div><div class="lc2-th-list" id="lc2List"></div>' + composer('Ask for changes or a follow-up') + '</div>';
+    r.innerHTML = '<div class="lc2-task-v"><div class="lc2-tv-h"><button type="button" class="lc2-ib" data-act="home" aria-label="All tasks">' + IC.back + '</button><div><b dir="auto">' + esc(t.title) + '</b><small>' + IC.env + esc(e.name) + ' · ' + ago(t.created) + '</small></div><span class="lc2-sp"></span>' + (Object.keys(lastFiles(t)).length ? '<button type="button" class="lc2-btn" data-act="zip">' + IC.zip + 'Download all</button>' : '') + '</div>' + modelTools() + '<div class="lc2-th-list" id="lc2List"></div>' + composer('Ask for changes or a follow-up') + '</div>';
     paintThread(); }
   function paintThread(live){ const t = V.task; const L = $('#lc2List'); if (!t || !L) return;
     L.innerHTML = t.thread.map((m, k) => { if (m.role === 'user') return '<div class="lc2-u">' + ((m.atts || []).length ? '<div class="lc2-atts">' + m.atts.map(a => '<span class="lc2-att">' + (a.kind === 'image' && a.dataUrl ? '<img alt="" src="' + a.dataUrl + '">' : IC.file) + '<b dir="auto">' + esc(a.name) + '</b></span>').join('') + '</div>' : '') + '<div class="lc2-ub" dir="auto">' + esc(m.content) + '</div>' + (m.mode === 'ask' ? '<small>Ask</small>' : m.mode === 'plan' ? '<small>Plan</small>' : '') + '</div>';
@@ -355,6 +356,7 @@
       else if (a === 'zip'){ const m = lastFiles(V.task); dl((V.task.title.replace(/[^\w-]+/g, '-').slice(0, 40) || 'lokicode') + '.zip', zip(Object.entries(m).map(([path, code]) => ({ path, code })))); }
       else if (a === 'plugins'){ const i2 = $('#lc2In', r); if (i2){ i2.focus(); if (!/(^|\s)@$/.test(i2.value)) i2.value = (i2.value ? i2.value + ' ' : '') + '@'; i2.setSelectionRange(i2.value.length, i2.value.length); if (window.LZPlugins && LZPlugins.openPickerFor) LZPlugins.openPickerFor(i2); } }
       else if (a === 'github'){ pickGithubRepo(); }
+      else if (a === 'studio'){ if (window.LokiCodeStudio) window.LokiCodeStudio.open(); }
       else if (a === 'stark'){ localStorage.setItem('lz.rd41.lcModel', 'stark'); paint(); } else if (a === 'model'){ if (model() === 'ultron'){ return; } else if (ultronOK()){ localStorage.setItem('lz.rd41.lcModel', 'ultron'); paint(); } else toast('Ultron 4.1 is locked by the admin right now'); } });
     $$('[data-mode]', r).forEach(b => b.onclick = () => { V.mode = b.dataset.mode; $$('[data-mode]', r).forEach(x => x.classList.toggle('on', x === b)); });
     $$('[data-sug]', r).forEach(b => b.onclick = () => { inp.value = b.dataset.sug; inp.focus(); });
@@ -421,7 +423,7 @@
  * diff view, search in files, format, download zip/project, templates,
  * AI actions (explain/fix/refactor/tests) via window.LZ.chat or
  * POST /api/chat, autosave + snapshot history (localStorage).
- * Opens from the "Studio" button shown while #codeView is active, or
+ * Opens from the Studio button beside the LokiCode model controls, or
  * window.LokiCodeStudio.open(files?). Imports the current task's files.
  * RD41 black/gray/white, no emojis, mobile + desktop.
  * ===================================================================== */
@@ -477,7 +479,7 @@
     }
   } catch (_) {}
   if (!Object.keys(S.files).length) loadTemplate('web', true);
-  var root = null, fab = null, saveTimer = 0;
+  var root = null, saveTimer = 0;
 
   function loadTemplate(id, silent) {
     var t = TEMPLATES[id] || TEMPLATES.web;
@@ -1172,26 +1174,5 @@
     if (e.data && e.data.lcsConsole) log(e.data.text, e.data.lcsConsole === 'error' || e.data.lcsConsole === 'warn' ? 'err' : 'out');
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.open) closeStudio(); if (S.open && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); } });
-  function ensureFab() {
-    if (!fab) {
-      fab = document.createElement('button');
-      fab.type = 'button'; fab.id = 'lcsFab'; fab.className = 'lcs-fab';
-      fab.innerHTML = IC.code + '<span>Studio</span>';
-      fab.title = 'Open LokiCode Studio (files, run, diff, AI)';
-      fab.onclick = function () { openStudio(); };
-      document.body.appendChild(fab);
-    }
-    var cv = document.getElementById('codeView');
-    var on = !!(cv && cv.classList.contains('active')) || document.documentElement.classList.contains('rd-code');
-    fab.style.display = on && !S.open ? 'inline-flex' : 'none';
-  }
-  function startStudio() {
-    ensureFab();
-    var cv = document.getElementById('codeView');
-    if (cv) new MutationObserver(ensureFab).observe(cv, { attributes: true, attributeFilter: ['class'] });
-    window.addEventListener('rd41:surface', function () { setTimeout(ensureFab, 90); });
-    setInterval(ensureFab, 1500);
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startStudio); else startStudio();
   window.LokiCodeStudio = { open: openStudio, close: closeStudio, importFromTask: importFromTask, _state: S, _templates: Object.keys(TEMPLATES), _tools: { stats: projectStats, lint: lintProject, findReplace: findReplaceAll, duplicate: duplicateFile, readme: generateReadme, snippet: insertSnippet, palette: openPalette, snippets: Object.keys(SNIPPETS) } };
 })();

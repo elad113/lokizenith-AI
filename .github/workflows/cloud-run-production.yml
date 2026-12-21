@@ -10,6 +10,10 @@ on:
         description: The exact revision currently serving 100% of live traffic
         type: string
         required: true
+      verify_access_only:
+        description: Check approval and Cloud access without creating a revision
+        type: boolean
+        default: true
       switch_traffic:
         description: Route live traffic after the candidate is ready (off by default)
         type: boolean
@@ -36,6 +40,7 @@ jobs:
       SERVICE: lokizenai
       IMAGE_REPO: europe-west1-docker.pkg.dev/gen-lang-client-0681505509/lokizenith-preview-images/lokizenith
       RUNTIME: lokizenith-prod-runtime@gen-lang-client-0681505509.iam.gserviceaccount.com
+      VERIFY_ONLY: ${{ inputs.verify_access_only }}
       DIGEST: ${{ inputs.image_digest }}
       EXPECTED: ${{ inputs.expected_live_revision }}
       SWITCH_TRAFFIC: ${{ inputs.switch_traffic }}
@@ -47,6 +52,8 @@ jobs:
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           [[ "$EXPECTED" =~ ^lokizenai-[a-z0-9][a-z0-9-]{0,45}$ ]]
           [[ "$SWITCH_TRAFFIC" == true || "$SWITCH_TRAFFIC" == false ]]
+          [[ "$VERIFY_ONLY" == true || "$VERIFY_ONLY" == false ]]
+          [[ "$VERIFY_ONLY" == false || "$SWITCH_TRAFFIC" == false ]]
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
@@ -68,6 +75,10 @@ jobs:
           }
           [[ "$(traffic)" == "$EXPECTED" ]] || { echo "Live revision changed; no deployment made."; exit 1; }
           gcloud artifacts docker images describe "$IMAGE_REPO@$DIGEST" --project "$PROJECT" --format='value(image_summary.digest)' | grep -Fx "$DIGEST"
+          if [[ "$VERIFY_ONLY" == true ]]; then
+            printf 'Production authentication and preview image access verified. No deployment or traffic change.\n' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           suffix="gh-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           candidate="$SERVICE-$suffix"
           gcloud run deploy "$SERVICE" --project "$PROJECT" --region "$REGION" \

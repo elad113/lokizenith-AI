@@ -352,7 +352,7 @@
     var quads = [[A, B, R2, R1], [C, D, R1, R2], [D, A, R1], [B, C, R2], [D, C, B, A]];
     var pos = [], uv = [];
     quads.forEach(function (q) {
-      var tris = q.length === 4 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 2]];
+      var tris = q.length === 4 ? [[0, 2, 1], [0, 3, 2]] : [[0, 2, 1]];
       tris.forEach(function (t) {
         t.forEach(function (i) { pos.push(q[i][0], q[i][1], q[i][2]); uv.push((q[i][0] + hw) / 1.4, (q[i][2] + hd + q[i][1]) / 1.4); });
       });
@@ -411,6 +411,35 @@
     }
     b.box(W + 0.44, plinthH, D + 0.44, b.mat('stone', '#c5c0b5', [4, 0.6]), 0, plinthH / 2, 0, 0, 0, 0, 'plinth');
     b.box(W, wallH, D, b.mat(wallKind, wallColor, [W / 1.5, wallH / 1.5]), 0, plinthH + wallH / 2, 0, 0, 0, 0, 'walls');
+    if (spec.detailed && wallKind === 'brick') {
+      // The joints have actual depth. Merge the facade bricks into one mesh
+      // so the viewer/importer doesn't have to create hundreds of objects.
+      var positions=[], normals=[], texcoords=[];
+      for(var row=0;row<Math.floor(wallH/.105);row++) {
+        var by=plinthH+(row+.5)*.105;
+        for(var col=0;col<Math.floor((W-.5)/.23);col++) {
+          var bx=-W/2+.25+(col+.5+(row%2)*.5)*.23;
+          if(bx>W/2-.28) continue;
+          if(Math.abs(bx)<.72 && by<plinthH+2.48) continue;
+          var wy=plinthH+wallH*.56;
+          var wx=Math.min(Math.abs(bx+2.15),Math.abs(bx-2.15));
+          if(wx<.66 && (Math.abs(by-wy)<.91 ||
+            (spec.tall && Math.abs(by-(plinthH+wallH*.22))<.76))) continue;
+          if(spec.tall && Math.abs(bx)<.52 && Math.abs(by-(plinthH+wallH*.86))<.66) continue;
+          var unit=new b.THREE.BoxGeometry(.218,.094,.032).toNonIndexed();
+          unit.translate(bx,by,D/2+.01+(R()-.5)*.012);
+          positions.push(...unit.attributes.position.array);
+          normals.push(...unit.attributes.normal.array);
+          texcoords.push(...unit.attributes.uv.array);
+          unit.dispose();
+        }
+      }
+      var relief=new b.THREE.BufferGeometry();
+      relief.setAttribute('position',new b.THREE.Float32BufferAttribute(positions,3));
+      relief.setAttribute('normal',new b.THREE.Float32BufferAttribute(normals,3));
+      relief.setAttribute('uv',new b.THREE.Float32BufferAttribute(texcoords,2));
+      b.add(relief,b.mat('stone',wallColor),0,0,0,0,0,0,'real brick relief');
+    }
     // corner quoins
     [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
       for (var qi = 0; qi < 6; qi++) {
@@ -1460,59 +1489,6 @@
     return { obj: lines.join('\n') + '\n', mtl: mtlLines.join('\n') + '\n' };
   }
 
-  /* COLLADA (.dae) export: geometries + materials + visual scene, Y-up, meters.
-     Colors/materials are carried; canvas textures are baked into diffuse color
-     (single-file DAE cannot embed the generated texture images). */
-  function xmlEsc(x){ return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-  function daeId(x,i){ return (String(x||'part').replace(/[^A-Za-z0-9_-]/g,'_')||'part')+'_'+i; }
-  function exportDAE(THREE, root, title) {
-    var meshes = collectMeshes(THREE, root);
-    var mats = [], matIds = {};
-    meshes.forEach(function(mm){
-      var mat = mm.mat; if(!mat) return;
-      if(matIds[mat.uuid]) return;
-      var id = daeId(mat.name||'material', mats.length);
-      matIds[mat.uuid]=id;
-      var c = mat.userData && mat.userData.baseColor ? new THREE.Color(mat.userData.baseColor) : (mat.color||new THREE.Color('#cccccc'));
-      var e = mat.emissive||new THREE.Color(0,0,0), ei = mat.emissiveIntensity||1;
-      mats.push({id:id,name:mat.name||id,r:c.r,g:c.g,b:c.b,a:(mat.opacity!=null?mat.opacity:1),
-        er:Math.min(1,e.r*ei),eg:Math.min(1,e.g*ei),eb:Math.min(1,e.b*ei),
-        shininess:Math.round((1-(mat.roughness!=null?mat.roughness:0.85))*100)});
-    });
-    var geos=[], nodes=[];
-    meshes.forEach(function(mm,mi){
-      var gid=daeId(mm.name,mi), geo=mm.geo;
-      var pos=geo.getAttribute('position'), nor=geo.getAttribute('normal'), uv=geo.getAttribute('uv');
-      function arr(attr,n,flipV){ var o=[]; for(var i=0;i<attr.count;i++) for(var a=0;a<n;a++){ var v=attr.getComponent(i,a); if(flipV&&a===1)v=1-v; o.push(v.toFixed(6)); } return o.join(' '); }
-      var idx=geo.index?geo.index.array:null, tri=idx?idx.length/3:pos.count/3, p=[];
-      for(var t=0;t<tri;t++) for(var k=0;k<3;k++){ var vi=idx?idx[t*3+k]:t*3+k; p.push(vi); if(nor)p.push(vi); if(uv)p.push(vi); }
-      var inputs='<input semantic="VERTEX" source="#'+gid+'-vertices" offset="0"/>'+(nor?'<input semantic="NORMAL" source="#'+gid+'-normals" offset="1"/>':'')+(uv?'<input semantic="TEXCOORD" source="#'+gid+'-uv" offset="'+(nor?2:1)+'" set="0"/>':'');
-      geos.push('<geometry id="'+gid+'" name="'+xmlEsc(mm.name)+'"><mesh>'+
-        '<source id="'+gid+'-positions"><float_array id="'+gid+'-positions-array" count="'+(pos.count*3)+'">'+arr(pos,3)+'</float_array><technique_common><accessor source="#'+gid+'-positions-array" count="'+pos.count+'" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>'+
-        (nor?'<source id="'+gid+'-normals"><float_array id="'+gid+'-normals-array" count="'+(nor.count*3)+'">'+arr(nor,3)+'</float_array><technique_common><accessor source="#'+gid+'-normals-array" count="'+nor.count+'" stride="3"><param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>':'')+
-        (uv?'<source id="'+gid+'-uv"><float_array id="'+gid+'-uv-array" count="'+(uv.count*2)+'">'+arr(uv,2,true)+'</float_array><technique_common><accessor source="#'+gid+'-uv-array" count="'+uv.count+'" stride="2"><param name="S" type="float"/><param name="T" type="float"/></accessor></technique_common></source>':'')+
-        '<vertices id="'+gid+'-vertices"><input semantic="POSITION" source="#'+gid+'-positions"/></vertices>'+
-        '<triangles count="'+tri+'"'+(mm.mat&&matIds[mm.mat.uuid]?' material="'+matIds[mm.mat.uuid]+'"':'')+'>'+inputs+'<p>'+p.join(' ')+'</p></triangles>'+
-        '</mesh></geometry>');
-      nodes.push('<node id="node-'+gid+'" name="'+xmlEsc(mm.name)+'"><instance_geometry url="#'+gid+'">'+
-        (mm.mat&&matIds[mm.mat.uuid]?'<bind_material><technique_common><instance_material symbol="'+matIds[mm.mat.uuid]+'" target="#'+matIds[mm.mat.uuid]+'"/></technique_common></bind_material>':'')+
-        '</instance_geometry></node>');
-    });
-    var now=new Date().toISOString();
-    return '<?xml version="1.0" encoding="utf-8"?>\n'+
-    '<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">\n'+
-    '<asset><contributor><authoring_tool>Lokizenith 3D Model Generator</authoring_tool></contributor>'+
-    '<created>'+now+'</created><modified>'+now+'</modified><unit name="meter" meter="1"/><up_axis>Y_UP</up_axis></asset>\n'+
-    '<library_effects>'+mats.map(function(m){return '<effect id="'+m.id+'-effect"><profile_COMMON><technique sid="common"><phong>'+
-      '<emission><color>'+m.er.toFixed(4)+' '+m.eg.toFixed(4)+' '+m.eb.toFixed(4)+' 1</color></emission>'+
-      '<diffuse><color>'+m.r.toFixed(4)+' '+m.g.toFixed(4)+' '+m.b.toFixed(4)+' '+m.a+'</color></diffuse>'+
-      '<specular><color>0.25 0.25 0.25 1</color></specular><shininess><float>'+m.shininess+'</float></shininess>'+
-      '<transparency><float>'+m.a+'</float></transparency></phong></technique></profile_COMMON></effect>';}).join('')+'</library_effects>\n'+
-    '<library_materials>'+mats.map(function(m){return '<material id="'+m.id+'" name="'+xmlEsc(m.name)+'"><instance_effect url="#'+m.id+'-effect"/></material>';}).join('')+'</library_materials>\n'+
-    '<library_geometries>'+geos.join('\n')+'</library_geometries>\n'+
-    '<library_visual_scenes><visual_scene id="Scene" name="'+xmlEsc(title||'model')+'">'+nodes.join('\n')+'</visual_scene></library_visual_scenes>\n'+
-    '<scene><instance_visual_scene url="#Scene"/></scene>\n</COLLADA>\n';
-  }
   function downloadBlob(blob, name) {
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
@@ -1589,13 +1565,14 @@
     +       '<label class="lzm3-lbl" for="lzm3Prompt">' + IC.spark + 'Describe your model</label>'
     +       '<textarea class="lzm3-in" id="lzm3Prompt" data-el="prompt" rows="3" dir="auto" '
     +         'placeholder="A red brick house with a garden, fence and chimney smoke"></textarea>'
+    +       '<label class="lzm3-field"><span>Reference image (optional)</span><input type="file" data-el="reference" accept="image/png,image/jpeg,image/webp"></label>'
     +       '<div class="lzm3-ex" data-el="examples">'
     +         EXAMPLES.map(function (e) { return '<button type="button" data-ex="' + esc(e) + '">' + esc(e) + '</button>'; }).join('')
     +       '</div>'
     +     '</div>'
     +     '<div class="lzm3-sec"><div class="lzm3-row">'
     +       '<label class="lzm3-field"><span>Detail</span><select class="lzm3-select" data-el="detail">'
-    +         '<option value="standard" selected>Standard</option><option value="high">High</option><option value="fast">Fast</option>'
+    +         '<option value="standard">Standard</option><option value="high" selected>Detailed</option><option value="fast">Fast</option>'
     +       '</select></label>'
     +       '<label class="lzm3-field"><span>Finish</span><select class="lzm3-select" data-el="finish">'
     +         '<option value="auto" selected>Auto (from prompt)</option><option value="matte">Matte</option>'
@@ -1615,11 +1592,11 @@
     +       '<div class="lzm3-exp">'
     +         '<button type="button" data-act="glb" disabled>' + IC.cube + 'GLB<small>Blender / web</small></button>'
     +         '<button type="button" data-act="obj" disabled>' + IC.cube + 'OBJ<small>+ MTL materials</small></button>'
-    +         '<button type="button" data-act="dae" disabled>' + IC.cube + 'DAE<small>COLLADA</small></button>'
+    +         '<button type="button" data-act="dae" disabled>' + IC.cube + 'DAE ZIP<small>With textures</small></button>'
     +         '<button type="button" data-act="png" disabled>' + IC.cam + 'PNG<small>Snapshot</small></button>'
     +       '</div>'
     +       '<div class="lzm3-files" data-el="serverFiles"></div>'
-    +       '<p class="lzm3-note">GLB embeds the generated textures. OBJ downloads with its MTL material file. DAE (COLLADA) carries geometry, normals, UVs and materials.</p>'
+    +       '<p class="lzm3-note">GLB embeds the generated textures. OBJ downloads with its MTL material file. DAE ZIP includes the mesh and its PNG textures. Extract the ZIP before importing.</p>'
     +     '</div>'
     +     '<div class="lzm3-sec">'
     +       '<span class="lzm3-lbl">' + IC.hist + 'History</span>'
@@ -1946,6 +1923,7 @@
     var THREE = P.THREE;
     var spec = interpret(prompt);
     if (finish === 'metal') spec.metal = true;
+    spec.detailed = detail === 'high';
     var b = new Builder(THREE, spec);
     (BUILDERS[spec.kind] || buildGeneric)(b);
     if (detail === 'fast') {
@@ -1986,7 +1964,60 @@
       requestAnimationFrame(step);
     });
   }
-  function serverEnhance(prompt, genId, title) {
+  function craftBlueprint(THREE, blueprint) {
+    if (!blueprint || blueprint.units !== 'm' || blueprint.up !== 'Z' || !Array.isArray(blueprint.parts)) return null;
+    var b = new Builder(THREE, { seed: 0 });
+    var convert = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
+    var back = convert.clone().invert();
+    var materialFor = function (name, color) {
+      if (/glass|glazing|pane/i.test(name)) return 'glass';
+      if (/quoin|ashlar|stone|plinth|sill|pedestal|paver|column|marble/i.test(name)) return 'stone';
+      if (/shutter|wood|timber|log|plank|desk|door|beam|chair/i.test(name)) return 'wood';
+      if (/brick|masonry|wall\b|facade|course|chimney/i.test(name)) return 'brick';
+      if (/roof|shingle|terracotta/i.test(name)) return 'shingle';
+      if (/hinge|iron|brass|steel|metal|rim|handle|stud|latch/i.test(name)) return 'metal';
+      if (/grass|lawn/i.test(name)) return 'grass';
+      if (/leaf|shrub|foliage/i.test(name)) return 'leaf';
+      if (/carpet|fabric|curtain|cushion/i.test(name)) return 'fabric';
+      return 'plain';
+    };
+    blueprint.parts.slice(0,150).forEach(function(p) {
+      if (!p || p.size?.length !== 3 || p.position?.length !== 3 || p.rotation?.length !== 3 ||
+        ![...p.size,...p.position,...p.rotation].every(Number.isFinite)) return;
+      var dims = p.size.map(function(v) { return Math.max(0.005, Math.abs(v)); });
+      var x=dims[0], y=dims[1], z=dims[2], name=String(p.name||'Part'), g;
+      var color=/^#[a-f0-9]{6}$/i.test(p.color)?p.color:'#a59e91';
+      var kind=materialFor(name,color);
+      switch(p.shape) {
+        case 'box': g=new THREE.BoxGeometry(x,z,y); break;
+        case 'sphere': g=new THREE.SphereGeometry(.5,24,14);g.scale(x,z,y);break;
+        case 'cylinder': g=new THREE.CylinderGeometry(.5,.5,1,24);g.scale(x,z,y);break;
+        case 'cone': g=new THREE.ConeGeometry(.5,1,24);g.scale(x,z,y);break;
+        case 'torus': g=new THREE.TorusGeometry(.375,.125,12,32);g.scale(x,y,z*4);g.rotateX(-Math.PI/2);break;
+        case 'wedge':
+          var f=[[0,1,2],[3,5,4],[0,4,1],[0,3,4],[1,5,2],[1,4,5],[0,5,3],[0,2,5]];
+          var v=[[-x/2,-z/2,y/2],[-x/2,z/2,y/2],[-x/2,-z/2,-y/2],[x/2,-z/2,y/2],[x/2,z/2,y/2],[x/2,-z/2,-y/2]];
+          g=new THREE.BufferGeometry();
+          g.setAttribute('position',new THREE.Float32BufferAttribute(f.flatMap(function(face){return face.flatMap(function(i){return v[i];});}),3));
+          g.setAttribute('uv',new THREE.Float32BufferAttribute(f.flatMap(function(){return [0,0,1,0,1,1];}),2));
+          g.computeVertexNormals();break;
+        case 'hiproof':
+          g=hipRoofGeo(THREE,Math.max(x,y),Math.min(x,y),z);g.translate(0,-z/2,0);
+          if (y>x) g.rotateY(Math.PI/2);
+          break;
+        default: return;
+      }
+      var maxX=Math.max(x,y), ry=Math.max(1,Math.min(16,z/1.5)), rx=Math.max(1,Math.min(16,maxX/1.5));
+      if (!/wall|floor|roof|plinth/i.test(name)) { rx=1; ry=1; }
+      var m=b.mat(kind,color,[rx,ry]);
+      if (p.shape === 'hiproof') m.side=THREE.DoubleSide;
+      var part=b.add(g,m,p.position[0],p.position[2],-p.position[1],0,0,0,name);
+      var rot = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...p.rotation.map(function(deg){return deg*Math.PI/180;}),'ZYX'));
+      part.quaternion.setFromRotationMatrix(convert.clone().multiply(rot).multiply(back));
+    });
+    return b.group.children.length?b.group:null;
+  }
+  function serverEnhance(prompt, genId, title, reference) {
     var ctrl = ('AbortController' in window) ? new AbortController() : null;
     P.serverAbort = ctrl;
     var cancelBtn = P.el && P.el.querySelector('[data-act="cancel"]');
@@ -1996,7 +2027,8 @@
       var tok = localStorage.getItem('lz.authToken');
       if (tok) headers['x-lz-token'] = tok;
     } catch (e) { /* ignore */ }
-    var timeout = setTimeout(function () { if (ctrl) ctrl.abort(); }, 150000);
+    var isDetailed = el('detail') && el('detail').value === 'high';
+    var timeout = setTimeout(function () { if (ctrl) ctrl.abort(); }, isDetailed ? 230000 : 150000);
     var t0 = Date.now();
     var tick = setInterval(function () {
       if (genId !== P.genId) { clearInterval(tick); return; }
@@ -2005,7 +2037,7 @@
     }, 1000);
     return fetch('/api/model3d/generate', {
       method: 'POST', headers: headers,
-      body: JSON.stringify({ prompt: prompt }),
+      body: JSON.stringify({ prompt: prompt, quality: isDetailed ? 'detailed' : 'standard', image: reference || undefined }),
       signal: ctrl ? ctrl.signal : undefined
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
@@ -2017,6 +2049,10 @@
     }).then(function (j) {
       var files = Array.isArray(j.files) ? j.files : [];
       var glb = files.filter(function (f) { return /\.glb$/i.test(f.name || '') || /gltf-binary/.test(f.mime || ''); })[0];
+      if (j.kind === 'craft' && j.blueprint) {
+        var authored = craftBlueprint(P.THREE, j.blueprint);
+        if (authored) return { scene: authored, authored: true };
+      }
       if (!glb || !glb.dataUrl) throw new Error('Server returned no GLB file');
       return import('/vendor/three/jsm/loaders/GLTFLoader.js').then(function (mod) {
         var loader = new mod.GLTFLoader();
@@ -2033,7 +2069,7 @@
         var size = box.getSize(new THREE.Vector3());
         var maxDim = Math.max(size.x, size.y, size.z, 0.001);
         var target = P.frameInfo ? P.frameInfo.maxDim : 7;
-        var scale = target / maxDim;
+        var scale = gltf.authored ? 1 : target / maxDim;
         var wrap = new THREE.Group();
         root.scale.setScalar(scale);
         wrap.add(root);
@@ -2046,8 +2082,8 @@
         root.traverse(function (o) {
           if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
         });
-        P.serverFiles = files;
-        P.serverGlb = glb;
+        P.serverFiles = gltf.authored ? files.filter(function(f){ return f !== glb; }) : files;
+        P.serverGlb = gltf.authored ? null : glb;
         setModel(wrap, { title: j.title || title, kind: P.kind, source: 'server' });
         renderServerFiles();
         setSource('Source: <b>Server AI</b>' + (j.model ? ' · ' + esc(j.model) : ''));
@@ -2099,6 +2135,12 @@
   function generate(prompt, opts) {
     opts = opts || {};
     prompt = String(prompt || '').trim();
+    var reference = el('reference')?.files?.[0];
+    if (reference && (!/^(image\/png|image\/jpeg|image\/webp)$/.test(reference.type) || reference.size>4*1024*1024)) {
+      setStatus('Choose a PNG, JPEG or WebP reference under 4 MiB.',true);
+      return Promise.resolve(null);
+    }
+    if (!prompt && reference) prompt='Build the main subject in the reference image.';
     if (!prompt) {
       setStatus('Write a prompt first, for example: a red brick house with a garden.', true);
       var input = el('prompt');
@@ -2152,7 +2194,15 @@
       });
       P.busy = false;
       if (goBtn) goBtn.disabled = false;
-      if (useServer) return serverEnhance(prompt, genId, res.title);
+      if (useServer && !reference) return serverEnhance(prompt, genId, res.title);
+      if (useServer && reference) {
+        return new Promise(function(resolve,reject) {
+          var reader=new FileReader();
+          reader.onload=function(){resolve(reader.result);};
+          reader.onerror=function(){reject(new Error('Could not read the reference image.'));};
+          reader.readAsDataURL(reference);
+        }).then(function(data){ return genId === P.genId ? serverEnhance(prompt,genId,res.title,data) : null; });
+      }
       hideSteps(700);
       return res;
     }).catch(function (err) {
@@ -2196,13 +2246,19 @@
       setStatus('OBJ + MTL downloaded.');
     }
     if (act === 'dae') {
-      try {
-        var dae = exportDAE(P.THREE, P.model, P.title);
-        downloadBlob(new Blob([dae], { type: 'model/vnd.collada+xml' }), slug + '.dae');
-        setStatus('DAE (COLLADA) downloaded (' + Math.max(1, Math.round(dae.length / 1024)) + ' KB).');
-      } catch (err) {
-        setStatus('DAE export failed: ' + String(err && err.message || err).slice(0, 100), true);
-      }
+      var model=P.model, title=P.title, THREE=P.THREE;
+      var button=P.el && P.el.querySelector('[data-act="dae"]');
+      if (button) button.disabled=true;
+      setStatus('Packing the DAE and textures...');
+      import('/model3d-collada.mjs?v=1').then(function(mod){
+        return mod.packCollada(THREE,model,title);
+      }).then(function(out){
+        downloadBlob(out.blob,out.name);
+        setStatus('DAE ZIP downloaded · '+out.textureCount+' texture image(s)'+
+          (out.sizeWarnings?' · '+out.sizeWarnings+' thin part(s); see IMPORT.txt.':'. Extract before importing.'));
+      }).catch(function(err){
+        setStatus('DAE export failed: '+String(err && err.message || err).slice(0,160),true);
+      }).finally(function(){ if(button)button.disabled=!P.model; });
     }
   }
   function bindEvents() {
@@ -2325,6 +2381,6 @@
     _interpret: interpret,
     _exportGLB: function () { return P.model ? exportGLB(P.THREE, P.model, P.title) : Promise.reject(new Error('no model')); },
     _exportOBJ: function () { return P.model ? exportOBJ(P.THREE, P.model, P.title, slugify(P.title)) : null; },
-    _exportDAE: function () { return P.model ? exportDAE(P.THREE, P.model, P.title) : null; }
+    _exportDAE: function () { return P.model ? import('/model3d-collada.mjs?v=1').then(function(m) { return m.packCollada(P.THREE,P.model,P.title); }) : null; }
   };
 })();

@@ -488,8 +488,9 @@ export interface RealModel3dResult {
   files: Array<{ name: string; mime: string; dataUrl: string; size: number; desc: string }>;
 }
 
-export async function tryRealModel3d(opts: { prompt: string; image?: { buf: Buffer; mime: string; name: string } | null; signal?: AbortSignal }): Promise<RealModel3dResult | null> {
+export async function tryRealModel3d(opts: { prompt: string; image?: { buf: Buffer; mime: string; name: string } | null; signal?: AbortSignal; providerBudgetMs?: number }): Promise<RealModel3dResult | null> {
   const token = hfToken();
+  if (!token) return null;
   const prompt = String(opts.prompt || '').trim();
   let image = opts.image || null;
   let previewDataUrl = '';
@@ -502,18 +503,15 @@ export async function tryRealModel3d(opts: { prompt: string; image?: { buf: Buff
       previewDataUrl = gen.dataUrl;
     }
   }
-  if (!image) return null;
-  if (!token) {
-    console.warn('[model3d-real] no HF token; skipping realistic chain');
-    return null;
-  }
+  if (!image || opts.signal?.aborted) return null;
+  const deadline = opts.providerBudgetMs ? Date.now() + opts.providerBudgetMs : 0;
 
   const title = (prompt || '3D model').slice(0, 60);
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'model';
   let pending: { from: string; reason: string; detectMs: number; detectedAt: number } | null = null;
 
   for (const p of PROVIDERS) {
-    if (opts.signal?.aborted) return null;
+    if (opts.signal?.aborted || (deadline && Date.now() >= deadline)) return null;
     if (!isAvailable(p.id, p.label)) {
       const reason = 'cooling down';
       pending = pending || { from: p.label, reason, detectMs: 0, detectedAt: Date.now() };
@@ -525,7 +523,8 @@ export async function tryRealModel3d(opts: { prompt: string; image?: { buf: Buff
       pending = null;
     }
     try {
-      let buf = await runProvider(p, token, image, prompt);
+      const provider = deadline ? {...p, timeoutMs: Math.max(1000, Math.min(p.timeoutMs, deadline - Date.now()))} : p;
+      let buf = await runProvider(provider, token, image, prompt);
       if (!buf || buf.length < 200) throw new Error('empty model');
       buf = await cleanupGlbBuffer(buf);
       markOk(p.id, p.label, '', Date.now() - t0);

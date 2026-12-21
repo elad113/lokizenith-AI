@@ -39,7 +39,7 @@ Use realistic proportions and colors. No prose, no markdown.
 OTHER OBJECTS (vehicles, animals, characters, furniture, props): build the recognizable silhouette first from large primitives (body, head, limbs, wheels), then add the details the user named (eyes, lights, handles, patterns) as small parts; use spheres/cylinders/cones for rounded forms, 3-10 distinct colors, symmetric left/right parts, every part touching its neighbour. Use 25-70 parts so the shape is detailed (a car: lower body, cabin, hood, trunk, glass, bumpers, 4 wheels with rims, lights, mirrors, spoiler). Do NOT add a ground plane, base slab or backdrop for these objects: the model itself must be the only thing in the scene, standing on Z=0. A cylinder's axis is Z: wheels and round windows need rotation [90,0,0] (axis along Y) or [0,90,0] (axis along X). Keep the long axis of vehicles along X, glass panes thin (0.03-0.05 m) and flush with the body, and rotate only parts that must be tilted (windscreen, wings).
 
 BUILDINGS — required structure, do not skip features the user named:
-- Walls: one box (or a few) in the brick/wall color. A slightly proud light-grey stone plinth box under the walls (height ~0.3-0.4m).
+- Walls: individual thin wall segments with real modelled openings, not one solid box. When there is an interior or user requests entry, leave walkable doorways with no filler behind them and use separate floor, walls and ceiling. Build named rooms with separate partitions and doors; prioritize the requested layout over decoration. Add projecting brick courses, ashlar blocks or trim as geometry where visible; never put bricks across doors or windows. Use a separate base under the walls only when appropriate.
 - Corners: stone quoins as either one tall slightly-proud box strip per corner (0.3x0.3 x wall height) OR 6-8 stacked blocks. All four corners.
 - Roof: prefer a single hiproof part in terracotta/salmon/slate, overhang 0.2-0.35m, height ~1.6-2.2m for a house. Do NOT approximate a hip roof with four rotated boxes — they will not meet.
 - Windows: EVERY window is THREE parts: (1) white or off-white frame box flush with or 1-2cm proud of the wall, (2) a slightly smaller, slightly protruding or recessed dark glass pane (#4a6578 or similar), (3) a light-grey stone sill under it, a bit wider than the frame. Typical sash: frame ~0.9 x 0.08 x 1.5m. Place windows ON the facade (half in the wall), not floating. Front long wall: the number of bays the user asked for. Each short side too. Blind/bricked panels: darker brick inset + sill, no glass.
@@ -529,7 +529,7 @@ function buildGlb(title: string, tris: Array<{ pts: Vec3[]; color: string }>): B
 }
 
 function isBuildingPrompt(prompt: string): boolean {
-  return /\b(house|home|cottage|bungalow|villa|cabin|chalet|bungalow|building|brick|farmhouse|maison|casa|haus|בית|קוטג|מבנה|וילה)\b/i.test(prompt);
+  return /\b(house|home|cottage|bungalow|villa|cabin|chalet|building|museum|palace|castle|farmhouse|maison|casa|haus|interior|rooms?)\b|בית|קוטג|מבנה|וילה|ארמון|מוזיאון|טירה|חדר/i.test(prompt);
 }
 
 function part(name: string, shape: Shape, size: Vec3, position: Vec3, color: string, rotation: Vec3 = [0, 0, 0]): Part {
@@ -603,11 +603,11 @@ function craftPayload(prompt: string, spec: { title: string; parts: Part[] }, t0
   const built = buildObj(title, parts, `${slug}.mtl`);
   const glb = buildGlb(title, built.tris);
   const svg = previewSvg(title, built.tris);
-  const all = built.tris.flatMap((tr) => tr.pts);
-  const dims = [0, 1, 2].map((i) => {
-    const vals = all.map((p) => p[i]);
-    return +(Math.max(...vals) - Math.min(...vals)).toFixed(2);
-  });
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const tr of built.tris) for (const p of tr.pts) for (let i=0;i<3;i++) {
+    min[i] = Math.min(min[i], p[i]); max[i] = Math.max(max[i], p[i]);
+  }
+  const dims = min.map((value, i) => +(max[i] - value).toFixed(2));
   const py = blenderScript(title, parts, slug);
   console.log(`[model3d] ${parts.length} parts, ${built.triCount} tris, glb ${glb.length}B in ${Date.now() - t0}ms via ${via}/Lokizen Craft`);
   return {
@@ -615,6 +615,7 @@ function craftPayload(prompt: string, spec: { title: string; parts: Part[] }, t0
     title,
     preview: `data:image/svg+xml;base64,${b64(svg)}`,
     kind: 'craft',
+    blueprint: { units: 'm', up: 'Z', parts },
     stats: { dims, objects: parts.length, triangles: built.triCount, format: 'glb', bytes: glb.length },
     model: 'Lokizen Craft',
     providerId: 'lokizen-craft',
@@ -679,11 +680,21 @@ export function registerModel3dAiRoutes(app: express.Express) {
     if (!prompt && !uploaded) return next();
     try {
       const t0 = Date.now();
-      // BUI-25: Gemini designs first; everything below is the previous pipeline, kept as the fallback.
+      const detailed = req.body?.quality === 'detailed';
+      const realisticFirst = detailed && (!isBuildingPrompt(prompt) || !!uploaded);
+      if (realisticFirst) {
+        try {
+          const real = await tryRealModel3d({ prompt, image: uploaded, signal: AbortSignal.timeout(95_000), providerBudgetMs: 80_000 });
+          if (real) return res.json(real);
+        } catch (e: any) {
+          console.warn('[model3d] detailed provider unavailable', String(e?.message || e).slice(0, 160));
+        }
+      }
+      // A part plan retains separate walls, fixtures and room components for architecture.
       const gem = await geminiDesign(prompt, uploaded);
       if (gem) return res.json(craftPayload(prompt || gem.spec.title, gem.spec, t0, `gemini/${gem.model}`));
       try {
-        const real = await tryRealModel3d({ prompt, image: uploaded });
+        const real = realisticFirst ? null : await tryRealModel3d({ prompt, image: uploaded });
         if (real) {
           console.log(`[model3d] realistic ${real.model} ${real.stats.bytes}B in ${Date.now() - t0}ms`);
           return res.json(real);
@@ -692,7 +703,8 @@ export function registerModel3dAiRoutes(app: express.Express) {
         console.warn('[model3d] realistic chain threw', String(e?.message || e).slice(0, 160));
       }
       if (!prompt) {
-        // Image-only with no realistic result: still return a Craft house rather than the old cube.
+        if (detailed) return res.status(503).json({ ok: false, error: 'No usable model was produced from the reference. Try a clearer image or add a description.' });
+        // Preserve legacy image-only behavior outside the studio.
         return res.json(craftPayload('3D model', { title: '3D model', parts: proceduralHouse() }, t0));
       }
       const r = await callGeminiThenStark({
@@ -702,11 +714,12 @@ export function registerModel3dAiRoutes(app: express.Express) {
         temperature: 0.25,
         chainName: '3d-model',
         startAt: 'neon',
-        totalTimeoutMs: 90_000,
+        totalTimeoutMs: detailed ? 35_000 : 90_000,
       });
       let spec = r.ok ? parseParts(r.text) : null;
       const thin = !spec || spec.parts.length < (isBuildingPrompt(prompt) ? 8 : 2);
       if (thin) {
+        if (detailed) return res.status(503).json({ ok: false, error: 'No detailed model passed checks. The local draft is still available.' });
         const why = !spec ? (r.ok ? 'unparsed' : 'llm-failed') : `${spec.parts.length}-parts`;
         const title = (spec?.title || prompt.slice(0, 60) || '3D model').trim();
         console.warn(`[model3d] Craft ${why}, using procedural ${isBuildingPrompt(prompt) ? 'house' : 'fallback'}`);
@@ -718,6 +731,7 @@ export function registerModel3dAiRoutes(app: express.Express) {
       return res.json(craftPayload(prompt, spec as { title: string; parts: Part[] }, t0));
     } catch (e: any) {
       console.error('[model3d] AI build failed', String(e?.message || e).slice(0, 160));
+      if (req.body?.quality === 'detailed') return res.status(503).json({ ok: false, error: 'Detailed model generation did not finish. The local draft is still available.' });
       try {
         const t0 = Date.now();
         const title = prompt.slice(0, 60) || '3D model';

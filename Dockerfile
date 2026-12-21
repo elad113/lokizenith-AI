@@ -21,6 +21,7 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --include=dev --no-audit --no-fund
 COPY . .
+RUN node --check public/model3d.js && node --check src/server/model3dAi.ts && node --check src/server/model3dReal.ts && node scripts/model3d-collada-test.mjs
 RUN npm run build
 # the sandbox fallback runs commands as 'nobody': keep the app (source, env files) unreadable to it
 RUN chmod -R o-rwx /app

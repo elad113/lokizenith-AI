@@ -18,8 +18,8 @@ ENV CHROMIUM_PATH=/usr/bin/chromium
 COPY --from=lslint /src/lslint/lslint /usr/local/bin/lslint
 ENV LSLINT_PATH=/usr/local/bin/lslint
 ENV NODE_ENV=production
-COPY package.json .npmrc ./
-RUN npm install --include=dev --no-audit --no-fund
+COPY package.json package-lock.json .npmrc ./
+RUN npm ci --include=dev --no-audit --no-fund
 COPY . .
 RUN npm run build
 # the sandbox fallback runs commands as 'nobody': keep the app (source, env files) unreadable to it

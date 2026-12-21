@@ -200,32 +200,49 @@
     if (e.key === 'Escape' && windowsTile && windowsTile.classList.contains('ew-win-expanded')) fullscreen(windowsTile, false);
   });
   async function windowsAction(card, prompt) {
-    if (working || windowsTile !== card || !card.querySelector('iframe')) return;
+    if (working || opening || windowsTile !== card || !card.querySelector('iframe') || !card.dataset.provider) return;
     working = true;
+    card.dispatchEvent(new Event('ew-state'));
     const log = card.querySelector('.ew-win-log');
     const submit = card.querySelector('.ew-go');
     log.textContent = 'Waiting for the Windows viewer…';
     submit.disabled = true;
     try {
-      const reply = await api('/api/eureka/windows/act', {prompt});
+      const reply = await api('/api/eureka/windows/act', {prompt, provider: card.dataset.provider});
       log.textContent = reply.message || 'The EurekaWorld viewer confirmed the action.';
     } catch (e) { log.textContent = e.message; }
-    finally { working = false; submit.disabled = false; }
+    finally { working = false; submit.disabled = false; card.dispatchEvent(new Event('ew-state')); }
   }
   async function openWindows(code, prompt) {
     const composer = code && document.getElementById('lc2In')?.closest('.lc2-box');
     const chat = document.getElementById('messages');
     if (!composer && !chat) return;
-    if (opening) return;
-    if (windowsTile?.isConnected && windowsTile.querySelector('iframe')) {
-      windowsTile.scrollIntoView({block:'nearest'});
-      if (prompt) windowsAction(windowsTile,prompt);
-      return;
+    if (opening || working) return;
+    const host = composer?.parentElement || chat;
+    if (windowsTile?.dataset.provider) {
+      if (!windowsTile.isConnected || windowsTile.parentElement !== host || !windowsTile.querySelector('iframe')) {
+        // Reconnecting avoids replaying a one-use grant in a reparented iframe.
+        const old = windowsTile;
+        opening = true;
+        try { await api('/api/eureka/windows/close', {provider: old.dataset.provider}); }
+        catch (e) {
+          old.querySelector('.ew-win-log').textContent = e.message;
+          if (!old.isConnected && host) { if (composer) composer.before(old); else host.append(old); }
+          return;
+        } finally { opening = false; }
+        old.remove();
+        windowsTile = null;
+      } else {
+        windowsTile.scrollIntoView({block:'nearest'});
+        if (prompt) windowsAction(windowsTile,prompt);
+        return;
+      }
     }
     if (windowsTile) windowsTile.remove();
     const card = windowsTile = el('<section class="ew-tile ew-win" role="region" aria-label="Windows EurekaWorld Workspace">'+
       '<header class="ew-head"><b>Windows · EurekaWorld</b><span class="ew-sp"></span><button class="ew-btn ew-win-full" type="button" aria-expanded="false" disabled>Fullscreen</button><button class="ew-btn ew-win-close" type="button">Close</button></header>'+
-      '<div class="ew-win-preview"><p class="ew-win-status" role="status">Connecting to the dedicated Windows viewer…</p></div>'+
+      '<div class="ew-win-providers" hidden><label>Windows supplier <select class="ew-win-provider" aria-label="Windows supplier"></select></label><button class="ew-btn ew-win-connect" type="button" disabled>Connect</button></div>'+
+      '<div class="ew-win-preview"><p class="ew-win-status" role="status">Checking Windows suppliers…</p></div>'+
       '<p class="ew-win-log" role="status" aria-live="polite"></p>'+
       '<form class="ew-form" hidden><input class="ew-input" aria-label="EurekaWorld command" placeholder="Walk forward 2 meters" maxlength="100"><button class="ew-go" type="submit">Run</button></form></section>');
     if (composer) composer.before(card); else chat.append(card);
@@ -233,8 +250,28 @@
     const status = card.querySelector('.ew-win-status');
     const full = card.querySelector('.ew-win-full');
     const form = card.querySelector('form');
+    const picker = card.querySelector('.ew-win-providers');
+    const select = card.querySelector('.ew-win-provider');
+    const connect = card.querySelector('.ew-win-connect');
+    const log = card.querySelector('.ew-win-log');
+    let options = [];
+    function reflect() {
+      const choice = options.find(p => p.id === select.value);
+      connect.disabled = opening || working || !choice?.configured || choice.id === card.dataset.provider;
+      select.disabled = opening || working;
+      connect.textContent = card.dataset.provider ? 'Switch supplier' : 'Connect';
+      if (choice && !choice.configured) {
+        log.textContent = choice.label + ' is not configured. No live host is connected for this supplier.';
+      } else if (!opening && !working) {
+        log.textContent = card.dataset.provider
+          ? 'Attached supplier: ' + (options.find(p => p.id === card.dataset.provider)?.label || '')
+          : '';
+      }
+    }
+    select.onchange = reflect;
+    card.addEventListener('ew-state', () => { if (working) { connect.disabled = true; select.disabled = true; } else { connect.disabled = !options.some(p => p.id === select.value && p.configured) || select.value === card.dataset.provider; select.disabled = false; } });
     card.querySelector('.ew-win-close').onclick = async () => {
-      if (opening) return;
+      if (opening || working) return;
       const close = card.querySelector('.ew-win-close');
       const attached = !!card.querySelector('iframe');
       fullscreen(card, false);
@@ -242,7 +279,7 @@
       full.disabled = true;
       form.hidden = true;
       close.disabled = true;
-      if (attached) try { await api('/api/eureka/windows/close', {}); }
+      if (attached || card.dataset.provider) try { await api('/api/eureka/windows/close', {provider: card.dataset.provider}); }
       catch (e) {
         status.hidden = false;
         status.textContent = e.message;
@@ -260,25 +297,76 @@
       if (value && !working) { input.value = ''; windowsAction(card, value); }
     };
     if (!tok()) { status.textContent = 'Sign in with the verified owner account to use the Windows Workspace.'; return; }
+    async function attach(provider, queuedPrompt) {
+      if (opening || working || !options.some(p => p.id === provider && p.configured)) return;
+      if (card.dataset.provider === provider) return;
+      opening = true;
+      reflect();
+      const oldProvider = card.dataset.provider;
+      let requested = false;
+      let attached = false;
+      try {
+        if (oldProvider) {
+          await api('/api/eureka/windows/close', {provider: oldProvider});
+          card.querySelector('iframe')?.remove();
+          delete card.dataset.provider;
+          form.hidden = true;
+          full.disabled = true;
+        }
+        status.hidden = false;
+        status.textContent = 'Connecting to ' + (options.find(p => p.id === provider)?.label || 'Windows') + '…';
+        requested = true;
+        const session = await api('/api/eureka/windows/open', {provider});
+        if (!card.isConnected) return;
+        const src = new URL(session.previewUrl);
+        if (src.protocol !== 'https:' || src.origin === location.origin) throw new Error('The Windows preview URL is invalid.');
+        const frame = document.createElement('iframe');
+        frame.title = 'Live EurekaWorld Windows viewer';
+        frame.referrerPolicy = 'no-referrer';
+        frame.setAttribute('sandbox','allow-scripts allow-same-origin');
+        frame.src = src.href;
+        card.dataset.provider = provider;
+        status.hidden = true;
+        card.querySelector('.ew-win-preview').appendChild(frame);
+        form.hidden = false;
+        full.disabled = false;
+        attached = true;
+      } catch (e) {
+        if (card.dataset.provider === oldProvider && oldProvider) {
+          select.value = oldProvider;
+          status.hidden = true;
+        } else {
+          status.hidden = false;
+          status.textContent = 'No Windows viewer attached.';
+        }
+        log.textContent = e.message;
+      } finally {
+        if (requested && !attached) await api('/api/eureka/windows/close', {provider}).catch(() => {});
+        opening = false;
+        const failure = !attached && log.textContent;
+        reflect();
+        if (failure) log.textContent = failure;
+      }
+      if (attached && queuedPrompt) windowsAction(card,queuedPrompt);
+    }
+    connect.onclick = () => attach(select.value, '');
     opening = true;
     try {
-      const session = await api('/api/eureka/windows/open', {});
-      if (!card.isConnected) {
-        await api('/api/eureka/windows/close', {}).catch(() => {});
-        return;
+      const state = await api('/api/eureka/windows/providers');
+      options = Array.isArray(state.providers) ? state.providers : [];
+      for (const p of options) {
+        const option = document.createElement('option');
+        option.value = p.id;
+        option.textContent = p.label + (p.configured ? '' : ' · Not configured');
+        select.append(option);
       }
-      const src = new URL(session.previewUrl);
-      if (src.protocol !== 'https:' || src.origin === location.origin) throw new Error('The Windows preview URL is invalid.');
-      const frame = document.createElement('iframe');
-      frame.title = 'Live EurekaWorld Windows viewer';
-      frame.referrerPolicy = 'no-referrer';
-      frame.sandbox = 'allow-scripts allow-same-origin';
-      frame.src = src.href;
-      status.hidden = true;
-      card.querySelector('.ew-win-preview').appendChild(frame);
-      form.hidden = false;
-      full.disabled = false;
-      if (prompt) windowsAction(card,prompt);
+      picker.hidden = false;
+      const defaultProvider = options.find(p => p.configured);
+      if (defaultProvider) select.value = defaultProvider.id;
+      status.textContent = defaultProvider ? 'Connect a Windows viewer.' : 'No Windows suppliers are configured yet.';
+      opening = false;
+      reflect();
+      if (defaultProvider) await attach(defaultProvider.id, prompt);
     } catch (e) { status.hidden = false; status.textContent = e.message; }
     finally { opening = false; }
   }

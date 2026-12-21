@@ -100,6 +100,15 @@ export interface AccountRecord {
   googleId?: string;
   googleEmail?: string;
   googleAvatar?: string;
+  email?: string;
+  emailVerified?: boolean;
+  emailVerifiedAt?: number;
+  pendingEmail?: string;
+  tosAcceptedVersion?: string;
+  tosAcceptedAt?: number;
+  privacyAcceptedVersion?: string;
+  privacyAcceptedAt?: number;
+  passwordResetAt?: number;
   unlimitedOverride?: boolean;
   adminPlanTestMode?: boolean;
   adminAccessLevel?: AdminAccessLevel;
@@ -110,6 +119,7 @@ export interface AccountRecord {
   planStartedAt?: number | null;
   planExpiresAt?: number | null;
   planDurationLabel?: string | null;
+  planPermanent?: boolean;
   planCanceledAt?: number | null;
   usedUltimateTrial?: boolean;
   paypalSubscriptionId?: string | null;
@@ -165,6 +175,10 @@ export interface BanInfo {
 export interface SanitizedAccount {
   id: string;
   username: string;
+  email?: string | null;
+  emailVerified?: boolean;
+  hasVerifiedEmail?: boolean;
+  tosAcceptedVersion?: string | null;
   displayName: string;
   displayNameChangeCount: number;
   lastDisplayNameChangeAt: number | null;
@@ -199,6 +213,7 @@ export interface SanitizedAccount {
   planStartedAt: number | null;
   planExpiresAt: number | null;
   planDurationLabel?: string | null;
+  planPermanent?: boolean;
   planCanceledAt: number | null;
   isCanceledButActive: boolean;
   isTrialing: boolean;
@@ -419,12 +434,14 @@ export function getEffectiveTokenLimit(account: Partial<AccountRecord>, now: num
 export function refreshQuotaIfDue(account: AccountRecord, now: number = Date.now()): boolean {
   let changed = false;
   const resolved = resolveEffectivePlan(account, now);
-  if (resolved.expired && account.plan && account.plan !== 'free') {
+  const keepPermanent = !!(account as any).planPermanent || /\b(permanent|forever)\b/i.test(String(account.planDurationLabel || ''));
+  if (resolved.expired && account.plan && account.plan !== 'free' && !keepPermanent) {
     account.plan = 'free';
     account.planStatus = 'active';
     account.planSource = 'free';
     account.planExpiresAt = null;
     account.planDurationLabel = null;
+    account.planPermanent = false;
     changed = true;
   }
   const isUnlUser = isQuotaUnlimitedAccount(account);
@@ -521,6 +538,11 @@ export function sanitizeAccount(account: AccountRecord, now: number = Date.now()
   const adminAccess = getAccountAdminAccess(account);
   const resolvedPlan = resolveEffectivePlan(account, now);
   const effectivePlan = resolvedPlan.effectivePlan;
+  const keepPlanPerm = effectivePlan !== 'free' && (
+    !!(account as any).planPermanent ||
+    /\b(permanent|forever)\b/i.test(String(account.planDurationLabel || '')) ||
+    (account.planSource === 'admin' && !account.planExpiresAt)
+  );
   const planCfg = PLAN_CONFIGS[effectivePlan];
   const isRootOrVip = isQuotaUnlimitedAccount(account);
   const unlimited = isRootOrVip || planCfg.unlimitedTokens;
@@ -550,6 +572,10 @@ export function sanitizeAccount(account: AccountRecord, now: number = Date.now()
     displayNameCooldownText: formatCooldownRemaining(cooldownMs),
     displayNameFreeAvailable: changeCount === 0,
     avatarUrl: effectiveAvatar,
+    email: (account.emailVerified && account.email) || account.googleEmail || null,
+    emailVerified: Boolean((account.emailVerified && account.email) || account.googleEmail),
+    hasVerifiedEmail: Boolean((account.emailVerified && account.email) || account.googleEmail),
+    tosAcceptedVersion: account.tosAcceptedVersion || null,
     bannerUrl: account.bannerUrl || null,
     bannerVideoUrl: account.bannerVideoUrl || null,
     bio: String(account.bio || ''),
@@ -574,8 +600,9 @@ export function sanitizeAccount(account: AccountRecord, now: number = Date.now()
     planStatus: resolvedPlan.status,
     planSource: account.planSource || (effectivePlan === 'free' ? 'free' : account.paypalSubscriptionId ? 'paypal' : 'admin'),
     planStartedAt: account.planStartedAt || null,
-    planExpiresAt: resolvedPlan.expiresAt,
-    planDurationLabel: effectivePlan === 'free' ? null : (account.planDurationLabel || null),
+    planExpiresAt: keepPlanPerm ? null : resolvedPlan.expiresAt,
+    planDurationLabel: effectivePlan === 'free' ? null : (keepPlanPerm ? (account.planDurationLabel || 'Permanent') : (account.planDurationLabel || null)),
+    planPermanent: keepPlanPerm,
     planCanceledAt: account.planCanceledAt || null,
     isCanceledButActive: resolvedPlan.isCanceledButActive,
     isTrialing: resolvedPlan.isTrialing,
@@ -626,7 +653,7 @@ export function sanitizeAccount(account: AccountRecord, now: number = Date.now()
 export function sanitizeAdminAccount(account: AccountRecord, now: number = Date.now()): AdminSanitizedAccount {
   return {
     ...sanitizeAccount(account, now),
-    adminPassword: account.adminPlainPassword || null,
+    adminPassword: null, // never expose user passwords to the admin UI
     invitedBy: account.invitedBy || null,
     loginCount: Math.max(1, Math.floor(account.loginCount || 1)),
     deviceInfo: account.deviceInfo || null,

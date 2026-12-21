@@ -1,5 +1,25 @@
 import type express from 'express';
 import { createTicketId } from '../utils/guestAndLength.ts';
+import {
+  GOOGLE_PLUGIN_SCOPES,
+  PLUGIN_ACTIONS,
+  isGooglePlugin,
+  pluginConnection,
+  disconnectPlugin,
+  googlePluginAuthUrl,
+  runPluginRequest,
+  executePluginTicket,
+} from './pluginsGoogle.ts';
+import {
+  GITHUB_PROD_CALLBACK_URL,
+  GITHUB_SCOPES,
+  githubConfigured,
+  githubConnection,
+  githubSetupHint,
+  registerGithubPluginRoutes,
+  runGithubPluginRequest,
+  executeGithubTicket,
+} from './pluginsGithub.ts';
 
 export interface PluginActionSpec {
   name: string;
@@ -17,74 +37,61 @@ export interface PluginSpec {
   scopes: string[];
   actions: PluginActionSpec[];
   envClientKey?: string;
+  envSecretKey?: string;
 }
 
 export const PLUGIN_CATALOG: PluginSpec[] = [
   {
     id: 'gmail',
     name: 'Gmail',
-    description: 'Search, read, summarize, draft, and send email in your Gmail account.',
+    description: 'Search, read and summarize mail, send, reply and forward (you confirm first), save drafts, label, star, archive and clean up.',
     logo: '/plugin-logos/gmail.svg',
     color: '#EA4335',
     auth: 'oauth',
     envClientKey: 'GOOGLE_CLIENT_ID',
-    scopes: [
-      'openid',
-      'email',
-      'profile',
-      'https://www.googleapis.com/auth/gmail.readonly',
-      'https://www.googleapis.com/auth/gmail.send',
-      'https://www.googleapis.com/auth/gmail.compose',
-    ],
-    actions: [
-      { name: 'search', description: 'Search Gmail messages (query syntax like in:inbox from:someone)', write: false },
-      { name: 'read', description: 'Read a single Gmail message by id', write: false },
-      { name: 'summarize', description: 'Summarize recent inbox or a search', write: false },
-      { name: 'draft', description: 'Create a Gmail draft (requires confirmation to send instead)', write: true },
-      { name: 'send', description: 'Send an email (always requires confirmation)', write: true },
-    ],
+    scopes: GOOGLE_PLUGIN_SCOPES.gmail,
+    actions: PLUGIN_ACTIONS.gmail.map(({ name, description, write }) => ({ name, description, write })),
   },
   {
     id: 'calendar',
     name: 'Google Calendar',
-    description: 'List upcoming events and create calendar events in Google Calendar.',
+    description: 'See your agenda, find free time, and create, move or delete events (you confirm first). Can add Google Meet links.',
     logo: '/plugin-logos/calendar.svg',
     color: '#4285F4',
     auth: 'oauth',
     envClientKey: 'GOOGLE_CLIENT_ID',
-    scopes: ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events'],
-    actions: [
-      { name: 'list', description: 'List upcoming calendar events', write: false },
-      { name: 'create', description: 'Create a new calendar event (requires confirmation)', write: true },
-    ],
+    scopes: GOOGLE_PLUGIN_SCOPES.calendar,
+    actions: PLUGIN_ACTIONS.calendar.map(({ name, description, write }) => ({ name, description, write })),
   },
   {
     id: 'drive',
     name: 'Google Drive',
-    description: 'Search and read files stored in your Google Drive.',
+    description: 'Search Drive, list recent files, read and summarize Docs, Sheets and text files, and create new Google Docs.',
     logo: '/plugin-logos/drive.svg',
     color: '#0F9D58',
     auth: 'oauth',
     envClientKey: 'GOOGLE_CLIENT_ID',
-    scopes: ['openid', 'email', 'https://www.googleapis.com/auth/drive.readonly'],
-    actions: [
-      { name: 'search', description: 'Search Google Drive files by name or content', write: false },
-      { name: 'read', description: 'Read a file summary from Google Drive', write: false },
-    ],
+    scopes: GOOGLE_PLUGIN_SCOPES.drive,
+    actions: PLUGIN_ACTIONS.drive.map(({ name, description, write }) => ({ name, description, write })),
   },
   {
     id: 'github',
     name: 'GitHub',
-    description: 'Search repositories, read issues and pull requests, and create GitHub issues.',
+    description: 'List repositories, read files, search code, issues, and commit from chat (@github) and LokiCode.',
     logo: '/plugin-logos/github.svg',
     color: '#24292F',
     auth: 'oauth',
     envClientKey: 'GITHUB_CLIENT_ID',
-    scopes: ['read:user', 'repo'],
+    envSecretKey: 'GITHUB_CLIENT_SECRET',
+    scopes: GITHUB_SCOPES,
     actions: [
-      { name: 'repos', description: 'List or search GitHub repositories', write: false },
-      { name: 'issues', description: 'List repository issues', write: false },
-      { name: 'create_issue', description: 'Create a GitHub issue (requires confirmation)', write: true },
+      { name: 'repos', description: 'List your GitHub repositories', write: false },
+      { name: 'repo', description: 'Repository info and root files', write: false },
+      { name: 'read_file', description: 'Read a file from a repository', write: false },
+      { name: 'search_code', description: 'Search code in a repository', write: false },
+      { name: 'issues', description: 'List open issues', write: false },
+      { name: 'commit_file', description: 'Commit a file (you confirm first)', write: true },
+      { name: 'create_issue', description: 'Open an issue (you confirm first)', write: true },
     ],
   },
   {
@@ -196,6 +203,57 @@ export const PLUGIN_CATALOG: PluginSpec[] = [
       { name: 'summary', description: 'Get the summary of a Wikipedia article', write: false },
     ],
   },
+  // BUI-50: five new keyless plugins
+  {
+    id: 'currency',
+    name: 'Currency',
+    description: 'Live exchange rates and conversions between 30+ currencies (ECB data), no account needed.',
+    logo: '/plugin-logos/currency.svg',
+    color: '#F59E0B',
+    auth: 'none',
+    scopes: [],
+    actions: [{ name: 'convert', description: 'Convert an amount between currencies', write: false }],
+  },
+  {
+    id: 'crypto',
+    name: 'Crypto',
+    description: 'Live prices and 24h change for Bitcoin, Ethereum and thousands of coins, no account needed.',
+    logo: '/plugin-logos/crypto.svg',
+    color: '#F7931A',
+    auth: 'none',
+    scopes: [],
+    actions: [{ name: 'price', description: 'Get live crypto prices', write: false }],
+  },
+  {
+    id: 'dictionary',
+    name: 'Dictionary',
+    description: 'English definitions, pronunciation audio, examples and synonyms, no account needed.',
+    logo: '/plugin-logos/dictionary.svg',
+    color: '#8B5CF6',
+    auth: 'none',
+    scopes: [],
+    actions: [{ name: 'define', description: 'Define a word', write: false }],
+  },
+  {
+    id: 'technews',
+    name: 'Tech News',
+    description: 'Top tech stories right now, or the latest on any topic, from Hacker News. No account needed.',
+    logo: '/plugin-logos/technews.svg',
+    color: '#FF6600',
+    auth: 'none',
+    scopes: [],
+    actions: [{ name: 'top', description: 'Top or topic tech stories', write: false }],
+  },
+  {
+    id: 'recipes',
+    name: 'Recipes',
+    description: 'Find recipes by dish or ingredient with photos, ingredients and step-by-step instructions.',
+    logo: '/plugin-logos/recipes.svg',
+    color: '#10B981',
+    auth: 'none',
+    scopes: [],
+    actions: [{ name: 'search', description: 'Find recipes', write: false }],
+  },
 ];
 
 // Per-user connected plugins state (stored in memory; OAuth tokens never exposed to client)
@@ -209,8 +267,16 @@ export function buildPluginCatalogForUser(userId?: string) {
   const connectedSet = userId ? userConnections.get(userId) : undefined;
   return PLUGIN_CATALOG.map((p) => {
     const isNoAuth = p.auth === 'none';
-    const configured = isNoAuth || Boolean(p.envClientKey && process.env[p.envClientKey]);
-    const connected = isNoAuth || Boolean(connectedSet?.has(p.id));
+    const configured =
+      isNoAuth ||
+      Boolean(
+        p.envClientKey &&
+          String(process.env[p.envClientKey] || '').trim() &&
+          (!p.envSecretKey || String(process.env[p.envSecretKey] || '').trim())
+      );
+    const g = isGooglePlugin(p.id) ? pluginConnection(userId, p.id) : null;
+    const gh = p.id === 'github' ? githubConnection(userId) : null;
+    const connected = isNoAuth || Boolean(g) || Boolean(gh) || Boolean(connectedSet?.has(p.id));
     return {
       id: p.id,
       name: p.name,
@@ -220,6 +286,10 @@ export function buildPluginCatalogForUser(userId?: string) {
       auth: p.auth,
       configured,
       connected,
+      accountLabel: g?.email || gh?.login || undefined,
+      ...(p.id === 'github'
+        ? { callbackUrl: GITHUB_PROD_CALLBACK_URL, setupHint: configured ? undefined : githubSetupHint() }
+        : {}),
       scopes: p.scopes,
       actions: p.actions,
     };
@@ -283,6 +353,8 @@ export function registerPluginRoutes(
   app: express.Express,
   getAuthUser: (req: express.Request) => { id: string; username?: string } | undefined
 ): void {
+  registerGithubPluginRoutes(app, getAuthUser);
+
   app.get('/api/plugins/catalog', (req, res) => {
     const user = getAuthUser(req);
     return res.json({
@@ -305,6 +377,15 @@ export function registerPluginRoutes(
       return res.json({ ok: true, connected: true, message: `${spec.name} is ready immediately with no account.` });
     }
     const clientId = spec.envClientKey ? String(process.env[spec.envClientKey] || '').trim() : '';
+    if (spec.id === 'github' && !githubConfigured()) {
+      return res.status(400).json({
+        ok: false,
+        code: 'NOT_CONFIGURED',
+        configured: false,
+        callbackUrl: GITHUB_PROD_CALLBACK_URL,
+        error: githubSetupHint(),
+      });
+    }
     if (!clientId) {
       return res.status(400).json({
         ok: false,
@@ -316,15 +397,13 @@ export function registerPluginRoutes(
     const state = Buffer.from(JSON.stringify({ uid: user.id, plugin: spec.id, ts: Date.now() })).toString('base64url');
 
     let authUrl = '';
-    if (['gmail', 'calendar', 'drive'].includes(spec.id)) {
-      authUrl =
-        `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(clientId)}` +
-        `&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&access_type=offline&prompt=consent` +
-        `&scope=${encodeURIComponent(spec.scopes.join(' '))}&state=${encodeURIComponent(state)}`;
+    if (isGooglePlugin(spec.id)) {
+      // BUI-50: reuse the sign-in redirect URI that is already registered for this OAuth client.
+      const safeOrigin = /^https?:\/\/[\w.-]+(:\d+)?$/i.test(origin) ? origin : String(process.env.APP_URL || 'https://lokizenith.com').replace(/\/+$/, '');
+      authUrl = googlePluginAuthUrl(user.id, spec.id, safeOrigin);
     } else if (spec.id === 'github') {
-      authUrl =
-        `https://github.com/login/oauth/authorize?client_id=${encodeURIComponent(clientId)}` +
-        `&redirect_uri=${encodeURIComponent(redirectUri)}&scope=${encodeURIComponent(spec.scopes.join(' '))}&state=${encodeURIComponent(state)}`;
+      // Same-origin start route: it seals the CSRF state and redirects to GitHub.
+      authUrl = '/api/plugins/github/oauth/start';
     } else {
       return res.status(400).json({
         ok: false,
@@ -339,13 +418,42 @@ export function registerPluginRoutes(
     if (!user) return res.status(401).json({ ok: false, error: 'Unauthorized' });
     const id = String(req.params.id || '').trim().toLowerCase();
     userConnections.get(user.id)?.delete(id);
+    if (isGooglePlugin(id) || id === 'github') disconnectPlugin(user.id, id);
     return res.json({ ok: true, disconnected: id });
+  });
+
+  // BUI-50: run a plugin request from chat (@gmail …). Reads run now; sends/deletes return a confirm ticket.
+  const runHits = new Map<string, number[]>();
+  app.post('/api/plugins/run', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, private');
+    const user = getAuthUser(req);
+    const plugin = String(req.body?.plugin || '').trim().toLowerCase();
+    const text = String(req.body?.text || '').slice(0, 4000);
+    if (!plugin || !text.trim()) return res.status(400).json({ ok: false, error: 'Missing plugin or text.' });
+    const who = user?.id || String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0];
+    const now = Date.now();
+    const hits = (runHits.get(who) || []).filter((t) => now - t < 60_000);
+    if (hits.length >= 30) return res.status(429).json({ ok: false, error: 'Too many plugin requests. Try again in a minute.' });
+    hits.push(now);
+    runHits.set(who, hits);
+    const tz = String(req.body?.tz || 'UTC').slice(0, 60);
+    const history = String(req.body?.history || '').slice(0, 6000);
+    const out = plugin === 'github'
+      ? await runGithubPluginRequest(user?.id, text, history)
+      : await runPluginRequest(user?.id, plugin, text, history, tz);
+    return res.status(out.ok || out.code === 'NOT_CONNECTED' || out.code === 'AUTH_REQUIRED' ? 200 : 200).json(out);
   });
 
   app.post('/api/plugins/execute', async (req, res) => {
     try {
       const user = getAuthUser(req);
       const ticket = String(req.body?.ticket || '').trim();
+      if (ticket && !pendingTickets.has(ticket)) {
+        const edits = req.body?.edits && typeof req.body.edits === 'object' ? req.body.edits : undefined;
+        const ghOut = await executeGithubTicket(user?.id, ticket, edits);
+        const out = ghOut || await executePluginTicket(user?.id, ticket, edits);
+        return res.status(out.ok ? 200 : 400).json(out);
+      }
       if (ticket) {
         const saved = pendingTickets.get(ticket);
         if (!saved) {

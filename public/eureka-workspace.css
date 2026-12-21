@@ -1,0 +1,33 @@
+.ew-tile{margin:14px auto;max-width:760px;border-radius:18px;background:linear-gradient(160deg,rgba(10,30,22,.92),rgba(6,14,11,.95));border:1px solid rgba(0,255,156,.25);box-shadow:0 10px 40px rgba(0,0,0,.35);overflow:hidden;animation:ewIn .35s ease;color:#e9fff5}
+@keyframes ewIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+.ew-head,.ew-fs-top{display:flex;align-items:center;gap:8px;padding:10px 12px;font-size:14px}
+.ew-av{opacity:.7;font-size:12px}.ew-sp{flex:1}
+.ew-btn{background:rgba(255,255,255,.08);border:0;color:inherit;border-radius:10px;width:32px;height:32px;cursor:pointer;font-size:15px}
+.ew-btn:hover{background:rgba(0,255,156,.2)}
+.ew-dot{width:9px;height:9px;border-radius:50%;background:#888;flex:none}
+.ew-dot.ew-online{background:#00ff9c;box-shadow:0 0 8px #00ff9c;animation:ewPulse 1.6s infinite}
+.ew-dot.ew-connecting{background:#ffc94a}.ew-dot.ew-error,.ew-dot.ew-offline{background:#ff5a5a}
+@keyframes ewPulse{50%{opacity:.45}}
+.ew-screen{position:relative;aspect-ratio:16/9;background:#061510;cursor:zoom-in}
+.ew-screen img{width:100%;height:100%;object-fit:cover;display:block}
+.ew-screen img:not([src]){visibility:hidden}
+.ew-status{position:absolute;inset:auto 0 0 0;padding:10px 14px;background:linear-gradient(transparent,rgba(0,0,0,.75));font-size:13px}
+.ew-status[hidden]{display:none}
+.ew-busy .ew-screen::after{content:'';position:absolute;inset:0;border:2px solid #00ff9c;border-radius:2px;animation:ewPulse 1s infinite;pointer-events:none}
+.ew-link{padding:12px;display:grid;gap:8px}.ew-link p{margin:0;font-size:13px;opacity:.8}
+.ew-link input,.ew-input{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:10px 12px;color:inherit;font:inherit;min-width:0}
+.ew-log{max-height:150px;overflow:auto;padding:6px 12px;font-size:12.5px;line-height:1.45}
+.ew-l span{opacity:.45;font-size:11px;margin-inline-end:4px}
+.ew-l.ew-action{color:#5dffb8}.ew-l.ew-fail{color:#ff8a8a}.ew-l.ew-you{color:#9fd0ff}.ew-l.ew-ai{color:#fff}.ew-l.ew-im{color:#ffd27a}.ew-l.ew-system{opacity:.6}
+.ew-chips{display:flex;gap:6px;flex-wrap:wrap;padding:4px 12px}
+.ew-chips button{background:rgba(0,255,156,.1);border:1px solid rgba(0,255,156,.3);color:inherit;border-radius:999px;padding:6px 10px;font-size:12px;cursor:pointer}
+.ew-form{display:flex;gap:8px;padding:10px 12px 12px}.ew-form .ew-input{flex:1}
+.ew-go{background:#00ff9c;color:#03140b;border:0;border-radius:12px;padding:0 16px;font-weight:700;cursor:pointer;min-height:40px}
+.ew-go:disabled{opacity:.6}
+.ew-off .ew-screen{filter:grayscale(1) brightness(.6)}
+.ew-fs{position:fixed;inset:0;z-index:99999;background:#000;display:flex;flex-direction:column;color:#e9fff5;animation:ewIn .25s ease}
+.ew-fs img{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+.ew-fs-top{position:absolute;top:0;left:0;right:0;background:linear-gradient(rgba(0,0,0,.6),transparent);z-index:2}
+.ew-fs-bottom{background:rgba(5,15,11,.92);border-top:1px solid rgba(0,255,156,.2);padding-bottom:env(safe-area-inset-bottom)}
+.ew-fs-bottom .ew-log{max-height:110px}
+@media (max-width:640px){.ew-tile{margin:10px 0;border-radius:14px}.ew-chips button{font-size:11.5px}}

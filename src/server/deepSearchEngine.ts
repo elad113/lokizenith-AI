@@ -1,6 +1,7 @@
 import type express from 'express';
 import { isSafePublicHttpUrl } from '../utils/guestAndLength.ts';
 import { runLiveMultiSiteWebSearch } from './liveWebSearch.ts';
+import { fetchPublicWithRedirects } from './searchAgent.ts';
 
 function stripHtmlToText(html: string, maxChars: number = 6000): string {
   return String(html || '')
@@ -21,24 +22,27 @@ function stripHtmlToText(html: string, maxChars: number = 6000): string {
 
 export async function fetchPageTextSafe(url: string, maxChars: number = 4500, timeoutMs: number = 3500): Promise<string> {
   if (!isSafePublicHttpUrl(url)) return '';
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), Math.min(5000, Math.max(1000, timeoutMs)));
   try {
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(Math.min(5000, Math.max(1000, timeoutMs))),
+    // BUI-26: any public site can be read; every redirect hop and DNS answer is re-checked so private/metadata addresses never are.
+    const res = await fetchPublicWithRedirects(url, {
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         Accept: 'text/html, text/plain, application/json;q=0.9',
         'Accept-Language': 'he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7',
       },
-      redirect: 'follow',
-    });
-    if (!res.ok) return '';
+    }, ctl.signal);
+    if (!res || !res.ok) return '';
     const ct = String(res.headers.get('content-type') || '').toLowerCase();
     if (!ct.includes('text/') && !ct.includes('html') && !ct.includes('json') && !ct.includes('xml')) return '';
     const raw = await res.text();
     return stripHtmlToText(raw, maxChars);
   } catch {
     return '';
+  } finally {
+    clearTimeout(timer);
   }
 }
 

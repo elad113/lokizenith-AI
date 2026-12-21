@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reset password — Lokizenith AI</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+:root{color-scheme:dark;--bg:#06110c;--text:#e8fff4;--muted:#8fb8a5;--acc:#00ff9c;--line:rgba(0,255,156,.22)}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;}
+body{
+  min-height:100dvh;display:grid;place-items:center;padding:20px 16px;
+  font:16px/1.55 Inter,system-ui,sans-serif;color:var(--text);
+  background:
+    radial-gradient(800px 420px at 15% -10%,rgba(0,255,156,.2),transparent 60%),
+    radial-gradient(640px 400px at 110% 110%,rgba(0,180,255,.12),transparent 55%),
+    #06110c;
+}
+.card{
+  width:min(440px,100%);background:linear-gradient(180deg,#12281f,#0b1813 55%,#08140f);
+  border:1px solid var(--line);border-radius:24px;padding:28px 24px 24px;
+  box-shadow:0 30px 80px rgba(0,0,0,.5);
+  animation:rise .35s ease;
+}
+@keyframes rise{from{opacity:0;transform:translateY(16px) scale(.98)}to{opacity:1;transform:none}}
+.brand{display:flex;gap:12px;align-items:center;margin-bottom:20px}
+.brand i{width:36px;height:36px;border-radius:12px;background:linear-gradient(135deg,#00ff9c,#00d4ff);display:grid;place-items:center;color:#04110c;font-style:normal;font-weight:800;flex:0 0 36px}
+.brand small{display:block;color:var(--muted);font-size:.78rem}
+h1{margin:0 0 8px;font-size:1.55rem;letter-spacing:-.03em}
+p{color:var(--muted);margin:0 0 18px}
+label{display:block;width:100%;font-size:.82rem;font-weight:650;margin:0 0 6px;color:#9dffce}
+.field{margin:0 0 14px}
+input{display:block;width:100%;padding:13px 14px;border-radius:12px;border:1px solid var(--line);background:#07140f;color:var(--text);font:inherit}
+input:focus{outline:2px solid rgba(0,255,156,.45);border-color:var(--acc)}
+button{width:100%;margin-top:8px;border:0;border-radius:999px;padding:14px 18px;font:inherit;font-weight:800;background:linear-gradient(135deg,#00ff9c,#00d4aa);color:#062318;cursor:pointer}
+button:disabled{opacity:.6;cursor:not-allowed}
+.err,.ok{display:none;margin-top:12px;padding:10px 12px;border-radius:12px;font-size:.9rem}
+.err{color:#ffb4b4;background:rgba(255,80,80,.08);border:1px solid rgba(255,80,80,.25)}
+.ok{color:#00ff9c;background:rgba(0,255,156,.08);border:1px solid rgba(0,255,156,.25)}
+a{color:var(--acc)}
+@media(max-width:480px){body{align-items:end;padding:12px} .card{border-radius:22px 22px 16px 16px;padding:22px 18px 20px}}
+</style>
+<link rel="stylesheet" href="/page-transitions.css?v=1">
+</head>
+<body>
+  <div class="card">
+    <div class="brand"><i>L</i><div><b>Lokizenith AI</b><small>Lokizenith Support</small></div></div>
+    <h1>Choose a new password</h1>
+    <p id="lead">Enter a new password for your account. This replaces the old one and signs other devices out.</p>
+    <form id="form">
+      <div class="field">
+        <label for="pw">New password</label>
+        <input id="pw" type="password" required minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
+      </div>
+      <div class="field">
+        <label for="pw2">Confirm password</label>
+        <input id="pw2" type="password" required minlength="8" autocomplete="new-password" placeholder="Type it again">
+      </div>
+      <button type="submit" id="go">Reset password</button>
+      <div class="err" id="err"></div>
+      <div class="ok" id="ok">Your password has been updated. You can now <a href="/">sign in</a>.</div>
+    </form>
+  </div>
+<script>
+(function(){
+  const q = new URLSearchParams(location.search);
+  const id = q.get('id') || '';
+  const token = q.get('token') || '';
+  const form = document.getElementById('form');
+  const err = document.getElementById('err');
+  const ok = document.getElementById('ok');
+  const go = document.getElementById('go');
+  if (!id || !token){
+    document.getElementById('lead').textContent = 'This reset link is missing its details. Go back to the sign-in screen and request a new one.';
+    form.hidden = true;
+    return;
+  }
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.style.display = 'none';
+    const password = document.getElementById('pw').value;
+    const confirm = document.getElementById('pw2').value;
+    if (password.length < 8){ err.textContent = 'Password must be at least 8 characters.'; err.style.display='block'; return; }
+    if (password !== confirm){ err.textContent = 'The two passwords do not match.'; err.style.display='block'; return; }
+    go.disabled = true;
+    try {
+      const r = await fetch('/api/auth/reset-password', {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ id, token, password, confirm })
+      });
+      const j = await r.json().catch(()=>({}));
+      if (!r.ok) throw new Error(j.error || 'Could not reset the password.');
+      form.querySelectorAll('input,button').forEach((el) => { if (el !== go) el.disabled = true; });
+      ok.style.display = 'block';
+    } catch (ex) {
+      err.textContent = ex.message || 'Could not reset the password.';
+      err.style.display = 'block';
+      go.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

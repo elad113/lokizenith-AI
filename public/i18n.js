@@ -3,6 +3,10 @@
 'use strict';
 // en | he | ar
 const RAW = `
+API Keys|מפתחות API|مفاتيح API
+Lokizen 4.0 Stark API for your apps|ה-API של Lokizen 4.0 Stark לאפליקציות שלך|واجهة Lokizen 4.0 Stark لتطبيقاتك
+EurekaWorld Workspace|סביבת העבודה EurekaWorld|مساحة عمل EurekaWorld
+Open the AI's live EurekaWorld screen and tell it what to do there|פתחו את המסך החי של ה-AI ב-EurekaWorld ותגידו לו מה לעשות שם|افتح شاشة EurekaWorld المباشرة للذكاء الاصطناعي وأخبره بما يفعله
 Design|עיצוב|التصميم
 Design assistant|עוזר עיצוב|مساعد التصميم
 Describe a look or a new animated background — it is applied live and saved below.|תארו מראה או רקע מונפש חדש — הוא מוחל מיד ונשמר למטה.|صِف مظهرًا أو خلفية متحركة جديدة — سيُطبَّق فورًا ويُحفظ أدناه.
@@ -152,6 +156,8 @@ Build an interactive compound-interest calculator|בנה מחשבון ריבית
 Interactive widget right in the chat|וידג׳ט אינטראקטיבי בתוך הצ׳אט|أداة تفاعلية داخل الدردشة
 Create an image of a neon green fox in a cyberpunk city at night|צור תמונה של שועל ירוק ניאון בעיר סייברפאנק בלילה|أنشئ صورة لثعلب أخضر نيون في مدينة سايبربانك ليلًا
 Image creation|יצירת תמונות|إنشاء الصور
+Image creation · Rewind 1.5|יצירת תמונות · Rewind 1.5|إنشاء الصور · Rewind 1.5
+Rewind 1.5 image model · HD in seconds|מודל התמונות Rewind 1.5 · HD בשניות|نموذج الصور Rewind 1.5 · HD في ثوانٍ
 Search the web: what are the latest breakthroughs in fusion energy?|חפש ברשת: מהן פריצות הדרך האחרונות באנרגיית היתוך?|ابحث في الويب: ما أحدث الاختراقات في طاقة الاندماج؟
 Live web search with sources|חיפוש חי ברשת עם מקורות|بحث مباشر في الويب مع المصادر
 Make a PowerPoint presentation about the future of AI in education|הכן מצגת PowerPoint על עתיד הבינה המלאכותית בחינוך|أنشئ عرض PowerPoint عن مستقبل الذكاء الاصطناعي في التعليم

@@ -1,8 +1,12 @@
 /**
  * Server-side LokiCode AI Skill & Official Second Life LSL Built-in Function Allowlist.
  * Kept strictly on the server and sent as system prompt on /api/lokicode/stream,
- * /api/lokicode/generate, and /api/lokicode/fix.
+ * /api/lokicode/generate, and /api/lokicode/fix. The canonical skill text lives in
+ * src/server/prompts/lokicode-skill.md and is loaded once, then cached in memory.
+ * It is never attached to general chat requests.
  */
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   BANNED_HALLUCINATED_LSL_FUNCTIONS,
   OFFICIAL_LSL_FUNCTIONS_LIST,
@@ -113,6 +117,35 @@ NO ternary \`?:\`, NO \`switch/case\`, NO \`break;\` / \`continue;\`, NO inline 
 - Prefer \`llSetTimerEvent\` over \`llSleep\`.
 - Never invent non-existent \`ll*\` names such as \`llAngleClamp\`, \`llResetScriptTimer\`, \`llResetTimer\`, \`llChat\`, \`llSayTo\`, \`llSetScriptTimer\`, \`llGetScriptTimer\`, \`llClamp\`, \`llLerp\`, \`llBoolean\`, \`llRot2List\`, or \`llList2Euler\`.`;
 
+let cachedSkillText: string | null = null;
+
+function resolveSkillPath(): string[] {
+  const cwd = process.cwd();
+  return [
+    path.join(cwd, 'src/server/prompts/lokicode-skill.md'),
+    path.join(cwd, 'server/prompts/lokicode-skill.md'),
+    path.join(cwd, 'prompts/lokicode-skill.md'),
+  ];
+}
+
+/** Cached LokiCode skill markdown. General chat must not call this. */
+export function loadLokiCodeSkill(): string {
+  if (cachedSkillText) return cachedSkillText;
+  for (const file of resolveSkillPath()) {
+    try {
+      const text = fs.readFileSync(file, 'utf8').trim();
+      if (text.length > 200) {
+        cachedSkillText = text;
+        return cachedSkillText;
+      }
+    } catch {
+      /* try the next path */
+    }
+  }
+  cachedSkillText = LOKICODE_AI_SKILL;
+  return cachedSkillText;
+}
+
 export function buildLokiCodeSkillSystemPrompt(opts: {
   langId: string;
   mode?: 'new' | 'edit';
@@ -120,7 +153,7 @@ export function buildLokiCodeSkillSystemPrompt(opts: {
   hasImages?: boolean;
 }): string {
   const lang = String(opts.langId || 'python').toLowerCase().trim();
-  const baseLines: string[] = [LOKICODE_AI_SKILL];
+  const baseLines: string[] = [loadLokiCodeSkill()];
 
   if (lang === 'lsl') {
     baseLines.push(
@@ -137,6 +170,8 @@ export function buildLokiCodeSkillSystemPrompt(opts: {
         : `OUTPUT FORMAT (${lang.toUpperCase()}): ${opts.comments === false ? 'Minimal comments.' : 'Add concise comments where intent is non-obvious.'} Output ONLY a single complete, runnable fenced \`\`\`${lang} ... \`\`\` block starting on line 1 with zero prose before or after.`
     );
   }
+
+  baseLines.push('MATH IN EXPLANATIONS: In any prose outside code, write simple math as readable plain text/unicode (x², √x, ÷, ×). If a real formula is needed, wrap LaTeX in $$ ... $$ or \\( ... \\) delimiters only; never leave bare LaTeX like \\frac in prose. Inside code, use the language\'s normal syntax.');
 
   if (opts.hasImages) {
     baseLines.push('IMAGE ANALYSIS: Inspect all attached images (compiler errors, stack traces, UI mockups, or code screenshots) carefully and address every visible detail.');

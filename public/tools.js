@@ -290,13 +290,31 @@ async function wxRun(text, ctx){
     if (j.results && j.results[0]){ place = {lat: j.results[0].latitude, lon: j.results[0].longitude}; label = [j.results[0].name, j.results[0].country].filter(Boolean).join(', '); }
   }
   if (!place){ ctx.work.log('Getting your location'); const p = window.Geo && await Geo.get(); if (p){ place = p; label = pick(lg, {en:'Your location', he:'המיקום שלך', ar:'موقعك'}); } }
-  if (!place) return {content: pick(lg, {en:'Which city? e.g. “weather in Haifa tomorrow” — or enable location in Settings → Location.', he:'באיזו עיר? למשל "מזג אוויר בחיפה מחר" — או אפשרו מיקום בהגדרות ← מיקום.', ar:'أي مدينة؟ مثل "الطقس في حيفا غدًا".'}), cards:[{type:'geo-enable', data:{}}]};
+  if (!place){
+    try {
+      const ir = await LZ.tfetch('https://get.geojs.io/v1/ip/geo.json', {}, 5000, ctx.signal);
+      if (ir.ok){
+        const g = await ir.json();
+        if (g && g.latitude && g.longitude){
+          place = { lat: +g.latitude, lon: +g.longitude };
+          label = g.city ? (g.city + (g.country ? ', ' + g.country : '')) : pick(lg, {en:'Your location', he:'המיקום שלך', ar:'موقعك'});
+        }
+      }
+    } catch(_){}
+  }
+  if (!place) return {content: pick(lg, {en:'Which city? e.g. “weather in Haifa tomorrow” — or enable location in Settings → Location.', he:'באיזו עיר? למשל "מזג אוויר בחיפה מחר" — או אפשרו מיקום בהגדרות ← מיקום.', ar:'أي مدينة؟ مثل "الطقس في حيفا غدًا".'}), cards:[{type:'geo-enable', data:{at: Date.now()}}]};
   ctx.work.log('Fetching the forecast');
-  const r = await LZ.tfetch(`https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day&hourly=temperature_2m,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&timezone=auto&forecast_days=7`, {}, 12000, ctx.signal);
+  const r = await LZ.tfetch(`https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day,uv_index,precipitation,visibility&hourly=temperature_2m,precipitation_probability,weather_code,uv_index&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max,wind_speed_10m_max&timezone=auto&forecast_days=7`, {}, 12000, ctx.signal);
   const w = await r.json(); if (!w.current) throw Object.assign(new Error('Weather service unavailable'), {userFacing:true});
   const c = w.current, d0 = WX[c.weather_code] || ['🌡', ''];
   const now = Date.now(), hi = w.hourly.time.findIndex(x => new Date(x).getTime() >= now - 3600e3);
-  const data = {label, lang: lg, cur: {t: c.temperature_2m, feels: c.apparent_temperature, hum: c.relative_humidity_2m, wind: c.wind_speed_10m, code: c.weather_code}, hours: w.hourly.time.slice(hi, hi + 24).map((x, i) => ({h: x.slice(11, 16), t: w.hourly.temperature_2m[hi + i], p: w.hourly.precipitation_probability[hi + i]})), days: w.daily.time.map((x, i) => ({d: x, code: w.daily.weather_code[i], max: w.daily.temperature_2m_max[i], min: w.daily.temperature_2m_min[i], p: w.daily.precipitation_probability_max[i]}))};
+  let aqi = null;
+  try {
+    const ar = await LZ.tfetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${place.lat}&longitude=${place.lon}&current=us_aqi,pm2_5,european_aqi`, {}, 7000, ctx.signal);
+    if (ar.ok){ const aj = await ar.json(); aqi = aj.current || null; }
+  } catch(_){}
+  if (window.LZSfx) LZSfx.play('weather');
+  const data = {label, lang: lg, cur: {t: c.temperature_2m, feels: c.apparent_temperature, hum: c.relative_humidity_2m, wind: c.wind_speed_10m, windDir: c.wind_direction_10m, code: c.weather_code, uv: c.uv_index, precip: c.precipitation, vis: c.visibility, isDay: c.is_day}, hours: w.hourly.time.slice(hi, hi + 24).map((x, i) => ({h: x.slice(11, 16), t: w.hourly.temperature_2m[hi + i], p: w.hourly.precipitation_probability[hi + i], code: (w.hourly.weather_code||[])[hi+i], uv: (w.hourly.uv_index||[])[hi+i]})), days: w.daily.time.map((x, i) => ({d: x, code: w.daily.weather_code[i], max: w.daily.temperature_2m_max[i], min: w.daily.temperature_2m_min[i], p: w.daily.precipitation_probability_max[i], uv: (w.daily.uv_index_max||[])[i], sunrise: (w.daily.sunrise||[])[i], sunset: (w.daily.sunset||[])[i]})), aqi, sunrise: (w.daily.sunrise||[])[0], sunset: (w.daily.sunset||[])[0]};
   const desc = lg === 'he' ? (WXHE[d0[1]] || d0[1]) : d0[1];
   const tom = data.days[1];
   const content = pick(lg, {en:`${d0[0]} **${label}**: ${Math.round(c.temperature_2m)}° and ${desc.toLowerCase()} right now (feels like ${Math.round(c.apparent_temperature)}°). Tomorrow ${Math.round(tom.min)}–${Math.round(tom.max)}°, ${tom.p}% chance of rain.`, he:`${d0[0]} **${label}**: כרגע ${Math.round(c.temperature_2m)}° ו${desc} (מרגיש כמו ${Math.round(c.apparent_temperature)}°). מחר ${Math.round(tom.min)}–${Math.round(tom.max)}°, סיכוי לגשם ${tom.p}%.`, ar:`${d0[0]} **${label}**: ${Math.round(c.temperature_2m)}° الآن. غدًا ${Math.round(tom.min)}–${Math.round(tom.max)}°، احتمال المطر ${tom.p}%.`});
@@ -306,12 +324,24 @@ A.registerCard('weather', d => {
   const lg = d.lang, D = new Intl.DateTimeFormat(lg === 'he' ? 'he-IL' : lg === 'ar' ? 'ar' : 'en-GB', {weekday:'short'});
   const b = el('div', 'wx-card'); b.setAttribute('data-noi18n', ''); b.dir = lg === 'en' ? 'ltr' : 'rtl';
   const c = d.cur, w0 = WX[c.code] || ['🌡', ''];
-  const ts = d.hours.map(h => h.t), mn = Math.min(...ts), mx = Math.max(...ts), W = 480, H = 70;
-  const pts = d.hours.map((h, i) => [i / (d.hours.length - 1) * W, H - 10 - (h.t - mn) / (mx - mn || 1) * (H - 26)]);
-  b.innerHTML = `<div class="wx-top"><div class="wx-ic">${w0[0]}</div><div><div class="wx-t">${Math.round(c.t)}°</div><div class="wx-l"></div></div><ul class="wx-meta"><li>🤗 ${Math.round(c.feels)}°</li><li>💧 ${c.hum}%</li><li>💨 ${Math.round(c.wind)} km/h</li></ul></div>
+  const ts = (d.hours||[]).map(h => h.t), mn = Math.min(...ts, 0), mx = Math.max(...ts, 1), W = 480, H = 70;
+  const pts = (d.hours||[]).map((h, i) => [i / Math.max(1, d.hours.length - 1) * W, H - 10 - (h.t - mn) / (mx - mn || 1) * (H - 26)]);
+  const aqiVal = d.aqi ? (d.aqi.us_aqi ?? d.aqi.european_aqi) : null;
+  const aqiPct = aqiVal == null ? 0 : Math.max(0, Math.min(100, Number(aqiVal)));
+  const uv = c.uv != null ? Number(c.uv) : (d.days && d.days[0] && d.days[0].uv);
+  const rise = (d.sunrise || '').slice(11,16), set = (d.sunset || '').slice(11,16);
+  const fmtTime = (x) => (x && String(x).slice(11,16)) || '';
+  b.innerHTML = `<div class="wx-top"><div class="wx-ic">${w0[0]}</div><div><div class="wx-t">${Math.round(c.t)}°</div><div class="wx-l"></div></div><ul class="wx-meta"><li>🤗 ${Math.round(c.feels)}°</li><li>💧 ${c.hum}%</li><li>💨 ${Math.round(c.wind)} km/h</li>${c.windDir!=null?`<li>🧭 ${Math.round(c.windDir)}°</li>`:''}</ul></div>
+  <div class="wx-metrics">
+    <div class="wx-metric"><small>UV</small><b>${uv==null||uv===''?'—':Math.round(Number(uv))}</b></div>
+    <div class="wx-metric"><small>${lg==='he'?'גשם':'Rain'}</small><b>${c.precip!=null?Math.round(c.precip)+' mm':'—'}</b></div>
+    <div class="wx-metric"><small>${lg==='he'?'ראות':'Visibility'}</small><b>${c.vis!=null?Math.round(c.vis/1000)+' km':'—'}</b></div>
+    <div class="wx-metric"><small>AQI</small><b>${aqiVal==null?'—':Math.round(aqiVal)}</b><div class="wx-aqi">${aqiVal==null?'':`<i style="left:${aqiPct}%"></i>`}</div></div>
+  </div>
   <svg class="wx-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs><linearGradient id="wxg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--acc)" stop-opacity=".45"/><stop offset="1" stop-color="var(--acc)" stop-opacity="0"/></linearGradient></defs><path d="M0,${H} L${pts.map(p => p.join(',')).join(' L')} L${W},${H}Z" fill="url(#wxg)"/><polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="var(--acc)" stroke-width="2.5"/></svg>
-  <div class="wx-hours">${d.hours.filter((h, i) => i % 3 === 0).map(h => `<span><small>${h.h}</small><b>${Math.round(h.t)}°</b><i>${h.p ? '💧' + h.p + '%' : ''}</i></span>`).join('')}</div>
-  <div class="wx-days">${d.days.map(x => { const w = WX[x.code] || ['🌡']; return `<div><span class="dn">${D.format(new Date(x.d + 'T12:00'))}</span><span>${w[0]}</span><span class="pp">${x.p ? x.p + '%' : ''}</span><span class="mm"><b>${Math.round(x.max)}°</b> ${Math.round(x.min)}°</span></div>`; }).join('')}</div>`;
+  <div class="wx-hours">${(d.hours||[]).filter((h, i) => i % 2 === 0).map(h => `<span><small>${h.h}</small><b>${Math.round(h.t)}°</b><i>${h.p ? '💧' + h.p + '%' : ''}</i></span>`).join('')}</div>
+  <div class="wx-days">${(d.days||[]).map(x => { const w = WX[x.code] || ['🌡']; return `<div><span class="dn">${D.format(new Date(x.d + 'T12:00'))}</span><span>${w[0]}</span><span class="pp">${x.p ? x.p + '%' : ''}</span><span class="mm"><b>${Math.round(x.max)}°</b> ${Math.round(x.min)}°</span></div>`; }).join('')}</div>
+  <div class="wx-sun"><span>🌅 ${fmtTime(d.sunrise) || rise || '—'}</span><span>🌇 ${fmtTime(d.sunset) || set || '—'}</span></div>`;
   $('.wx-l', b).textContent = d.label + ' · ' + (lg === 'he' ? (WXHE[w0[1]] || w0[1]) : w0[1]);
   return b;
 });
@@ -469,7 +499,7 @@ A.registerTool({id:'regex', icon:'🧪', label:'Regex builder & tester', test: (
   try { new RegExp(j.pattern, j.flags || 'g'); } catch(e){ j.flags = 'g'; }
   return {content: '`/' + j.pattern + '/' + (j.flags || '') + '`', cards:[{type:'regex', data:{pattern: j.pattern, flags: j.flags || 'g', sample: j.sample || '', explain: j.explain || ''}, summary:'Regex: /' + j.pattern + '/' + (j.flags || '')}]};
 }});
-lab({id:'regexlab', icon:'🧪', name:'Regex Tester', desc:'Live highlighting, groups & flags', both:true, fn(body){ body.innerHTML = '<div class="lab-grid"><p class="lab-desc">Type a pattern and some text — matches highlight live. Ask in chat “regex for …” to have one written for you.</p><div class="rx-card" id="rxLab"></div></div>'; regexUI($('#rxLab'), {pattern:'\\b[\\w.+-]+@[\\w-]+\\.[\\w.]+\\b', flags:'gi', sample:'Contact: dana@example.com, yoni.k+news@mail.co.il\nnot-an-email@\nhello@lokiz'}); }});
+lab({id:'regexlab', icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 4v7M9.8 5.8l6.4 3.4M16.2 5.8 9.8 9.2"/><circle cx="7" cy="17" r="2.5"/><path d="M13 19.5h6"/></svg>', name:'Regex Tester', desc:'Live highlighting, groups & flags', both:true, fn(body){ body.innerHTML = '<div class="lab-grid"><p class="lab-desc">Type a pattern and some text — matches highlight live. Ask in chat “regex for …” to have one written for you.</p><div class="rx-card" id="rxLab"></div></div>'; regexUI($('#rxLab'), {pattern:'\\b[\\w.+-]+@[\\w-]+\\.[\\w.]+\\b', flags:'gi', sample:'Contact: dana@example.com, yoni.k+news@mail.co.il\nnot-an-email@\nhello@lokiz'}); }});
 
 /* ======================= 7. MERMAID DIAGRAMS (Stark) ======================= */
 const MERMAID = 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js';
@@ -484,7 +514,7 @@ A.registerCard('mermaid', d => {
   $('.mm-png', b).onclick = () => { const s = $('.mm-view svg', b); if (!s) return; const r = s.getBoundingClientRect(), img = new Image(), cv = document.createElement('canvas'); cv.width = r.width * 2; cv.height = r.height * 2; img.onload = () => { const x = cv.getContext('2d'); x.fillStyle = '#06100b'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(img, 0, 0, cv.width, cv.height); A.download(cv.toDataURL('image/png'), 'diagram.png'); }; img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(s)); };
   return b;
 });
-A.registerTool({id:'diagram', icon:'🔀', label:'Diagrams (flowchart, sequence, mind map)', stark: true, test: (tx, o) => !o.hasImages && /\b(diagram|flow ?chart|sequence diagram|mind ?map|gantt|er diagram|org chart|mermaid)\b|תרשים|דיאגרמה|מפת חשיבה|מפת מוח|مخطط|خريطة ذهنية/i.test(tx) && !/\b(image|picture|photo|draw)\b|תמונה|ציור/i.test(tx), run: async (text, ctx) => {
+A.registerTool({id:'diagram', icon:'🔀', label:'Diagrams (flowchart, sequence, mind map)', stark: true, test: (tx, o) => !o.hasImages && !(window.LZDiagram && LZDiagram.isDiagramRequest(tx)) && /\b(diagram|flow ?chart|sequence diagram|mind ?map|gantt|er diagram|org chart|mermaid)\b|תרשים|דיאגרמה|מפת חשיבה|מפת מוח|مخطط|خريطة ذهنية/i.test(tx) && !/\b(image|picture|photo|draw)\b|תמונה|ציור/i.test(tx), run: async (text, ctx) => {
   const lg = langOf(text); ctx.work.log('Designing the diagram');
   let code = '';
   for (let k = 0; k < 2; k++){
@@ -567,7 +597,7 @@ A.registerTool({id:'palette', icon:'🎨', label:'Color palette from image', ima
   try { const nm = await LZ.chat([{role:'system', content:`Give this color palette a short evocative name and one sentence on the mood and where to use it, in ${LN[lg]}. Plain text, max 2 sentences.`}, {role:'user', content: colors.map(c => c.hex + ' ' + c.pct + '%').join(', ')}], {tier:'fera', maxTokens: 120, signal: ctx.signal}); if (nm) content = nm.trim() + '\n\n' + content; } catch(e){ if (e.name === 'AbortError') throw e; }
   return {content, cards:[{type:'palette', data:{colors}, summary:'Palette: ' + colors.map(c => c.hex).join(' ')}]};
 }});
-lab({id:'imgtools', icon:'🖼', name:'Image Tools', desc:'Extract text (OCR) or a color palette', both:true, fn(body){
+lab({id:'imgtools', icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m4 17 5-4.5 4 3.5 3-2.5 4 3.5"/></svg>', name:'Image Tools', desc:'Extract text (OCR) or a color palette', both:true, fn(body){
   body.innerHTML = `<div class="lab-grid"><p class="lab-desc">Drop or choose an image — then extract its text or its color palette. Everything runs on your device.</p><label class="it-drop"><input type="file" accept="image/*" hidden id="itFile"><span>🖼 ${esc(t('Choose an image'))}</span><img id="itImg" hidden alt=""></label><div class="lab-row"><button class="btn-primary" id="itOcr" disabled>🔤 ${esc(t('Extract text'))}</button><button class="btn-ghost" id="itPal" disabled>🎨 ${esc(t('Get palette'))}</button></div><div id="itWork"></div><div id="itOut"></div></div>`;
   let url = '';
   const load = f => { if (!f || !/^image\//.test(f.type)) return; const r = new FileReader(); r.onload = () => { url = r.result; $('#itImg').src = url; $('#itImg').hidden = false; $('#itOcr').disabled = $('#itPal').disabled = false; }; r.readAsDataURL(f); };
@@ -578,18 +608,18 @@ lab({id:'imgtools', icon:'🖼', name:'Image Tools', desc:'Extract text (OCR) or
 }});
 
 /* ---- Labs entries for chat-first tools ---- */
-lab({id:'converter', icon:'💱', name:'Converter', desc:'Live currency rates & units', both:true, async fn(body){
+lab({id:'converter', icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>', name:'Converter', desc:'Live currency rates & units', both:true, async fn(body){
   body.innerHTML = `<div class="lab-grid"><p class="lab-desc">Currency (daily ECB rates) and units. Tip: in chat just type “100 usd to ils” or “5 miles to km”.</p><div id="cvFx">⏳</div><div class="lab-row" style="margin-top:6px">${['length', 'mass', 'volume', 'temp', 'speed', 'area', 'data', 'time'].map((k, i) => `<button class="btn-ghost cv-k ${i ? '' : 'on'}" data-k="${k}">${esc(t(k))}</button>`).join('')}</div><div id="cvU"></div></div>`;
   const first = {length:['km', 'mi'], mass:['kg', 'lb'], volume:['l', 'gal'], temp:['C', 'F'], speed:['km/h', 'mph'], area:['m2', 'ft2'], data:['gb', 'mb'], time:['hour', 'min']};
   const show = k => { $('#cvU').innerHTML = ''; $('#cvU').appendChild(A.cardEl({type:'units', data:{v: 1, a: first[k][0], b: first[k][1], kind: k}})); $$('.cv-k', body).forEach(b => b.classList.toggle('on', b.dataset.k === k)); };
   $$('.cv-k', body).forEach(b => b.onclick = () => show(b.dataset.k)); show('length');
   try { const j = await fxRates('EUR'); $('#cvFx').innerHTML = ''; $('#cvFx').appendChild(A.cardEl({type:'fx', data:{amt: 100, from:'USD', to:'ILS', base:'EUR', rates: j.rates, date: j.date}})); } catch(e){ $('#cvFx').textContent = '⚠️ ' + t('Rates unavailable right now'); }
 }});
-lab({id:'qrlab', icon:'🔳', name:'QR Code Maker', desc:'Link or text → styled QR, PNG download', both:true, fn(body){
+lab({id:'qrlab', icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/></svg>', name:'QR Code Maker', desc:'Link or text → styled QR, PNG download', both:true, fn(body){
   body.innerHTML = `<div class="lab-grid"><p class="lab-desc">Paste a link, Wi-Fi details or any text.</p><div class="lab-row"><input class="lab-input" id="qrIn" style="flex:1" dir="auto" placeholder="https://…"><button class="btn-primary" id="qrGo">🔳 ${esc(t('Create'))}</button></div><div id="qrOut"></div></div>`;
   $('#qrGo').onclick = () => { const v = $('#qrIn').value.trim(); if (!v) return; $('#qrOut').innerHTML = ''; $('#qrOut').appendChild(A.cardEl({type:'qr', data:{text: v}})); };
 }});
-lab({id:'timerlab', icon:'⏱', name:'Timers', desc:'Countdowns & reminders with alerts', both:true, fn(body){
+lab({id:'timerlab', icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/></svg>', name:'Timers', desc:'Countdowns & reminders with alerts', both:true, fn(body){
   body.innerHTML = `<div class="lab-grid"><p class="lab-desc">Or just say “remind me in 10 minutes to call mom”.</p><div class="lab-row">${[1, 5, 10, 15, 25, 60].map(m => `<button class="btn-ghost tl-q" data-m="${m}">${m < 60 ? m + ' min' : '1 h'}</button>`).join('')}</div><div class="lab-row"><input class="lab-input" id="tlLbl" style="flex:1" dir="auto" placeholder="${esc(t('Label (optional)'))}"></div><div id="tlList"></div></div>`;
   const list = () => { const h = $('#tlList'); if (!h) return; h.innerHTML = ''; timers().filter(x => !x.fired && x.end > Date.now()).forEach(x => h.appendChild(A.cardEl({type:'timer', data: x}))); };
   $$('.tl-q', body).forEach(b => b.onclick = () => { const s = +b.dataset.m * 60; saveTimers(timers().concat({id: A.uid(), end: Date.now() + s * 1000, total: s, label: $('#tlLbl').value.trim()})); tick(); list(); if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); });

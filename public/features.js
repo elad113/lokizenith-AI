@@ -8,7 +8,7 @@ const loadCSS = href => { if (!document.querySelector(`link[href="${href}"]`)){ 
 const fail = (w, e, msg) => { w && w.done(); if (e && e.name === 'AbortError') return; A.toast(e && e.userFacing ? e.message : t(msg), 'err'); console.warn(e); };
 
 /* ---------- 1. Math Solver (Fera + Stark) ---------- */
-const KX = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/';
+const KX = '/vendor/katex/';
 async function katex(){ loadCSS(KX + 'katex.min.css'); await LZ.loadScript(KX + 'katex.min.js'); }
 function tex(s, display){ try { return window.katex.renderToString(String(s || ''), {throwOnError:false, displayMode: !!display}); } catch(_){ return esc(s); } }
 // safe expression → function (whitelisted tokens only)
@@ -795,12 +795,12 @@ function openSharedFormulaFromHash(){
   setTimeout(() => { try { A.openLab('formula'); } catch(_){ fcSharedPending = null; } }, 300);
 }
 
-[{id:'formula', icon:'🧮', name:'Formula Calculator', desc:'Prompt any math, physics, engineering or custom formula + live calculator', both:true, isNew:true, fn: labFormula},
- {id:'math', icon:'➗', name:'Math Solver', desc:'Step-by-step solutions, typeset math & graphs', both:true, isNew:true, fn: labMath},
- {id:'translate', icon:'🌐', name:'Translator', desc:'Side-by-side, tones, alternatives, 15 languages', both:true, isNew:true, fn: labTranslate},
- {id:'mindmap', icon:'🧠', name:'Mind Map', desc:'Any topic → interactive radial mind map', both:true, isNew:true, fn: labMindMap},
- {id:'docqa', icon:'📑', name:'Document Q&A', desc:'Ask a PDF — answers with highlighted quotes', isNew:true, fn: labDocQA},
- {id:'url', icon:'🔗', name:'URL Summarizer', desc:'Any link → TL;DR, key points & quotes', isNew:true, fn: labURL}
+[{id:'formula', icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8 7.5h8M8.5 12h1M12 12h1M15 12h.5M8.5 15.5h1M12 15.5h1M15 15.5h.5"/></svg>', name:'Formula Calculator', desc:'Prompt any math, physics, engineering or custom formula + live calculator', both:true, isNew:true, fn: labFormula},
+ {id:'math', icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 6.5h.01M12 17.5h.01"/><circle cx="12" cy="6.5" r="1"/><circle cx="12" cy="17.5" r="1"/></svg>', name:'Math Solver', desc:'Step-by-step solutions, typeset math & graphs', both:true, isNew:true, fn: labMath},
+ {id:'translate', icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M8.5 4v2c0 4-2.5 7-5 8.5M6 9.5c1 2 3 3.8 5.5 4.8"/><path d="m12.5 20 4-9 4 9M14 16.8h5"/></svg>', name:'Translator', desc:'Side-by-side, tones, alternatives, 15 languages', both:true, isNew:true, fn: labTranslate},
+ {id:'mindmap', icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="1.8"/><circle cx="19" cy="6" r="1.8"/><circle cx="5" cy="18" r="1.8"/><circle cx="19" cy="18" r="1.8"/><path d="m6.4 7.2 3.7 3M17.6 7.2l-3.7 3M6.4 16.8l3.7-3M17.6 16.8l-3.7-3"/></svg>', name:'Mind Map', desc:'Any topic → interactive radial mind map', both:true, isNew:true, fn: labMindMap},
+ {id:'docqa', icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5H7.5A2 2 0 0 0 5.5 5.5v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.5V8h4.5M8.5 12.5h7M8.5 16h4"/></svg>', name:'Document Q&A', desc:'Ask a PDF — answers with highlighted quotes', isNew:true, fn: labDocQA},
+ {id:'url', icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>', name:'URL Summarizer', desc:'Any link → TL;DR, key points & quotes', isNew:true, fn: labURL}
 ].forEach(A.registerLab);
 window.LabsX = {compile, katex, tex, compileFormula, renderFormulaCard, generateFormulaSpec, fcSolve, fcConversions, fcShareUrl, fcFromShare};
 openSharedFormulaFromHash();

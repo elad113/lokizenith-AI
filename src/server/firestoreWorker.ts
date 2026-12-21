@@ -1,7 +1,15 @@
 import fs from 'fs';
 import { parentPort } from 'node:worker_threads';
 import { LZ_COLLECTIONS } from './firestoreCodec.ts';
-import { applyFlush, getFirestoreDb, loadEntireStore, lookupSession, type FlushPayload } from './firestoreIo.ts';
+import * as fsIo from './firestoreIo.ts';
+import { getFirestoreDb, type FlushPayload } from './firestoreIo.ts';
+import * as mongoIo from './mongoIo.ts';
+
+// LZ_MONGODB_URI switches the durable backend to MongoDB Atlas (no daily read cap).
+const USE_MONGO = Boolean(mongoIo.mongoUri());
+const applyFlush = USE_MONGO ? mongoIo.applyFlush : fsIo.applyFlush;
+const loadEntireStore = USE_MONGO ? mongoIo.loadEntireStore : fsIo.loadEntireStore;
+const lookupSession = USE_MONGO ? mongoIo.lookupSession : fsIo.lookupSession;
 
 if (!parentPort) {
   throw new Error('Firestore worker must be started as a worker thread.');
@@ -30,6 +38,7 @@ function finish(msg: any, err: unknown, result?: unknown): void {
 }
 
 function startMirrors(): void {
+  if (USE_MONGO) return;
   if (mirrorsStarted) return;
   mirrorsStarted = true;
   const db = getFirestoreDb();
@@ -75,6 +84,8 @@ function startMirrors(): void {
               token,
               userId: String(data.userId || ''),
               createdAt: Number(data.createdAt || 0),
+              lastSeenAt: Number(data.lastSeenAt || 0) || undefined,
+              expiresAt: Number(data.expiresAt || 0) || undefined,
             }),
           });
         }
@@ -89,9 +100,30 @@ function startMirrors(): void {
 }
 
 let chain: Promise<void> = Promise.resolve();
+let pendingFlush: any = null;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+}
 
 port.on('message', (msg) => {
-  chain = chain.then(() => handle(msg)).catch((err) => {
+  // Coalesce flushes so a hung write cannot queue an unbounded chain of 45s ops.
+  if (msg?.op === 'flush') {
+    if (pendingFlush) {
+      try { finish(pendingFlush, new Error('Firestore flush superseded by a newer write.')); } catch {}
+    }
+    pendingFlush = msg;
+  }
+  chain = chain.then(async () => {
+    if (msg?.op === 'flush') {
+      if (pendingFlush !== msg) return; // superseded
+      pendingFlush = null;
+    }
+    await handle(msg);
+  }).catch((err) => {
     try {
       finish(msg, err);
     } catch (nested) {
@@ -106,12 +138,12 @@ async function handle(msg: any): Promise<void> {
     if (msg.op === 'ping') {
       result = { ok: true };
     } else if (msg.op === 'load') {
-      result = await loadEntireStore();
+      result = await withTimeout(loadEntireStore(), USE_MONGO ? 45_000 : 15_000, 'Firestore load');
       if (msg.payload?.mirror !== false) startMirrors();
     } else if (msg.op === 'flush') {
-      result = await applyFlush((msg.payload || {}) as FlushPayload);
+      result = await withTimeout(applyFlush((msg.payload || {}) as FlushPayload), USE_MONGO ? 40_000 : 12_000, 'Firestore flush');
     } else if (msg.op === 'lookup') {
-      result = await lookupSession(String(msg.payload?.token || ''));
+      result = await withTimeout(lookupSession(String(msg.payload?.token || '')), 4_000, 'Firestore lookup');
     } else {
       throw new Error(`Unknown Firestore worker op "${msg.op}"`);
     }

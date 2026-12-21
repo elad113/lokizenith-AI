@@ -178,8 +178,11 @@ async function streamBackendChat(messages, opts = {}, signal){
     if (signal.aborted) throw abortErr();
     signal.addEventListener('abort', onAbort, {once:true});
   }
+  // BUI-39: Long/Detailed streams can pause between auto-continue rounds; keep a longer idle window.
+  const longForm = /^(long|detailed|detail|extensive|deep)$/i.test(String(opts.answerLength || ''));
+  const idleMs = longForm ? 45000 : 12000;
   let watchdog = setTimeout(() => ctl.abort(), opts.timeout || 26000);
-  const bumpWatchdog = (ms = 12000) => {
+  const bumpWatchdog = (ms = idleMs) => {
     clearTimeout(watchdog);
     watchdog = setTimeout(() => ctl.abort(), ms);
   };
@@ -196,9 +199,11 @@ async function streamBackendChat(messages, opts = {}, signal){
         level: opts.level ?? 1,
         mode: opts.level === 4 ? 'ultra' : (opts.level === 0 ? 'fast' : 'auto'),
         tier: opts.tier || 'fera',
+        ultron: opts.ultron === undefined ? undefined : !!opts.ultron,
         turnId: opts.turnId || '',
         answerLength: opts.answerLength || undefined,
-        bg: opts.bg || undefined
+        bg: opts.bg || undefined,
+        chain: opts.chain || undefined
       }),
       signal: ctl.signal
     });
@@ -209,14 +214,14 @@ async function streamBackendChat(messages, opts = {}, signal){
       }
     }
     if (!r.ok || !r.body) throw new Error('stream ' + r.status);
-    bumpWatchdog(14000);
+    bumpWatchdog(longForm ? 45000 : 14000);
     const reader = r.body.getReader();
     const dec = new TextDecoder();
     let buf = '';
     for (;;){
       const {value, done} = await reader.read();
       if (done) break;
-      bumpWatchdog(12000);
+      bumpWatchdog(idleMs);
       buf += dec.decode(value, {stream:true});
       let nl;
       while ((nl = buf.indexOf('\n')) >= 0){
@@ -346,8 +351,10 @@ async function callBackendGemini(messages, opts, signal){
       level: opts.level ?? 1,
       mode: opts.level === 4 ? 'ultra' : (opts.level === 0 ? 'fast' : 'auto'),
       tier: opts.tier || 'fera',
+      ultron: opts.ultron === undefined ? undefined : !!opts.ultron,
       turnId: opts.turnId || '',
-      answerLength: opts.answerLength || undefined
+      answerLength: opts.answerLength || undefined,
+      chain: opts.chain || undefined
     })
   }, opts.timeout || 32000, signal);
   if (r.status === 403 || r.status === 401){
@@ -456,11 +463,11 @@ async function runWithTypewriterPacer(upstreamFn, userOnToken, signal, minWriteM
 
 /**
  * chat(messages, opts) -> string
- * opts: tier, maxTokens, temperature, level (0..4), signal, onStatus(fn), onToken(delta, full) for streaming, json(bool), race(bool)
+ * opts: tier, ultron(bool, explicit Ultron 4.1 flag for /api/chat[/stream]), maxTokens, temperature, level (0..4), signal, onStatus(fn), onToken(delta, full) for streaming, json(bool), race(bool)
  */
 async function chat(messages, opts = {}){
   if (!opts._noConsume) checkQuotaOrThrow();
-  const tier = opts.tier === 'stark' ? 'stark' : 'fera';
+  const tier = opts.tier === 'stark' ? 'stark' : 'fera'; // unknown/removed tier falls back to Fera
   const level = opts.level ?? 1;
   const signal = opts.signal;
   const stream = typeof opts.onToken === 'function';
@@ -609,6 +616,7 @@ async function sha256HexBrowser(s){
   }
 }
 async function streamBackendVision(body, opts = {}, signal){
+  body = await shrinkVisionBody(body || {});
   const ctl = new AbortController();
   const onAbort = () => ctl.abort();
   if (signal){
@@ -696,6 +704,8 @@ async function vision(messages, opts = {}){
     return hit.text;
   }
   try {
+    const slim = await shrinkVisionBody(payload);
+    Object.assign(payload, slim);
     const out = await streamBackendVision(payload, opts, opts.signal);
     if (out && !isVisionRefusal(out)){
       visionMemCache.set(ck, {text: out, exp: Date.now() + 10 * 60 * 1000});
@@ -744,7 +754,7 @@ async function generateImage(prompt, opts = {}){
   const tok = localStorage.getItem('lz.authToken');
   const headers = {'Content-Type': 'application/json'};
   if (tok) headers['x-lz-token'] = tok;
-  // 1. Server-side 12-tier multi-provider image chain (Gemini -> Fal -> HF ZeroGPU FLUX.1-Schnell / SD 3.5 Turbo / Z-Image-Turbo -> Pollinations -> Stable Horde -> Kepler SDXL)
+  // 1. Server-side Rewind 1.5 image chain
   try {
     const r = await tfetch('/api/image/generate', {
       method: 'POST',
@@ -768,17 +778,18 @@ async function generateImage(prompt, opts = {}){
     if (e.name === 'AbortError' || isQuotaHardLockErr(e)) throw e;
   }
 
-  // 2. Direct client Pollinations Turbo fallback
+  // 2. Retry Rewind 1.5 once on the server (no third-party direct calls from the browser)
   try {
-    const seed = Math.floor(Math.random() * 1e9);
-    const pUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(String(prompt || '').slice(0, 600))}?width=1024&height=1024&model=turbo&nologo=true&seed=${seed}`;
-    const r = await tfetch(pUrl, {}, 20000, opts.signal);
+    const r = await tfetch('/api/image/generate', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({prompt, width: opts.width || 1024, height: opts.height || 1024, turnId: opts.turnId || '', retry: 1})
+    }, 60000, opts.signal);
     if (r.ok){
-      const blob = await r.blob();
-      if (blob && blob.size > 2000){
-        const du = await blobToDataURL(blob);
+      const j = await r.json();
+      if (j.dataUrl) {
         consumeAfterCall([{role:'user', content: prompt}], '', opts, 900);
-        return await recompress(du);
+        return await recompress(j.dataUrl);
       }
     }
   } catch(e){
@@ -807,8 +818,47 @@ async function generateImage(prompt, opts = {}){
   throw Object.assign(new Error('Image generation is busy right now. Please try again shortly.'), {userFacing:true});
 }
 
+/* BUI-31: real image editing. The attached image itself + the instruction go to the server edit chain.
+   Never falls back to text-to-image: if editing fails the caller shows an error (the photo is left unchanged). */
+async function toEditJpeg(dataUrl, max = 1024){
+  const img = await loadImg(dataUrl);
+  const s = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.width * s));
+  c.height = Math.max(1, Math.round(img.height * s));
+  const ctx = c.getContext('2d', {alpha: false});
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.9);
+}
 async function editImage(sourceDataUrl, instructions, opts = {}){
-  return await generateImage(instructions, opts);
+  if (!sourceDataUrl) throw Object.assign(new Error('Please attach the image you want me to edit.'), {userFacing: true});
+  if (!opts._noConsume) checkQuotaOrThrow();
+  const tok = localStorage.getItem('lz.authToken');
+  const headers = {'Content-Type': 'application/json'};
+  if (tok) headers['x-lz-token'] = tok;
+  let image = sourceDataUrl;
+  try { image = await toEditJpeg(sourceDataUrl, 1024); } catch(_){}
+  const body = JSON.stringify({image, instruction: opts.instruction || instructions, prompt: instructions, turnId: opts.turnId || ''});
+  let lastErr = '';
+  for (let attempt = 0; attempt < 2; attempt++){
+    try {
+      const r = await tfetch('/api/image/edit', {method: 'POST', headers, body}, 95000, opts.signal);
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 403 || r.status === 401){
+        if (['LIMIT_REACHED', 'STARK_LIMIT_REACHED', 'IMAGE_LIMIT_REACHED', 'GUEST_LIMIT_REACHED', 'GUEST_SIGNUP_REQUIRED'].includes(j.code)) throw limitReachedErr(j);
+      }
+      if (r.ok && j.dataUrl){
+        consumeAfterCall([{role:'user', content: instructions}], '', opts, 900);
+        return j.dataUrl;
+      }
+      lastErr = j.error || '';
+      if (r.status === 400 || r.status === 413 || r.status === 503) break; // the chain already tried every engine
+    } catch(e){
+      if (e.name === 'AbortError' || isQuotaHardLockErr(e) || e.code) throw e;
+    }
+  }
+  throw Object.assign(new Error(lastErr || 'Image editing is busy right now. Your photo was not changed — please try again in a few minutes.'), {userFacing: true});
 }
 
 /* ---- AI neural video generation engine (multi-provider chain + multi-keyframe fallback) ---- */
@@ -821,7 +871,7 @@ async function generateVideo(prompt, opts = {}){
   const headers = {'Content-Type': 'application/json'};
   if (tok) headers['x-lz-token'] = tok;
 
-  onStatus('Connecting to AI video providers (LTX-Video · Wan 2.1 · Veo · Seedance)…');
+  onStatus('Connecting to Lokizenith video generation…');
   let serverKeyframes = [];
   let serverProvider = 'ReWind 2.0 Neural Engine';
   let serverModel = 'rewind-2.0';
@@ -1010,6 +1060,49 @@ async function generateVideo(prompt, opts = {}){
 }
 function blobToDataURL(blob){ return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); }); }
 function loadImg(src){ return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
+async function toVisionJpeg(dataUrl, max = 1024, q = 0.85){
+  if (!dataUrl || typeof dataUrl !== 'string') return dataUrl;
+  if (!/^data:image\/|^blob:|^https?:/i.test(dataUrl)) return dataUrl;
+  try {
+    const img = await loadImg(dataUrl);
+    const s = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
+    if (s === 1 && /^data:image\/jpeg/i.test(dataUrl) && dataUrl.length < 400000) return dataUrl;
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round((img.width || 1) * s));
+    c.height = Math.max(1, Math.round((img.height || 1) * s));
+    const ctx = c.getContext('2d', {alpha: false});
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', q);
+  } catch {
+    return dataUrl;
+  }
+}
+async function shrinkVisionBody(payload){
+  const next = Object.assign({}, payload);
+  if (Array.isArray(next.images)) {
+    next.images = await Promise.all(next.images.map(async (im) => {
+      const url = im && (im.dataUrl || im.url);
+      if (!url) return im;
+      const dataUrl = await toVisionJpeg(url);
+      const out = Object.assign({}, im, { dataUrl });
+      if (im.url) out.url = dataUrl;
+      return out;
+    }));
+  }
+  if (Array.isArray(next.messages)) {
+    next.messages = await Promise.all(next.messages.map(async (m) => {
+      if (!Array.isArray(m && m.content)) return m;
+      const content = await Promise.all(m.content.map(async (part) => {
+        if (part && part.type === 'image_url' && part.image_url && part.image_url.url) {
+          return Object.assign({}, part, { image_url: Object.assign({}, part.image_url, { url: await toVisionJpeg(part.image_url.url) }) });
+        }
+        return part;
+      }));
+      return Object.assign({}, m, { content });
+    }));
+  }
+  return next;
+}
 async function recompress(dataUrl, max = 1024, q = 0.82){
   const img = await loadImg(dataUrl);
   const s = Math.min(1, max / Math.max(img.width, img.height));
@@ -1261,46 +1354,146 @@ async function extractXlsxTextClient(arrayBuffer){
   }
   return lines.join('\n').trim();
 }
+function fileOutlineFromText(text, name){
+  const lines = String(text || '').split(/\n/);
+  const heads = [];
+  for (const line of lines){
+    const m = line.match(/^\s{0,3}(#{1,6})\s+(.+)$/) || line.match(/^\s{0,3}(\d+\.|[A-Z][\d\.]*\)|Chapter\s+\d+|CHAPTER\s+\d+|Page\s+\d+)\s+(.{3,80})$/);
+    if (m) heads.push(line.trim());
+    if (heads.length >= 40) break;
+  }
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+  return (name ? name + ' · ' : '') + words + ' words' + (heads.length ? '\n' + heads.slice(0, 24).join('\n') : '');
+}
+function markdownTableFromCsv(text, maxRows = 80){
+  const rows = String(text || '').split(/\r?\n/).filter(line => line.length);
+  if (!rows.length) return text;
+  const split = (row) => {
+    const out = []; let cur = '', q = false;
+    for (let i = 0; i < row.length; i++){
+      const ch = row[i];
+      if (ch === '"') { q = !q; continue; }
+      if (!q && (ch === ',' || ch === '\t' || ch === ';')) { out.push(cur.trim()); cur = ''; continue; }
+      cur += ch;
+    }
+    out.push(cur.trim());
+    return out;
+  };
+  const cells = rows.slice(0, maxRows + 1).map(split);
+  const width = Math.max(...cells.map(r => r.length), 1);
+  const norm = cells.map(r => { const x = r.slice(); while (x.length < width) x.push(''); return x; });
+  const header = norm[0];
+  const lines = [
+    '| ' + header.join(' | ') + ' |',
+    '| ' + header.map(() => '---').join(' | ') + ' |',
+    ...norm.slice(1).map(r => '| ' + r.join(' | ') + ' |')
+  ];
+  if (rows.length > maxRows + 1) lines.push('\n[' + rows.length + ' rows total, showing first ' + maxRows + ']');
+  return lines.join('\n');
+}
+function enrichExtractedText(name, text, extra){
+  const lower = (name || '').toLowerCase();
+  let body = String(text || '');
+  let kindLabel = 'document';
+  let language = '';
+  if (/\.(csv|tsv)$/i.test(lower)) { body = markdownTableFromCsv(body, /\t/.test(body) ? 80 : 80); kindLabel = 'spreadsheet'; }
+  else if (/\.json$/i.test(lower) || /\.ipynb$/i.test(lower)) {
+    kindLabel = 'structured data';
+    try {
+      const obj = JSON.parse(body);
+      const keys = obj && typeof obj === 'object' ? (Array.isArray(obj) ? ('array[' + obj.length + ']') : Object.keys(obj).slice(0, 40).join(', ')) : typeof obj;
+      language = 'json';
+      body = 'JSON shape: ' + keys + '\n\n' + JSON.stringify(obj, null, 2).slice(0, 70000);
+    } catch(_){}
+  } else if (/\.(js|ts|tsx|jsx|py|java|c|cpp|cs|go|rs|rb|php|sql|sh|html|css|xml|ya?ml|md)$/i.test(lower)) {
+    const lang = (lower.split('.').pop() || 'txt').replace('yml','yaml');
+    kindLabel = 'source code'; language = lang;
+    if (!body.startsWith('```')) body = '```' + lang + '\n' + body + '\n```';
+  }
+  const outline = fileOutlineFromText(body, name);
+  return Object.assign({kind:'file', name, text: body, outline, kindLabel, language, size: extra && extra.size, mime: extra && extra.mime, pages: extra && extra.pages}, extra || {});
+}
+const SERVER_PARSE_RE = /\.(docx|docm|xlsx|xlsm|xls|pptx|ppsx|odt|ods|odp|zip|csv|tsv|json|ipynb|rtf|srt|vtt)$/i;
+const TEXT_RE = /\.(txt|md|markdown|rst|log|csv|tsv|json|ipynb|js|mjs|cjs|ts|tsx|jsx|py|html?|css|scss|xml|ya?ml|toml|ini|cfg|conf|java|c|h|cpp|cc|hpp|cs|go|rs|rb|php|sql|sh|bash|ps1|kt|swift|dart|lua|r|m|lsl|vue|svelte|scala|pl|ex|hs|gradle|rtf|svg|tex|srt|vtt)$/i;
+const AUDIO_RE = /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|weba)$/i;
+const MAX_FILE_BYTES = 40 * 1024 * 1024;
+function fmtBytes(n){ return n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB'; }
+async function serverExtract(file, signal){
+  const dataUrl = await blobToDataURL(file);
+  const r = await tfetch('/api/files/extract', {method:'POST', headers: visionAuthHeaders(), body: JSON.stringify({files:[{name: file.name || 'file', mime: file.type || '', dataUrl}]})}, 30000, signal);
+  if (!r.ok) throw new Error('extract ' + r.status);
+  const j = await r.json();
+  const f = j && j.files && j.files[0];
+  if (!f || !f.text) throw new Error('empty');
+  return f;
+}
 async function extractFileText(file, opts = {}){
   const name = file.name || 'file';
   const mime = file.type || '';
   const lower = name.toLowerCase();
+  const prog = typeof opts.onProgress === 'function' ? opts.onProgress : () => {};
+  if (file.size > MAX_FILE_BYTES){
+    const e = new Error(name + ' is ' + fmtBytes(file.size) + '. The limit is 40 MB per file — split it or compress it and try again.'); e.userFacing = true; throw e;
+  }
+  const wrap = (text, extra) => enrichExtractedText(name, text, Object.assign({size: file.size, mime}, extra || {}));
+  prog(0.05, 'Reading');
+  const ab = await file.arrayBuffer();
+  const hash = await sha256Hex(ab);
   if (mime === 'application/pdf' || /\.pdf$/i.test(name)){
-    const r = await pdfText(await file.arrayBuffer(), opts.maxPages || 40);
-    return {kind:'file', name, text: r.text, pages: r.pages, size: file.size, mime: 'application/pdf'};
+    prog(0.1, 'Reading pages');
+    const r = await pdfText(ab.slice(0), opts.maxPages || 400, {onProgress: p => prog(0.1 + p * 0.8, 'Reading pages')});
+    const text = String(r.text || '');
+    if (r.pageImages && r.pageImages.length) prog(0.95, 'Scanned pages ready for OCR');
+    const out = wrap(text, {pages: r.pages, mime: 'application/pdf', kindLabel: r.pageImages && r.pageImages.length ? 'scanned pdf' : 'pdf'});
+    out.hash = hash; out.pageImages = r.pageImages || []; out.scannedPages = r.scanned || [];
+    if (r.readPages < r.pages) out.text += '\n\n[Only the first ' + r.readPages + ' of ' + r.pages + ' pages were read]';
+    // Keep the raw text for the model (enrichExtractedText only adds code fences for code files).
+    return out;
   }
-  if (/\.docx$/i.test(lower)){
+  if (AUDIO_RE.test(lower) || /^audio\//.test(mime)){
+    if (file.size > 24 * 1024 * 1024){ const e = new Error(name + ' is too long to transcribe (max 24 MB audio).'); e.userFacing = true; throw e; }
+    prog(0.2, 'Transcribing audio');
+    const dataUrl = await blobToDataURL(file);
+    const b64 = String(dataUrl).split(',')[1] || '';
+    const r = await tfetch('/api/media/transcribe', {method:'POST', headers: visionAuthHeaders(), body: JSON.stringify({audio: b64, mime: mime || 'audio/mpeg'})}, 90000, opts.signal);
+    const j = r.ok ? await r.json() : {};
+    const text = String(j.text || '').trim();
+    if (!text) throw new Error('Could not transcribe ' + name);
+    const out = wrap('Audio transcript of ' + name + ':\n\n' + text, {kindLabel: 'audio transcript'});
+    out.hash = hash;
+    return out;
+  }
+  if (SERVER_PARSE_RE.test(lower) || /officedocument|opendocument|zip/.test(mime)){
+    prog(0.3, 'Parsing');
     try {
-      const text = await extractDocxTextClient(await file.arrayBuffer());
-      if (text) return {kind:'file', name, text, size: file.size, mime: mime || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'};
+      const f = await serverExtract(file, opts.signal);
+      prog(0.95, 'Parsed');
+      return {kind:'file', name, text: f.text, outline: fileOutlineFromText(f.text, name), kindLabel: f.kindLabel || 'document', language: f.language || '', size: file.size, mime, pages: f.pages, sheets: f.sheets, hash: f.hash || hash};
+    } catch(_){ /* fall back to the in-browser parsers below */ }
+  }
+  if (/\.docx$/i.test(lower) || /\.odt$/i.test(lower)){
+    try {
+      const text = await extractDocxTextClient(ab);
+      if (text){ const o = wrap(text, {mime: mime || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', kindLabel: 'document'}); o.hash = hash; return o; }
     } catch(_){}
   }
-  if (/\.xlsx$/i.test(lower) || /\.xls$/i.test(lower)){
+  if (/\.xlsx$/i.test(lower) || /\.xls$/i.test(lower) || /\.ods$/i.test(lower)){
     try {
-      const text = await extractXlsxTextClient(await file.arrayBuffer());
-      if (text) return {kind:'file', name, text, size: file.size, mime: mime || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
+      const text = await extractXlsxTextClient(ab);
+      if (text){ const o = wrap(text, {mime: mime || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', kindLabel: 'spreadsheet'}); o.hash = hash; return o; }
     } catch(_){}
   }
-  if (file.size <= 2e6 && (/text\//.test(mime) || /\.(txt|md|csv|json|js|ts|py|html|css|xml|ya?ml|log|java|c|cpp|cs|go|rs|rb|php|sql|sh)$/i.test(lower))){
-    let text = await file.text();
-    if (/\.csv$/i.test(lower)){
-      const rows = text.split(/\r?\n/).filter(Boolean);
-      if (rows.length > 200) text = rows.slice(0, 200).join('\n') + '\n\n[' + rows.length + ' rows total, showing first 200]';
-    }
-    return {kind:'file', name, text, size: file.size, mime};
+  if (file.size <= 20e6 && (/text\//.test(mime) || TEXT_RE.test(lower))){
+    let text = new TextDecoder().decode(ab);
+    if (/\.rtf$/i.test(lower)) text = text.replace(/\\par[d]?/g, '\n').replace(/\\[a-z]+-?\d* ?/g, '').replace(/[{}]/g, '');
+    const o = wrap(text, {mime}); o.hash = hash; return o;
   }
-  // Server fallback for office docs the client could not parse
-  if (file.size <= 8e6){
-    try {
-      const dataUrl = await blobToDataURL(file);
-      const r = await tfetch('/api/media/extract', {method:'POST', headers: visionAuthHeaders(), body: JSON.stringify({name, mime, dataUrl})}, 15000, opts.signal);
-      if (r.ok){
-        const j = await r.json();
-        if (j && j.text) return {kind:'file', name, text: j.text, pages: j.pages, size: file.size, mime};
-      }
-    } catch(_){}
-  }
-  throw new Error('Could not read ' + name);
+  // Unknown type: let the server try (it detects text vs binary).
+  try {
+    const f = await serverExtract(file, opts.signal);
+    return {kind:'file', name, text: f.text, outline: fileOutlineFromText(f.text, name), kindLabel: f.kindLabel || 'file', language: f.language || '', size: file.size, mime, hash: f.hash || hash};
+  } catch(_){}
+  const e = new Error('Could not read ' + name + ' — this file type is not supported yet.'); e.userFacing = true; throw e;
 }
 
 /* ---- web & multi-engine internet research ---- */
@@ -1658,18 +1851,129 @@ function loadScript(src){
   if (!libs[src]) libs[src] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete libs[src]; rej(new Error('Could not load a component')); }; document.head.appendChild(s); });
   return libs[src];
 }
-async function pdfText(arrayBuffer, maxPages = 40){
+async function loadPdfJs(){
   await loadScript('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js');
   const pdfjs = window.pdfjsLib;
   pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+  return pdfjs;
+}
+/* BUI-33: parallel page reading, real line breaks, scanned-page detection + page images for OCR */
+async function pdfText(arrayBuffer, maxPages = 400, opts = {}){
+  const pdfjs = await loadPdfJs();
   const doc = await pdfjs.getDocument({data: arrayBuffer}).promise;
-  let text = '';
-  for (let i = 1; i <= Math.min(doc.numPages, maxPages); i++){
-    const p = await doc.getPage(i);
-    const c = await p.getTextContent();
-    text += '\n--- page ' + i + ' ---\n' + c.items.map(it => it.str).join(' ');
+  const n = Math.min(doc.numPages, maxPages);
+  const out = new Array(n);
+  let next = 1, done = 0;
+  const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+  const worker = async () => {
+    while (next <= n){
+      const i = next++;
+      try {
+        const p = await doc.getPage(i);
+        const c = await p.getTextContent();
+        let s = '', lastY = null;
+        for (const it of c.items){
+          const y = it.transform ? it.transform[5] : 0;
+          if (lastY !== null && Math.abs(y - lastY) > 2) s += '\n';
+          else if (s && !/\s$/.test(s) && it.str && !/^\s/.test(it.str)) s += ' ';
+          s += it.str || '';
+          if (it.hasEOL) s += '\n';
+          lastY = y;
+        }
+        out[i - 1] = s.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      } catch(_){ out[i - 1] = ''; }
+      done++;
+      if (onProgress && (done % 4 === 0 || done === n)) onProgress(done / n);
+    }
+  };
+  await Promise.all(new Array(Math.min(8, n)).fill(0).map(worker));
+  const scanned = [];
+  out.forEach((t, i) => { if ((t || '').replace(/\s/g, '').length < 25) scanned.push(i + 1); });
+  const text = out.map((t, i) => '--- page ' + (i + 1) + ' ---\n' + (t || '')).join('\n\n').trim();
+  let pageImages = [];
+  const realChars = out.join('').replace(/\s/g, '').length;
+  // Scanned / image-only PDF (or mostly empty pages): render pages so the vision models can read them (OCR).
+  if (scanned.length && (realChars < n * 60 || scanned.length >= Math.ceil(n / 2)) && opts.renderScanned !== false){
+    const pick = scanned.slice(0, opts.maxScanPages || 8);
+    pageImages = (await Promise.all(pick.map(async (pg) => {
+      try {
+        const page = await doc.getPage(pg);
+        const vp1 = page.getViewport({scale: 1});
+        const scale = Math.min(2, 1400 / Math.max(vp1.width, vp1.height));
+        const vp = page.getViewport({scale});
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({canvasContext: ctx, viewport: vp}).promise;
+        return canvas.toDataURL('image/jpeg', 0.82);
+      } catch(_){ return null; }
+    }))).filter(Boolean);
   }
-  return {text: text.trim(), pages: doc.numPages};
+  return {text, pages: doc.numPages, scanned, pageImages, readPages: n};
+}
+
+async function sha256Hex(buf){
+  try {
+    const d = await crypto.subtle.digest('SHA-256', buf);
+    return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch(_){ return ''; }
+}
+
+/* BUI-33: stream an answer about attached files/images from /api/files/analyze */
+async function analyzeFiles(body, opts = {}){
+  if (!opts._noConsume) checkQuotaOrThrow();
+  const signal = opts.signal;
+  const ctl = new AbortController();
+  const onAbort = () => ctl.abort();
+  if (signal){ if (signal.aborted) throw abortErr(); signal.addEventListener('abort', onAbort, {once:true}); }
+  let watchdog = setTimeout(() => ctl.abort(), 45000);
+  const bump = (ms = 30000) => { clearTimeout(watchdog); watchdog = setTimeout(() => ctl.abort(), ms); };
+  let full = '';
+  try {
+    const slim = await shrinkVisionBody(body || {});
+    const r = await fetch('/api/files/analyze', {method:'POST', headers: Object.assign({'Content-Type':'application/json'}, authHeaders()), body: JSON.stringify(slim), signal: ctl.signal});
+    if (r.status === 403 || r.status === 401){
+      const j = await r.json().catch(() => ({}));
+      if (j && j.code) throw limitReachedErr(j);
+    }
+    if (!r.ok || !r.body) throw new Error('analyze ' + r.status);
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;){
+      const {value, done} = await reader.read();
+      if (done) break;
+      bump();
+      buf += dec.decode(value, {stream:true});
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0){
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') continue;
+        try {
+          const j = JSON.parse(data);
+          if (j.status && typeof opts.onStatus === 'function') opts.onStatus(j.status);
+          if (j.meta && typeof opts.onMeta === 'function') opts.onMeta(j.meta);
+          if (j.delta){ full += j.delta; if (typeof opts.onToken === 'function') opts.onToken(j.delta, full); }
+        } catch(_){}
+      }
+    }
+  } catch(e){
+    if (signal && signal.aborted) throw abortErr();
+    if (isQuotaHardLockErr(e)) throw e;
+    if (full.trim().length > 20) return clean(full);
+    throw e;
+  } finally {
+    clearTimeout(watchdog);
+    if (signal) signal.removeEventListener('abort', onAbort);
+  }
+  const out = clean(full);
+  if (!out) throw new Error('empty');
+  try { consumeAfterCall([{role:'user', content: String(body.question || '')}], out, opts, 300); } catch(_){}
+  return out;
 }
 
 /* ---- speech to text ---- */
@@ -1719,5 +2023,5 @@ const Usage = {
   }
 };
 
-window.LZ = {Usage, transcribe, chat, resumeGen, listGens, cancelGen, chatJSON, parseJSON, vision, generateImage, generateVideo, editImage, recompress, recompressFile, blobToDataURL, search, deepSearch, typewriterDurationMs, SEARCH_ENGINES, searchDuckDuckGo, searchWikipedia, searchHackerNews, searchArxiv, searchStackOverflow, searchGitHub, searchOpenAlex, searchReddit, readPage, domainOf, favicon, loadScript, pdfText, extractFileText, extractVideoAnalysis, planKeyframeTimes, sleep, abortErr, tfetch, streamBackendChat, streamBackendVision, streamOpenAI, BASE, M, limitReachedErr};
+window.LZ = {Usage, transcribe, chat, resumeGen, listGens, cancelGen, chatJSON, parseJSON, vision, generateImage, generateVideo, editImage, recompress, recompressFile, blobToDataURL, search, deepSearch, typewriterDurationMs, SEARCH_ENGINES, searchDuckDuckGo, searchWikipedia, searchHackerNews, searchArxiv, searchStackOverflow, searchGitHub, searchOpenAlex, searchReddit, readPage, domainOf, favicon, loadScript, pdfText, extractFileText, analyzeFiles, sha256Hex, extractVideoAnalysis, planKeyframeTimes, sleep, abortErr, tfetch, streamBackendChat, streamBackendVision, streamOpenAI, BASE, M, limitReachedErr};
 })();

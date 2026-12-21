@@ -287,3 +287,22 @@ export function verifyAndRankSources(
     lowCount: verifiedList.filter((s) => s.trustTier === 'low').length,
   };
 }
+
+/**
+ * BUI-26: credibility of ONE source as a ranking/labelling signal (domain authority, https, snippet quality).
+ * It never drops a source: ordinary sites simply get the neutral "general web" score.
+ */
+export function scoreSourceTrust(
+  url: string,
+  engine = 'Web',
+  title = '',
+  snippet = '',
+  query = '',
+): { trustScore: number; trustTier: TrustTier; trustLabel: string; trustColor: string; trustReason: string } {
+  const r = verifyAndRankSources([{ url, title, snippet, engine }], query).sources[0];
+  if (!r) {
+    const meta = classifyTrustTier(60);
+    return { trustScore: 60, trustTier: meta.tier, trustLabel: meta.label, trustColor: meta.color, trustReason: 'General web reference' };
+  }
+  return { trustScore: r.trustScore, trustTier: r.trustTier, trustLabel: r.trustLabel, trustColor: r.trustColor, trustReason: r.trustReason };
+}

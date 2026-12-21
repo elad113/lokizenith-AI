@@ -12,6 +12,7 @@ const uid = (p = 'id') => `${p}_${Date.now().toString(36)}_${Math.random().toStr
 
 const A = () => window.App;
 const TOKEN_KEY = 'lz.authToken';
+const SESSION_EXPIRY_KEY = 'lz.sessionExpiresAt';
 const USER_BACKUP_KEY = 'lz.authUserBackup';
 const TAB_ID = 'tab_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now();
 const INVITE_KEY = 'lz.pendingInvite';
@@ -29,10 +30,23 @@ function readCookie(name){
   }
 }
 
-function writeCookie(name, val, maxAgeSec = 31536000){
+function writeCookie(name, val, maxAgeSec = 180 * 24 * 3600){
   try {
-    document.cookie = `${name}=${encodeURIComponent(val || '')}; path=/; max-age=${maxAgeSec}; SameSite=Lax`;
+    const secure = location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `${name}=${encodeURIComponent(val || '')}; path=/; max-age=${maxAgeSec}; SameSite=Lax${secure}`;
   } catch(_){}
+}
+
+/* Persist the session token in BOTH localStorage and a cookie, and re-write
+   both on every refresh, so losing one copy (storage eviction, cookie clear)
+   never signs the user out. */
+function persistSessionToken(token, expiresAt){
+  if (!token) return;
+  try { localStorage.setItem(TOKEN_KEY, token); } catch(_){}
+  writeCookie('lz_token', token);
+  if (expiresAt){
+    try { localStorage.setItem(SESSION_EXPIRY_KEY, String(expiresAt)); } catch(_){}
+  }
 }
 
 let savedInspectBackup = null;
@@ -50,10 +64,15 @@ try {
 let initialToken = '';
 try {
   initialToken = localStorage.getItem(TOKEN_KEY) || readCookie('lz_token') || '';
-  if (!initialToken && savedUserBackup && (savedUserBackup.id || savedUserBackup.username)){
-    initialToken = 'tok_restored_' + (savedUserBackup.id || savedUserBackup.username) + '_' + Date.now().toString(36);
+  // Never fabricate a token from the user backup: the server rightly rejects
+  // it, and the resulting 401s used to wipe the backup too (auto-logout).
+  // A backup with no token anywhere means the session is already gone.
+  if (!initialToken && savedUserBackup){
+    savedUserBackup = null;
+    try { localStorage.removeItem(USER_BACKUP_KEY); } catch(_){}
+    writeCookie('lz_user_backup', '', 0);
   }
-  if (initialToken) localStorage.setItem(TOKEN_KEY, initialToken);
+  if (initialToken) persistSessionToken(initialToken);
 } catch(_){}
 
 const state = {
@@ -159,6 +178,10 @@ async function api(url, opts = {}){
   const r = await fetch(url, Object.assign({}, opts, { headers }));
   let j = {};
   try { j = await r.json(); } catch(_){}
+  if (r.ok && (url.includes('/api/auth/me') || url.includes('/api/auth/refresh') || url.includes('/api/user/sync'))){
+    lzResetUnauth();
+    if (j.sessionExpiresAt) persistSessionToken(state.token, j.sessionExpiresAt);
+  }
   if (!r.ok){
     if (j.banned && j.banInfo && !url.includes('/api/auth/login')){
       showBannedModal(j.banInfo);
@@ -167,6 +190,9 @@ async function api(url, opts = {}){
     err.status = r.status;
     err.code = j.code || j.error;
     err.data = j;
+    // 503 SESSION_STORE_UNAVAILABLE / any 5xx is transient (deploy, restart,
+    // store still loading): callers must keep the session and retry.
+    err.retryable = Boolean(j.retryable) || r.status >= 500;
     throw err;
   }
   return j;
@@ -441,12 +467,18 @@ function openCodesModal(initialTab = 'gift'){
             fb.className = 'lz-code-feedback ok';
             fb.textContent = res.grantedUltimateForever
               ? '✦ DEV CODE ACCEPTED! Loki Ultimate Forever & Infinite Access unlocked for everything!'
-              : `✓ Code accepted! +${Number(res.addedTokens || 0).toLocaleString()} tokens added.`;
+              : res.grantedUltimateMonths
+                ? `✦ Code accepted! Loki Ultimate unlocked for ${res.grantedUltimateMonths} months${res.planExpiresAt ? ' (until ' + new Date(res.planExpiresAt).toLocaleDateString() + ')' : ''}.`
+                : res.message && res.plan === 'ultimate'
+                  ? `✦ ${res.message}`
+                  : `✓ Code accepted! +${Number(res.addedTokens || 0).toLocaleString()} tokens added.`;
           }
           toast(
             res.grantedUltimateForever
               ? '✦ Loki Ultimate Forever & Infinite Access unlocked for everything!'
-              : `✓ +${Number(res.addedTokens || 0).toLocaleString()} tokens added!`,
+              : res.grantedUltimateMonths
+                ? `✦ Loki Ultimate unlocked for ${res.grantedUltimateMonths} months!`
+                : `✓ +${Number(res.addedTokens || 0).toLocaleString()} tokens added!`,
             'ok'
           );
           setTimeout(() => {
@@ -495,13 +527,13 @@ function openInviteModal(){
       <p class="lz-invite-lead">Share your personal <b>lokizenith.com</b> invite link or Invite Number below. The exact second a friend creates an account using it, you automatically receive <b>+25,000 bonus tokens</b> in real time!</p>
       <div class="lz-invite-link-row">
         <input type="text" id="lzInviteLinkInput" readonly value="${esc(link)}">
-        <button type="button" class="btn-primary" id="lzCopyInviteBtn">⧉ Copy Link</button>
+        <button type="button" class="btn-primary" id="lzCopyInviteBtn"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;margin-inline-end:4px"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>Copy Link</button>
         <button type="button" class="btn-ghost" id="lzNativeShareBtn">📤 Share</button>
       </div>
       <div class="lz-invite-code-row">
         <span class="lz-inv-code-lbl">Invite Number:</span>
         <input type="text" id="lzInviteCodeInput" readonly value="${esc(code)}">
-        <button type="button" class="btn-ghost" id="lzCopyCodeBtn">⧉ Copy Number</button>
+        <button type="button" class="btn-ghost" id="lzCopyCodeBtn"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;margin-inline-end:4px"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>Copy Number</button>
       </div>
       <div class="lz-invite-stats">
         <div class="lz-inv-stat">
@@ -606,10 +638,7 @@ function updateAccount(acc){
       bannerVideoUrl: acc.bannerVideoUrl || '',
       featureQuotas: acc.featureQuotas || null
     }));
-    if (state.token){
-      localStorage.setItem(TOKEN_KEY, state.token);
-      writeCookie('lz_token', state.token);
-    }
+    if (state.token) persistSessionToken(state.token);
   } catch(_){}
   renderUsageBar();
   renderInspectBanner();
@@ -739,14 +768,27 @@ function syncAllPlanTagsInDom(acc){
   });
 }
 
-function getPlanTagHtml(tier = 'free', extraCls = '', ownerUsername = ''){
+function isPermanentPlanMeta(tier, meta){
+  const t = String(tier || 'free').toLowerCase();
+  if (t === 'free' || !meta) return false;
+  if (meta.planPermanent) return true;
+  if (/\b(permanent|forever)\b/i.test(String(meta.planDurationLabel || ''))) return true;
+  if ((meta.planSource === 'admin' || meta.planSource === 'dev') && !meta.planExpiresAt) return true;
+  return false;
+}
+function getPlanTagHtml(tier = 'free', extraCls = '', ownerUsername = '', meta = null){
   const t = String(tier || 'free').toLowerCase();
   const ownerAttr = ownerUsername ? ` data-plan-owner="${esc(String(ownerUsername).toLowerCase())}"` : '';
+  const acc = meta || (state.user && (!ownerUsername || String(state.user.username || '').toLowerCase() === String(ownerUsername).toLowerCase()) ? state.user : null);
+  const permanent = isPermanentPlanMeta(t, acc);
+  const dur = String((acc && acc.planDurationLabel) || '').trim();
+  const suffix = t === 'free' ? '' : (permanent ? ' · PERMANENT' : (dur ? ` · ${esc(dur)}` : ''));
+  const titleExtra = permanent ? ' — Permanent (does not expire)' : (dur ? ` — ${dur}` : '');
   if (t === 'ultimate'){
-    return `<span class="lz-plan-tag ultimate ${extraCls}"${ownerAttr} title="Loki Ultimate Subscription ($12.99/mo)">✦ ULTIMATE</span>`;
+    return `<span class="lz-plan-tag ultimate ${extraCls}"${ownerAttr} title="Loki Ultimate Subscription ($12.99/mo)${titleExtra}">✦ ULTIMATE${suffix}</span>`;
   }
   if (t === 'pro'){
-    return `<span class="lz-plan-tag pro ${extraCls}"${ownerAttr} title="Loki Pro Subscription ($7.99/mo)">PRO</span>`;
+    return `<span class="lz-plan-tag pro ${extraCls}"${ownerAttr} title="Loki Pro Subscription ($7.99/mo)${titleExtra}">PRO${suffix}</span>`;
   }
   return `<span class="lz-plan-tag free ${extraCls}"${ownerAttr} title="Loki Free Plan">FREE</span>`;
 }
@@ -798,6 +840,7 @@ function clearSessionUI(){
   state.activeTeamChatId = null;
   state.activeLokiTeamId = null;
   localStorage.removeItem(TOKEN_KEY);
+  try { localStorage.removeItem(SESSION_EXPIRY_KEY); } catch(_){}
   localStorage.removeItem(USER_BACKUP_KEY);
   writeCookie('lz_token', '', 0);
   writeCookie('lz_user_backup', '', 0);
@@ -853,7 +896,13 @@ function syncAuthFieldCopy(){
     pw.setAttribute('autocomplete', login ? 'current-password' : 'new-password');
   }
   const legal = $('#authLegalNote');
-  if (legal) legal.hidden = login;
+  if (legal) legal.hidden = true; // replaced by the consent popup on create account
+  const emailField = $('#authEmailField');
+  if (emailField) emailField.hidden = login;
+  const forgot = $('#authForgotBtn');
+  if (forgot) forgot.hidden = !login;
+  if (login){ const p = $('#authForgotPanel'); if (p) p.hidden = true; }
+  try { window.LZAccountSecurity && LZAccountSecurity.syncExtraFields(); } catch(_){}
 }
 
 function lockAuthScroll(){
@@ -882,7 +931,7 @@ function unlockAuthScroll(){
   document.body.classList.remove('lz-auth-lock');
 }
 
-function openAuthOverlay(mode = 'login'){
+function openAuthOverlay(mode = 'register'){
   const ov = $('#authOverlay');
   if (!ov) return;
   state.authMode = mode === 'register' ? 'register' : 'login';
@@ -920,6 +969,8 @@ async function startGoogleOAuthFlow(){
   const btn = $('#googleAuthBtn');
   const gText = $('#googleAuthBtnText');
   const errEl = $('#authError');
+  // Do not await the terms popup before Google. Awaiting it drops the click gesture,
+  // so the Google window opens and then closes, and terms appear before any account exists.
   if (errEl) errEl.hidden = true;
   if (btn) btn.disabled = true;
   const origLabel = gText ? gText.textContent : 'Continue with Google';
@@ -978,6 +1029,10 @@ async function startGoogleOAuthFlow(){
           : `✓ Signed in with Google as @${verifyRes.user?.username}!`,
         'ok'
       );
+      if (verifyRes.isNewAccount){ try{ window.LZLoader && LZLoader.play('signup'); }catch(_){ } }
+      if (verifyRes.isNewAccount && window.LZAccountSecurity){
+        try { await LZAccountSecurity.requestConsent(); } catch(_){}
+      }
       return;
     }
 
@@ -998,6 +1053,15 @@ async function startGoogleOAuthFlow(){
     }
   } catch(err){
     const code = err?.code || '';
+    const errText = String(err?.message || '');
+    if (code === 'auth/unauthorized-domain' || /unauthorized-domain/i.test(errText)){
+      try {
+        const typedInvite = ($('#authInviteInput')?.value || '').trim();
+        const activeInvite = typedInvite || state.pendingInvite || '';
+        const alt = await api('/api/auth/google/url?origin=' + encodeURIComponent(location.origin) + '&inviteCode=' + encodeURIComponent(activeInvite));
+        if (alt && alt.url){ location.assign(alt.url); return; }
+      } catch(_){}
+    }
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request'){
       toast('Google sign-in popup was closed.', 'err');
       return;
@@ -1029,6 +1093,10 @@ window.addEventListener('message', ev => {
     applyPayloadAfterAuth(authPayload);
     startPresenceHeartbeat();
     toast(`✓ Signed in with Google as @${authPayload.user?.username || 'Account'}!`, 'ok');
+    if (authPayload.isNewAccount){ try{ window.LZLoader && LZLoader.play('signup'); }catch(_){ } }
+    if (authPayload.isNewAccount && window.LZAccountSecurity){
+      try { LZAccountSecurity.requestConsent(); } catch(_){}
+    }
   } else if (d.type === 'LZ_GOOGLE_AUTH_ERROR' || d.type === 'OAUTH_AUTH_ERROR'){
     if (d.banned && d.banInfo){
       showBannedModal(d.banInfo);
@@ -1046,8 +1114,12 @@ window.addEventListener('message', ev => {
 function applyPayloadAfterAuth(res){
   if (res.token){
     state.token = res.token;
-    localStorage.setItem(TOKEN_KEY, res.token);
+    persistSessionToken(res.token, res.sessionExpiresAt);
+  } else if (res.sessionExpiresAt){
+    persistSessionToken(state.token, res.sessionExpiresAt);
   }
+  lzResetUnauth();
+  lzScheduleSessionRefresh();
   if (res.platformConfig){
     state.platformConfig = res.platformConfig;
     renderPlatformMotd(res.platformConfig);
@@ -1064,12 +1136,7 @@ function applyPayloadAfterAuth(res){
   updateNotifBadge();
   updateTeamChatBadge();
 
-  if (A() && typeof A().applyServerUserData === 'function'){
-    A().applyServerUserData(res.data || {});
-  }
-  if (window.LokiCode && typeof window.LokiCode.applyServerCodeState === 'function'){
-    window.LokiCode.applyServerCodeState(res.data || {});
-  }
+  lzSyncAfterAuth(res);
   if (res.activeEvent !== undefined && window.LZEvents?.setEvent){
     window.LZEvents.setEvent(res.activeEvent || null);
   }
@@ -1083,6 +1150,336 @@ function applyPayloadAfterAuth(res){
 const SYNC_OUTBOX_KEY = 'lz.syncOutbox';
 let syncDirtyFlag = false;
 let syncRetryTimer = 0;
+
+/* ---------- Sync-v2: server-authoritative chats across devices ----------
+   - every chat change is pushed ~1s later (was 8s)
+   - pull on sign-in, app open, tab focus/visible, back online, and every 12s while visible
+   - local chats the server doesn't have yet are pushed right after sign-in
+   - a dead session (401) no longer pretends to be signed in: it asks to sign in again
+     and keeps this device's chats so they upload to the account after sign-in
+   - chats of a different account on this device are parked, never merged into another account */
+const LOCAL_OWNER_KEY = 'lz.localOwner';
+const SYNC_PUSH_DEBOUNCE_MS = 1000;
+const SYNC_POLL_MS = 12000;
+let lzServerDataUpdatedAt = 0;
+let lzSyncPollTimer = 0;
+let lzUnauthStrikes = 0;
+let lzUnauthFirstAt = 0;
+let lzDeadSessionHandled = false;
+let lzSessionRefreshTimer = 0;
+let lzLastSessionRefreshAt = 0;
+function lzResetUnauth(){
+  lzUnauthStrikes = 0;
+  lzUnauthFirstAt = 0;
+  lzDeadSessionHandled = false;
+}
+let lzPullInFlight = null;
+
+const LZStash = (() => {
+  let dbp;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('lokizenith-stash', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('byUser', { keyPath: 'userId' });
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const tx = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('byUser', mode);
+      const out = fn(t.objectStore('byUser'));
+      t.oncomplete = () => res(out && out.result);
+      t.onerror = () => rej(t.error);
+    });
+  };
+  return {
+    get: id => tx('readonly', st => st.get(String(id))),
+    put: rec => tx('readwrite', st => st.put(rec)),
+    del: id => tx('readwrite', st => st.delete(String(id)))
+  };
+})();
+const LZLocalConvDB = (() => {
+  let dbp;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('lokizenith', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('convs', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const tx = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('convs', mode);
+      const out = fn(t.objectStore('convs'));
+      t.oncomplete = () => res(out && out.result);
+      t.onerror = () => rej(t.error);
+    });
+  };
+  return {
+    all: () => tx('readonly', st => st.getAll()),
+    putMany: list => tx('readwrite', st => { for (const c of list) { if (c && c.id) st.put(c); } return null; })
+  };
+})();
+
+function lzReadLocalOwner(){
+  try { const o = JSON.parse(localStorage.getItem(LOCAL_OWNER_KEY) || 'null'); return (o && o.id) ? o : null; } catch(_){ return null; }
+}
+function lzWriteLocalOwner(user){
+  if (!user || !user.id) return;
+  try { localStorage.setItem(LOCAL_OWNER_KEY, JSON.stringify({ id: user.id, username: user.username || '' })); } catch(_){}
+}
+async function lzCurrentLocalConvs(){
+  const map = new Map();
+  try { for (const c of (await LZLocalConvDB.all()) || []) if (c && c.id) map.set(c.id, c); } catch(_){}
+  for (const c of (A()?.state?.convs || [])) if (c && c.id) map.set(c.id, c);
+  return Array.from(map.values());
+}
+async function lzStashLocalConvsFor(owner){
+  if (!owner || !owner.id) return;
+  try {
+    const convs = await lzCurrentLocalConvs();
+    if (!convs.length) return;
+    const prev = await LZStash.get(owner.id).catch(() => null);
+    const map = new Map(((prev && prev.convs) || []).map(c => [c.id, c]));
+    for (const c of convs){
+      const old = map.get(c.id);
+      if (!old || Number(c.updated || 0) >= Number(old.updated || 0)) map.set(c.id, JSON.parse(JSON.stringify(c)));
+    }
+    await LZStash.put({ userId: String(owner.id), username: owner.username || '', ts: Date.now(), convs: Array.from(map.values()).slice(0, 300) });
+  } catch(err){ console.warn('[sync] stash failed', err); }
+}
+function lzLocalHasExtras(serverConvs){
+  const srv = new Map((Array.isArray(serverConvs) ? serverConvs : []).map(c => [c && c.id, Number((c && (c.updated || c.created)) || 0)]));
+  const del = (A() && A().getDeletedConvIds) ? A().getDeletedConvIds() : {};
+  return (A()?.state?.convs || []).some(c => {
+    if (!c || !c.id || !(c.messages || []).length) return false;
+    const delAt = Number(del[c.id] || 0);
+    const upd = Number(c.updated || c.created || 0);
+    if (delAt && delAt >= upd) return false;
+    return !srv.has(c.id) || upd > (srv.get(c.id) || 0);
+  });
+}
+/* ---------- LokiCode environments sync (`lz.rd41.envs` <-> userData.lokiCodeEnvs) ----------
+   Union merge (env by id, task by id, thread by role+ts+content head) mirrors
+   mergeLokiCodeEnvs in src/utils/storePersistence.ts, so neither a fresh device
+   nor a stale copy can wipe environments/tasks created elsewhere. */
+const LZ_RD41_ENVS_KEY = 'lz.rd41.envs';
+const LZ_RD41_ENV_CUR_KEY = 'lz.rd41.env';
+let lzLastEnvsRaw = (() => { try { return localStorage.getItem(LZ_RD41_ENVS_KEY) || ''; } catch(_){ return ''; } })();
+function lzReadLocalEnvs(){
+  try { const v = JSON.parse(localStorage.getItem(LZ_RD41_ENVS_KEY) || '[]'); return Array.isArray(v) ? v.filter(e => e && e.id) : []; } catch(_){ return []; }
+}
+function lzMergeLokiCodeEnvs(existing, incoming){
+  const envMap = new Map();
+  for (const list of [existing, incoming]){
+    if (!Array.isArray(list)) continue;
+    for (const env of list){
+      if (!env || typeof env !== 'object' || !env.id) continue;
+      const id = String(env.id);
+      const prev = envMap.get(id);
+      if (!prev){
+        envMap.set(id, Object.assign({}, env, { id, tasks: (Array.isArray(env.tasks) ? env.tasks : []).filter(t => t && t.id) }));
+        continue;
+      }
+      const taskMap = new Map(prev.tasks.map(t => [String(t.id), t]));
+      for (const t of (Array.isArray(env.tasks) ? env.tasks : [])){
+        if (!t || !t.id) continue;
+        const cur = taskMap.get(String(t.id));
+        if (!cur){ taskMap.set(String(t.id), t); continue; }
+        const tsOf = x => Number(x.updated || x.created || 0);
+        const newer = tsOf(t) >= tsOf(cur) ? Object.assign({}, cur, t) : Object.assign({}, t, cur);
+        const threadMap = new Map();
+        for (const thread of [cur.thread, t.thread]){
+          for (const m of (Array.isArray(thread) ? thread : [])){
+            if (!m || typeof m !== 'object') continue;
+            const k = String(m.role || '') + '|' + Number(m.ts || 0) + '|' + String(m.content || '').slice(0, 120);
+            const old = threadMap.get(k);
+            if (!old || String(m.content || '').length >= String(old.content || '').length) threadMap.set(k, m);
+          }
+        }
+        newer.thread = Array.from(threadMap.values()).sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0)).slice(-200);
+        newer.updated = Math.max(tsOf(cur), tsOf(t));
+        taskMap.set(String(t.id), newer);
+      }
+      const tasks = Array.from(taskMap.values())
+        .sort((a, b) => Number(b.updated || b.created || 0) - Number(a.updated || a.created || 0)).slice(0, 100);
+      envMap.set(id, Object.assign({}, prev, env, { id, tasks }));
+    }
+  }
+  return Array.from(envMap.values()).slice(0, 30);
+}
+function lzApplyLokiCodeEnvs(data){
+  // Never absorb (or later re-upload) another account's envs while inspecting it.
+  if (!data || typeof data !== 'object' || state.inspectBackup) return;
+  if (!Array.isArray(data.lokiCodeEnvs) || !data.lokiCodeEnvs.length) return;
+  try {
+    const merged = lzMergeLokiCodeEnvs(lzReadLocalEnvs(), data.lokiCodeEnvs);
+    if (!merged.length) return;
+    const raw = JSON.stringify(merged);
+    if (raw !== (localStorage.getItem(LZ_RD41_ENVS_KEY) || '')){
+      localStorage.setItem(LZ_RD41_ENVS_KEY, raw);
+      const cur = localStorage.getItem(LZ_RD41_ENV_CUR_KEY);
+      if (!cur || !merged.some(e => String(e.id) === cur)) localStorage.setItem(LZ_RD41_ENV_CUR_KEY, String(merged[0].id));
+      if (window.LokiCode && typeof window.LokiCode.applyServerCodeState === 'function'){
+        try { window.LokiCode.applyServerCodeState(data); } catch(_){}
+      }
+    }
+    lzLastEnvsRaw = localStorage.getItem(LZ_RD41_ENVS_KEY) || raw;
+  } catch(err){ console.warn('[sync] lokicode envs apply failed', err); }
+}
+
+async function lzApplyRemoteData(data){
+  if (!data || typeof data !== 'object') return;
+  lzApplyLokiCodeEnvs(data);
+  if (A() && typeof A().applyServerUserData === 'function') await A().applyServerUserData(data);
+  if (window.LokiCode && typeof window.LokiCode.applyServerCodeState === 'function'){
+    try { window.LokiCode.applyServerCodeState(data); } catch(_){}
+  }
+  if (Number(data.updatedAt || 0) > lzServerDataUpdatedAt) lzServerDataUpdatedAt = Number(data.updatedAt || 0);
+}
+
+function lzSyncAfterAuth(res){
+  const user = res && res.user;
+  lzUnauthStrikes = 0;
+  lzDeadSessionHandled = false;
+  (async () => {
+    if (user && user.id && !state.inspectBackup){
+      const owner = lzReadLocalOwner();
+      if (owner && owner.id !== user.id){
+        // Chats on this device belong to another account: park them, never merge across accounts.
+        await lzStashLocalConvsFor(owner);
+        // Same for LokiCode environments: drop the previous account's local copy
+        // (it restores from that account's server sync) so it can't upload here.
+        try { localStorage.removeItem(LZ_RD41_ENVS_KEY); localStorage.removeItem(LZ_RD41_ENV_CUR_KEY); lzLastEnvsRaw = ''; } catch(_){}
+        if (A() && typeof A().clearLocalAccountState === 'function'){
+          try { await A().clearLocalAccountState(); } catch(_){}
+        }
+      }
+      try {
+        const stash = await LZStash.get(user.id);
+        if (stash && Array.isArray(stash.convs) && stash.convs.length){
+          await LZLocalConvDB.putMany(stash.convs);
+          await LZStash.del(user.id);
+        }
+      } catch(_){}
+      lzWriteLocalOwner(user);
+    }
+    const data = res.data || {};
+    await lzApplyRemoteData(data);
+    // Upload chats that only exist on this device (made offline / while the session was dead).
+    if (lzLocalHasExtras(data.convs)) scheduleSync(true);
+    // Same for LokiCode envs that only exist on this device (never synced yet).
+    else if (!state.inspectBackup && lzReadLocalEnvs().length &&
+             JSON.stringify(data.lokiCodeEnvs || []) !== (localStorage.getItem(LZ_RD41_ENVS_KEY) || '')) scheduleSync(true);
+    lzStartSyncPoll();
+  })().catch(err => console.warn('[sync] after-auth failed', err));
+}
+
+async function lzPullServerData(force = false){
+  if (!state.token || !state.user) return;
+  if (!force && document.hidden) return;
+  if (lzPullInFlight) return lzPullInFlight;
+  lzPullInFlight = (async () => {
+    try {
+      const res = await api('/api/user/sync?since=' + encodeURIComponent(String(lzServerDataUpdatedAt || 0)), { method: 'GET', cache: 'no-store' });
+      lzUnauthStrikes = 0;
+      if (res && res.data){
+        await lzApplyRemoteData(res.data);
+        if (lzLocalHasExtras(res.data.convs)) scheduleSync(true);
+      }
+    } catch(err){
+      if (err && err.status === 401) lzNoteUnauthorized(err);
+    } finally {
+      lzPullInFlight = null;
+    }
+  })();
+  return lzPullInFlight;
+}
+function lzStartSyncPoll(){
+  clearInterval(lzSyncPollTimer);
+  lzSyncPollTimer = setInterval(() => { lzPullServerData(false); }, SYNC_POLL_MS);
+}
+/* A 401 alone never signs the user out. Deploys/restarts/store reloads can
+   produce brief 401/503 bursts for a perfectly valid token, and two strikes
+   used to wipe it permanently. Only a definitive 401 that persists across
+   repeated verification attempts for over 90 seconds ends the session. */
+function lzNoteUnauthorized(err){
+  if (err && (err.retryable || err.status >= 500)) return;
+  if (!state.token || lzDeadSessionHandled || state.inspectBackup) return;
+  const now = Date.now();
+  if (!lzUnauthFirstAt || now - lzUnauthFirstAt > 10 * 60 * 1000){
+    lzUnauthFirstAt = now;
+    lzUnauthStrikes = 0;
+  }
+  lzUnauthStrikes++;
+  const sustained = lzUnauthStrikes >= 4 && now - lzUnauthFirstAt >= 90 * 1000;
+  if (!sustained){
+    // Verify against the server before believing it; a success resets strikes.
+    const delay = Math.min(30000, 5000 * lzUnauthStrikes);
+    clearTimeout(lzSessionRefreshTimer);
+    lzSessionRefreshTimer = setTimeout(() => { lzRefreshSession(true); }, delay);
+    return;
+  }
+  lzDeadSessionHandled = true;
+  const u = state.user || savedUserBackup;
+  if (u && u.id) lzWriteLocalOwner(u); // keep this device's chats tied to that account
+  clearInterval(lzSyncPollTimer);
+  clearTimeout(syncRetryTimer);
+  clearSessionUI();
+  toast('Your session expired. Please sign in again; the chats on this device are kept and will be saved to your account.', 'err');
+}
+
+/* Sliding renewal: keep the server session (and both local token copies)
+   fresh while the user is active, so age alone never logs them out. */
+async function lzRefreshSession(force = false){
+  if (!state.token || state.inspectBackup) return false;
+  const now = Date.now();
+  if (!force && now - lzLastSessionRefreshAt < 60 * 60 * 1000) return true;
+  try {
+    const res = await api('/api/auth/refresh', { method: 'POST', body: '{}' });
+    lzLastSessionRefreshAt = Date.now();
+    persistSessionToken(state.token, res.sessionExpiresAt);
+    lzScheduleSessionRefresh();
+    return true;
+  } catch(err){
+    if (err && err.status === 401) lzNoteUnauthorized(err);
+    else {
+      // Transient (offline / 503 / deploy): keep the session, retry soon.
+      clearTimeout(lzSessionRefreshTimer);
+      lzSessionRefreshTimer = setTimeout(() => { lzRefreshSession(true); }, 30000);
+    }
+    return false;
+  }
+}
+function lzScheduleSessionRefresh(){
+  clearTimeout(lzSessionRefreshTimer);
+  if (!state.token) return;
+  lzSessionRefreshTimer = setTimeout(() => { lzRefreshSession(true); }, 6 * 60 * 60 * 1000);
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) lzRefreshSession(false);
+});
+window.addEventListener('online', () => { lzRefreshSession(true); });
+/* Cross-tab: adopt a token another tab obtained; if this tab's localStorage
+   copy vanished but the cookie copy remains, restore it instead of logging
+   out. Only when both copies are gone (explicit logout elsewhere) follow. */
+window.addEventListener('storage', e => {
+  if (e.key !== TOKEN_KEY) return;
+  if (e.newValue && e.newValue !== state.token){
+    state.token = e.newValue;
+    persistSessionToken(e.newValue);
+    lzResetUnauth();
+    api('/api/auth/me').then(res => { if (res && res.user) applyPayloadAfterAuth(res); }).catch(() => {});
+  } else if (!e.newValue && state.token){
+    const cookieTok = readCookie('lz_token');
+    if (cookieTok){
+      persistSessionToken(cookieTok);
+    } else if (!state.inspectBackup){
+      clearInterval(lzSyncPollTimer);
+      clearSessionUI();
+    }
+  }
+});
 
 function buildLiveSyncPayload(){
   const payload = {
@@ -1103,6 +1500,12 @@ function buildLiveSyncPayload(){
     const histRaw = localStorage.getItem('lz.code.history');
     if (histRaw) payload.codeHistory = JSON.parse(histRaw);
   } catch(_){}
+  // LokiCode environments/tasks. Skipped while inspecting another account so
+  // the admin's envs never land in the inspected user's data.
+  if (!state.inspectBackup){
+    const envs = lzReadLocalEnvs();
+    if (envs.length) payload.lokiCodeEnvs = envs;
+  }
   return payload;
 }
 
@@ -1132,14 +1535,14 @@ async function flushLiveSyncNow(useBeacon = false){
   }
 
   try {
-    // Push live immediately over open WebSocket if connected
-    if (state.ws && state.ws.readyState === WebSocket.OPEN){
-      sendWS({ type: 'user:sync', sourceTabId: TAB_ID, payload });
-    }
+    // Sync-v2: one HTTP push only (the old extra WS push doubled every write).
     const res = await api('/api/user/sync', { method: 'POST', body: JSON.stringify(payload) });
+    lzUnauthStrikes = 0;
+    if (res && Number(res.updatedAt || 0) > lzServerDataUpdatedAt) lzServerDataUpdatedAt = Number(res.updatedAt || 0);
     syncDirtyFlag = false;
     clearTimeout(syncRetryTimer);
     try { localStorage.removeItem(SYNC_OUTBOX_KEY); } catch(_){}
+    if (res?.data) lzApplyLokiCodeEnvs(res.data);
     if (res?.data && A()?.applyServerUserData && !A()?.state?.busy && !(A()?.state?.turns?.size > 0)){
       const justFinishedAi = (Date.now() - Number(window.__lzLastTurnFinishedAt || 0)) < 8000;
       const localConvs = A()?.state?.convs || [];
@@ -1169,9 +1572,13 @@ async function flushLiveSyncNow(useBeacon = false){
       }
     } catch(_){}
     return true;
-  } catch(_){
+  } catch(err){
     clearTimeout(syncRetryTimer);
-    syncRetryTimer = setTimeout(() => { flushLiveSyncNow(false); }, 4000);
+    if (err && err.status === 401){
+      lzNoteUnauthorized(err);
+      if (lzDeadSessionHandled) return false;
+    }
+    syncRetryTimer = setTimeout(() => { flushLiveSyncNow(false); }, err && err.status === 401 ? 20000 : 4000);
     return false;
   }
 }
@@ -1186,6 +1593,7 @@ function flushOutboxIfNeeded(){
       api('/api/user/sync', { method: 'POST', body: JSON.stringify(queued.payload) })
         .then(res => {
           localStorage.removeItem(SYNC_OUTBOX_KEY);
+          if (res?.data) lzApplyLokiCodeEnvs(res.data);
           if (res?.data && A()?.applyServerUserData) A().applyServerUserData(res.data);
         })
         .catch(() => {});
@@ -1207,11 +1615,33 @@ function scheduleSync(immediate = false){
   }
   state.syncTimer = setTimeout(() => {
     flushLiveSyncNow(false);
-  }, 8000);
+  }, SYNC_PUSH_DEBOUNCE_MS);
 }
 
+// LokiCode (rd41-code.js) writes envs to localStorage without going through
+// chat sync, so watch for changes and push them; also pick up other tabs.
+setInterval(() => {
+  if (!state.token || !state.user || state.inspectBackup) return;
+  let raw = '';
+  try { raw = localStorage.getItem(LZ_RD41_ENVS_KEY) || ''; } catch(_){}
+  if (raw && raw !== lzLastEnvsRaw){ lzLastEnvsRaw = raw; scheduleSync(false); }
+}, 5000);
+window.addEventListener('storage', e => {
+  if (e.key !== LZ_RD41_ENVS_KEY) return;
+  lzLastEnvsRaw = e.newValue || '';
+  if (window.LokiCode && typeof window.LokiCode.applyServerCodeState === 'function'){
+    try { window.LokiCode.applyServerCodeState({}); } catch(_){}
+  }
+  if (state.token && state.user && !state.inspectBackup) scheduleSync(false);
+});
+
 window.addEventListener('online', () => { flushOutboxIfNeeded(); if (syncDirtyFlag) flushLiveSyncNow(false); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && syncDirtyFlag) flushLiveSyncNow(true); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden){ if (syncDirtyFlag) flushLiveSyncNow(true); }
+  else lzPullServerData(true);
+});
+window.addEventListener('focus', () => { lzPullServerData(true); });
+window.addEventListener('online', () => { lzPullServerData(true); });
 window.addEventListener('pagehide', () => { if (syncDirtyFlag) flushLiveSyncNow(true); });
 window.addEventListener('beforeunload', () => { if (syncDirtyFlag) flushLiveSyncNow(true); });
 
@@ -1221,14 +1651,31 @@ async function logout(){
     return;
   }
   const tok = state.token;
+  const leavingUser = state.user || savedUserBackup;
+  let pushedOk = !syncDirtyFlag;
+  if (!pushedOk && tok && state.user){
+    try { pushedOk = await Promise.race([flushLiveSyncNow(false), new Promise(r => setTimeout(() => r(false), 2500))]); } catch(_){ pushedOk = false; }
+  }
+  if (!pushedOk && leavingUser && leavingUser.id){
+    // Couldn't reach the account: keep this device's chats for it, restored on next sign-in.
+    await lzStashLocalConvsFor({ id: leavingUser.id, username: leavingUser.username });
+  }
+  clearInterval(lzSyncPollTimer);
+  clearSessionUI();
+  try { localStorage.removeItem(LOCAL_OWNER_KEY); } catch(_){}
+  toast('Logged out');
   if (tok){
-    try { await api('/api/auth/logout', { method: 'POST' }); } catch(_){}
+    const headers = { 'Content-Type': 'application/json', 'x-lz-token': tok };
+    try {
+      if (navigator.sendBeacon){
+        navigator.sendBeacon('/api/auth/logout', new Blob(['{}'], { type: 'application/json' }));
+      }
+    } catch(_){}
+    fetch('/api/auth/logout', { method: 'POST', headers, body: '{}', keepalive: true }).catch(() => {});
   }
   if (A() && typeof A().clearLocalAccountState === 'function'){
-    await A().clearLocalAccountState();
+    Promise.resolve(A().clearLocalAccountState()).catch(() => {});
   }
-  clearSessionUI();
-  toast('Logged out');
 }
 
 /* ---------------- Platform Pinned MOTD Ribbon & Live Timed Maintenance Overlay ---------------- */
@@ -1887,8 +2334,7 @@ function connectWS(){
       if (A() && typeof A().onGenEvent === 'function') A().onGenEvent(msg);
     } else if (msg.type === 'user:data_updated' && msg.data){
       if (msg.sourceTabId !== TAB_ID){
-        if (A() && typeof A().applyServerUserData === 'function') A().applyServerUserData(msg.data);
-        if (window.LokiCode && typeof window.LokiCode.applyServerCodeState === 'function') window.LokiCode.applyServerCodeState(msg.data);
+        lzApplyRemoteData(msg.data);
       }
     } else if (msg.type === 'admin:banned'){
       showBannedModal(msg.banInfo || { banned: true, permanent: true, remainingText: 'Permanent (Forever)' });
@@ -2935,8 +3381,8 @@ function renderAdminDashboardModal(){
                 <div class="adm-acc-name-row">
                   <b class="adm-acc-uname" data-view-profile="${esc(u.username)}" style="cursor:pointer;" title="Click to open profile">${esc(u.displayName || u.username)}</b>
                   <span style="font-size:.75rem;color:var(--muted);">@${esc(u.username)}</span>
-                  ${getPlanTagHtml(uPlan, 'sm', u.username)}
-                  ${uPlan !== 'free' && u.planExpiresAt ? `<span class="adm-plan-exp-chip" title="Automatic expiration">${esc(u.planDurationLabel || 'Timed')} · til ${new Date(u.planExpiresAt).toLocaleDateString()}</span>` : uPlan !== 'free' ? `<span class="adm-plan-exp-chip perm">♾️ Permanent</span>` : ''}
+                  ${getPlanTagHtml(uPlan, 'sm', u.username, u)}
+                  ${uPlan !== 'free' && u.planExpiresAt && !isPermanentPlanMeta(uPlan, u) ? `<span class="adm-plan-exp-chip" title="Automatic expiration">${esc(u.planDurationLabel || 'Timed')} · til ${new Date(u.planExpiresAt).toLocaleDateString()}</span>` : uPlan !== 'free' ? `<span class="adm-plan-exp-chip perm">♾️ Permanent</span>` : ''}
                   ${renderRoleBadge(u)}
                   ${u.starkAuthorized ? '<span class="adm-tag-inf" title="Special Admin Authorization for Lokizen 4.0 Stark">⚡ STARK AUTH</span>' : ''}
                   ${isBanned ? `<span class="adm-pill-ban">⛔ BANNED (${esc(u.banInfo.remainingText)})</span>` : ''}
@@ -3512,7 +3958,7 @@ function renderAdminDashboardModal(){
                   <code>${esc(c.code)}</code> <span class="adm-mini-tag">+${Number(c.tokens).toLocaleString()} · 1x Gift</span>
                   <small class="adm-subline">Claimed by (${c.claimCount}): ${c.claimedBy?.length ? c.claimedBy.map(u => `@${esc(u)}`).join(', ') : 'None yet'}</small>
                 </div>
-                <button type="button" class="adm-mini-btn adm-pw-copy" data-pw="${esc(c.code)}">⧉ Copy</button>
+                <button type="button" class="adm-mini-btn adm-pw-copy" data-pw="${esc(c.code)}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;margin-inline-end:4px"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>Copy</button>
               </div>
             `).join('')}
             ${builtInDevs.map(c => `
@@ -3520,7 +3966,7 @@ function renderAdminDashboardModal(){
                 <div>
                   <code>${esc(c.code)}</code> <span class="adm-mini-tag">+${Number(c.tokens).toLocaleString()} · DEV CODE</span>
                 </div>
-                <button type="button" class="adm-mini-btn adm-pw-copy" data-pw="${esc(c.code)}">⧉ Copy</button>
+                <button type="button" class="adm-mini-btn adm-pw-copy" data-pw="${esc(c.code)}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;margin-inline-end:4px"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>Copy</button>
               </div>
             `).join('')}
           </div>
@@ -3537,7 +3983,7 @@ function renderAdminDashboardModal(){
               <small class="adm-subline">Claims: <b>${(c.claimedBy || []).length}${c.maxClaims ? ` / ${c.maxClaims}` : ''}</b> ${(c.claimedBy || []).length ? `(${c.claimedBy.map(u => `@${esc(u)}`).join(', ')})` : ''}</small>
             </div>
             <div style="display:flex;gap:6px;">
-              <button type="button" class="adm-mini-btn adm-pw-copy" data-pw="${esc(c.code)}">⧉ Copy</button>
+              <button type="button" class="adm-mini-btn adm-pw-copy" data-pw="${esc(c.code)}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;margin-inline-end:4px"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>Copy</button>
               <button type="button" class="btn-ghost adm-del-code" data-dcode="${esc(c.code)}">🗑 Delete</button>
             </div>
           </div>
@@ -5408,7 +5854,7 @@ function renderAdminDashboardModal(){
       });
       if (res.draft){
         adminEventDraft = res.draft;
-        toast(`✨ AI generated "${res.draft.name}" (${res.source === 'gemini' ? 'Gemini AI' : 'Architect'}) — review & click Apply Live!`, 'ok');
+        toast(`✨ AI generated "${res.draft.name}" (${res.source === 'gemini' ? 'Lokizenith AI' : 'Architect'}) — review & click Apply Live!`, 'ok');
       }
     } catch(err){
       toast(err.message || 'Could not generate event draft.', 'err');
@@ -5933,7 +6379,16 @@ async function openAdminDashboardModal(){
   renderAdminDashboardModal();
   if (A()?.openModal) A().openModal('adminDashboardModal');
   else $('#adminDashboardModal').hidden = false;
+  try { window.LZAdminLive && LZAdminLive.start(); } catch(_){}
 }
+if (!window.LZAuth) window.LZAuth = {};
+window.LZAuth._refreshAdminOverview = async function(){
+  try {
+    await fetchAdminOverview();
+    if (state.user?.isAdmin) renderAdminDashboardModal();
+  } catch(_){}
+};
+
 
 /* ---------------- Admin Global Broadcast Notice (NEVER Resets Tokens) ---------------- */
 function showAdminBroadcastModal(msg){
@@ -8950,7 +9405,7 @@ async function openShareChatModal(conv){
         </div>
         <div class="lz-invite-link-row" style="margin-top:8px;">
           <input type="text" id="lzShareConvUrlInput" readonly value="Generating unique link…">
-          <button type="button" class="btn-primary" id="lzCopyShareConvUrlBtn">⧉ Copy Link</button>
+          <button type="button" class="btn-primary" id="lzCopyShareConvUrlBtn"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;margin-inline-end:4px"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>Copy Link</button>
         </div>
       </div>
 
@@ -9282,13 +9737,18 @@ function bindStaticUI(){
         if (errEl){ errEl.hidden = false; errEl.textContent = 'Password must be at least 8 characters.'; }
         return;
       }
+      if (state.authMode === 'register'){
+        const accepted = window.LZAccountSecurity ? await LZAccountSecurity.requestConsent() : true;
+        if (!accepted) return;
+      }
       if (errEl) errEl.hidden = true;
       if (subBtn) subBtn.disabled = true;
       try {
         const endpoint = state.authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
         const device = getClientDeviceHints();
+        const email = ($('#authEmail')?.value || '').trim();
         const payload = state.authMode === 'register'
-          ? { username, password, device, ...(activeInvite ? { inviteCode: activeInvite } : {}) }
+          ? { username, password, device, email, acceptedLegal: true, legalVersion: (window.LZAccountSecurity && LZAccountSecurity.LEGAL_VERSION) || '2026-11-25', ...(activeInvite ? { inviteCode: activeInvite } : {}) }
           : { username, password, device };
         const res = await api(endpoint, { method: 'POST', body: JSON.stringify(payload) });
         if (state.authMode === 'register' && activeInvite){
@@ -9304,7 +9764,12 @@ function bindStaticUI(){
         }
         applyPayloadAfterAuth(res);
         startPresenceHeartbeat();
-        toast(state.authMode === 'register' ? `✓ Welcome, ${res.user.displayName || res.user.username}!` : `✓ Signed in as ${res.user.displayName || res.user.username}`, 'ok');
+        if (state.authMode === 'register'){ try{ window.LZLoader && LZLoader.play('signup'); }catch(_){ } }
+        if (state.authMode === 'register' && res.user && res.user.pendingEmail){
+          toast('Welcome, ' + (res.user.displayName || res.user.username) + '! Confirm ' + res.user.pendingEmail + ' with the link we send once email is connected.', 'ok');
+        } else {
+          toast(state.authMode === 'register' ? `✓ Welcome, ${res.user.displayName || res.user.username}!` : `✓ Signed in as ${res.user.displayName || res.user.username}`, 'ok');
+        }
         await resolveSharedConvFromUrl();
       } catch(err){
         if (errEl){ errEl.hidden = false; errEl.textContent = err.message; }
@@ -9469,16 +9934,26 @@ async function boot(){
       startPresenceHeartbeat();
       await resolveSharedConvFromUrl();
     } catch(err){
-      if (savedUserBackup && state.token){
+      // Network errors / deploy blips: stay signed in and retry.
+      // Sync-v2: a repeated 401 means the session is really gone — ask to sign in
+      // again (chats on this device are kept) instead of a fake signed-in state.
+      if (err && err.status === 401){
+        lzNoteUnauthorized(err);
+        if (lzDeadSessionHandled) return;
+      }
+      if (state.token || savedUserBackup){
         hideAuthOverlay();
-        updateAccount(savedUserBackup);
-        connectWS();
-        if (attempt < 5){
-          setTimeout(() => syncSessionWithServer(attempt + 1), 2500);
+        if (savedUserBackup) updateAccount(savedUserBackup);
+        try { connectWS(); } catch(_){}
+        // Keep the token and signed-in UI through deploy/restart blips and
+        // keep retrying for ~2 minutes; periodic refresh recovers after that.
+        if (attempt < 12){
+          setTimeout(() => syncSessionWithServer(attempt + 1), Math.min(15000, 2000 + attempt * 2000));
+        } else {
+          lzScheduleSessionRefresh();
         }
         return;
       }
-      clearSessionUI();
       if (state.pendingInvite) openAuthOverlay('register');
       else hideAuthOverlay();
     }
@@ -9505,6 +9980,7 @@ window.LZAuth = {
   openUserProfileModal,
   createLimitBlock,
   scheduleSync,
+  refreshSession: lzRefreshSession,
   logout,
   renderUsageBar,
   inspectAccountLive,
@@ -9512,6 +9988,13 @@ window.LZAuth = {
   playSynthesizedSound,
   playVoiceBroadcast
 };
+window.LZAuth._refreshAdminOverview = async function(){
+  try {
+    await fetchAdminOverview();
+    if (state.user?.isAdmin) renderAdminDashboardModal();
+  } catch(_){}
+};
+
 
 window.LZTeams = {
   renderView: renderTeamChatView,

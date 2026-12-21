@@ -78,6 +78,7 @@ export function resolveStorageMode(env: NodeJS.ProcessEnv = process.env): 'disk'
     throw new Error(`Unknown LZ_STORAGE="${raw}". Use "firestore" or "disk".`);
   }
   if (String(env.FIRESTORE_EMULATOR_HOST || '').trim()) return 'firestore';
+  if (String(env.LZ_MONGODB_URI || env.MONGODB_URI || '').trim()) return 'firestore';
   if (String(env.GOOGLE_APPLICATION_CREDENTIALS || '').trim()) return 'firestore';
   if (String(env.K_SERVICE || '').trim() || String(env.K_REVISION || '').trim()) return 'firestore';
   return 'disk';
@@ -206,6 +207,9 @@ export function shouldFallbackToDiskOnBootError(err: unknown, env: NodeJS.Proces
     String(env.LZ_STORAGE || '').trim().toLowerCase()
   );
   if (forcedFirestore) return false;
+  // On Cloud Run, a disk fallback would serve an incomplete local store and can
+  // make the admin users list look empty or later persist a partial user set.
+  if (String(env.K_SERVICE || '').trim()) return false;
   return isFirestoreAuthOrPermError(err) || isFirestoreQuotaError(err);
 }
 

@@ -134,7 +134,7 @@
     }
 
     const heTrigger =
-      /(?:תשחק|שחק|נשחק|לשחק|משחקים)\s*(?:איתי|אתך|איתך|ביחד|נגדך|נגדי|משחק|במשחק|שחמט|איקס|דמקה|רברסי|צוללות|ארבע|נים|משהו)?|(?:בוא|בא\s*לי|רוצה|אפשר|תציע|תפתח|תפעיל|תביא|תשים|תן\s*לי|שים\s*לי|פתח\s*לי|נעשה)\s*(?:לנו\s*)?(?:נשחק|לשחק|איזה\s*)?(?:משחק|משחקים|שחמט|דמקה|רברסי|צוללות|איקס|ארבע\s+בשורה|נים)|משחק\s+(?:נגדך|איתך|לשניים|כיף|מהיר|חדש|אסטרטגיה|קצר)|^(?:משחק|משחקים|בוא\s+נשחק|תשחק\s+איתי|שחק\s+איתי|שחמט|דמקה|רברסי|אותלו|צוללות|איקס[\s-]*עיגול|ארבע\s+בשורה|4\s+בשורה|נים)[!?.🎮♟️🎲\s]*$/i;
+      /(?<![\u0590-\u05FF])(?:תשחק|שחק|נשחק|לשחק|משחקים)\s*(?:איתי|אתך|איתך|ביחד|נגדך|נגדי|משחק|במשחק|שחמט|איקס|דמקה|רברסי|צוללות|ארבע|נים|משהו)?|(?:בוא|בא\s*לי|רוצה|אפשר|תציע|תפתח|תפעיל|תביא|תשים|תן\s*לי|שים\s*לי|פתח\s*לי|נעשה)\s*(?:לנו\s*)?(?:נשחק|לשחק|איזה\s*)?(?:משחק|משחקים|שחמט|דמקה|רברסי|צוללות|איקס|ארבע\s+בשורה|נים)|משחק\s+(?:נגדך|איתך|לשניים|כיף|מהיר|חדש|אסטרטגיה|קצר)|^(?:משחק|משחקים|בוא\s+נשחק|תשחק\s+איתי|שחק\s+איתי|שחמט|דמקה|רברסי|אותלו|צוללות|איקס[\s-]*עיגול|ארבע\s+בשורה|4\s+בשורה|נים)[!?.🎮♟️🎲\s]*$/i;
     const enTrigger =
       /\b(?:play\s+(?:with\s+me|against\s+me|a\s+game|some\s+games?|games|chess|tic[\s-]*tac[\s-]*toe|connect\s*(?:4|four)|checkers|draughts|reversi|othello|battleships?|nim)|let'?s\s+play|wanna\s+play|want\s+to\s+play|open\s+(?:a\s+)?games?|start\s+(?:a\s+)?games?|launch\s+(?:a\s+)?games?|give\s+me\s+a\s+game|challenge\s+you|game\s+mode|game\s+arena|two[\s-]*player\s+games?)\b|^(?:games?|play|chess|checkers|reversi|othello|battleship|tic[\s-]*tac[\s-]*toe|connect\s*(?:4|four)|nim)[!?.🎮♟️🎲\s]*$/i;
 
@@ -318,15 +318,242 @@
     const s = Math.ceil(cl / 1000);
     return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
   }
-  function formatAlgebraic(piece, mv, afterBoard, oppCol) {
-    if (mv.castleSide === 'K') return 'O-O';
-    if (mv.castleSide === 'Q') return 'O-O-O';
-    const t = piece.toLowerCase();
-    const prefix = t === 'p' ? (mv.capture ? 'abcdefgh'[mv.from[1]] : '') : t.toUpperCase();
-    const cap = mv.capture ? 'x' : '';
-    const promo = mv.promotion ? '=Q' : '';
-    const chk = inCheck(afterBoard, oppCol) ? '+' : '';
-    return prefix + cap + sqName(mv.to) + promo + chk;
+  function chessReduceMotion() {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (_) { return false; }
+  }
+
+  function chessPosKey(st) {
+    const rows = [];
+    for (let r = 0; r < 8; r++) {
+      let empty = 0, row = '';
+      for (let c = 0; c < 8; c++) {
+        const p = st.board[r][c];
+        if (!p) empty++;
+        else { if (empty) { row += empty; empty = 0; } row += p; }
+      }
+      if (empty) row += empty;
+      rows.push(row);
+    }
+    const cas = st.castle || {};
+    const rights = (cas.wK ? 'K' : '') + (cas.wQ ? 'Q' : '') + (cas.bK ? 'k' : '') + (cas.bQ ? 'q' : '') || '-';
+    let ep = '-';
+    if (st.enPassant) {
+      if (typeof st.enPassant === 'string') ep = st.enPassant;
+      else if (Array.isArray(st.enPassant)) {
+        const r = st.enPassant[0], c = st.enPassant[1];
+        if (Number.isFinite(r) && Number.isFinite(c)) ep = 'abcdefgh'[c] + String(8 - r);
+      }
+    }
+    return rows.join('/') + ' ' + (st.turn || 'w') + ' ' + rights + ' ' + ep;
+  }
+
+  function isInsufficientMaterial(board) {
+    const pcs = [];
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (board[r][c]) pcs.push({ p: board[r][c], r, c, col: pCol(board[r][c]) });
+    const nonK = pcs.filter((x) => x.p.toLowerCase() !== 'k');
+    if (nonK.some((x) => /[prq]/i.test(x.p))) return false;
+    if (nonK.length === 0) return true;
+    if (nonK.length === 1 && /[nb]/i.test(nonK[0].p)) return true;
+    if (nonK.length === 2 && nonK[0].p.toLowerCase() === 'b' && nonK[1].p.toLowerCase() === 'b' && nonK[0].col !== nonK[1].col) {
+      const color = (x) => (x.r + x.c) % 2;
+      return color(nonK[0]) === color(nonK[1]);
+    }
+    return false;
+  }
+
+  function formatAlgebraic(piece, mv, beforeSt, afterSt) {
+    if (mv.castleSide === 'K') var san = 'O-O';
+    else if (mv.castleSide === 'Q') var san = 'O-O-O';
+    else {
+      const t = piece.toLowerCase();
+      const promo = mv.promotion ? '=' + mv.promotion.toUpperCase() : '';
+      if (t === 'p') {
+        const cap = (mv.capture || mv.isEnPassant) ? 'abcdefgh'[mv.from[1]] + 'x' : '';
+        san = cap + sqName(mv.to) + promo;
+      } else {
+        const others = chessMoves(beforeSt, pCol(piece)).filter((m) =>
+          (m.from[0] !== mv.from[0] || m.from[1] !== mv.from[1]) &&
+          m.to[0] === mv.to[0] && m.to[1] === mv.to[1] &&
+          beforeSt.board[m.from[0]][m.from[1]] === piece
+        );
+        let dis = '';
+        if (others.length) {
+          const sameFile = others.some((m) => m.from[1] === mv.from[1]);
+          const sameRank = others.some((m) => m.from[0] === mv.from[0]);
+          if (!sameFile) dis = 'abcdefgh'[mv.from[1]];
+          else if (!sameRank) dis = String(8 - mv.from[0]);
+          else dis = 'abcdefgh'[mv.from[1]] + String(8 - mv.from[0]);
+        }
+        san = t.toUpperCase() + dis + (mv.capture ? 'x' : '') + sqName(mv.to) + promo;
+      }
+    }
+    const opp = pCol(piece) === 'w' ? 'b' : 'w';
+    const oppLegal = chessMoves(afterSt, opp);
+    if (!oppLegal.length && inCheck(afterSt.board, opp)) return san + '#';
+    if (inCheck(afterSt.board, opp)) return san + '+';
+    return san;
+  }
+
+  function snapshotChess(st) {
+    return {
+      board: st.board.map((row) => row.slice()),
+      turn: st.turn,
+      castle: Object.assign({}, st.castle),
+      enPassant: Array.isArray(st.enPassant) ? st.enPassant.slice() : st.enPassant,
+      capturedByPlayer: (st.capturedByPlayer || []).slice(),
+      capturedByAi: (st.capturedByAi || []).slice(),
+      history: (st.history || []).slice(),
+      posHistory: (st.posHistory || []).slice(),
+      movesCount: st.movesCount,
+      halfmove: st.halfmove || 0,
+      winner: st.winner,
+      winReason: st.winReason || '',
+      lastMove: st.lastMove,
+      evalCp: st.evalCp,
+      clocks: st.clocks ? { w: st.clocks.w, b: st.clocks.b } : { w: 0, b: 0 },
+      selected: null,
+    };
+  }
+
+  function restoreChess(st, snap) {
+    st.board = snap.board.map((row) => row.slice());
+    st.turn = snap.turn;
+    st.castle = Object.assign({}, snap.castle);
+    st.enPassant = Array.isArray(snap.enPassant) ? snap.enPassant.slice() : snap.enPassant;
+    st.capturedByPlayer = snap.capturedByPlayer.slice();
+    st.capturedByAi = snap.capturedByAi.slice();
+    st.history = snap.history.slice();
+    st.posHistory = snap.posHistory.slice();
+    st.movesCount = snap.movesCount;
+    st.halfmove = snap.halfmove;
+    st.winner = snap.winner;
+    st.winReason = snap.winReason;
+    st.lastMove = snap.lastMove;
+    st.evalCp = snap.evalCp;
+    if (st.clocks && snap.clocks) { st.clocks.w = snap.clocks.w; st.clocks.b = snap.clocks.b; }
+    st.selected = null;
+  }
+
+  function assessChessEnd(st) {
+    const toMove = st.turn;
+    const legal = chessMoves(st, toMove);
+    if (!legal.length) {
+      if (inCheck(st.board, toMove)) {
+        st.winner = toMove === 'w' ? 'b' : 'w';
+        st.winReason = 'checkmate';
+      } else {
+        st.winner = 'draw';
+        st.winReason = 'stalemate';
+      }
+      return st.winReason;
+    }
+    if (isInsufficientMaterial(st.board)) {
+      st.winner = 'draw';
+      st.winReason = 'material';
+      return st.winReason;
+    }
+    if ((st.halfmove || 0) >= 100) {
+      st.winner = 'draw';
+      st.winReason = 'fifty';
+      return st.winReason;
+    }
+    const key = chessPosKey(st);
+    const reps = (st.posHistory || []).filter((k) => k === key).length;
+    if (reps >= 3) {
+      st.winner = 'draw';
+      st.winReason = 'threefold';
+      return st.winReason;
+    }
+    return null;
+  }
+
+  function commitChessMove(st, mv, who) {
+    const piece = st.board[mv.from[0]][mv.from[1]];
+    const before = { board: st.board, turn: st.turn, castle: st.castle, enPassant: st.enPassant };
+    const next = applyChess(st, mv);
+    const pawnOrCap = (piece && piece.toLowerCase() === 'p') || mv.capture || mv.isEnPassant;
+    st.board = next.board;
+    st.turn = next.turn;
+    st.castle = next.castle;
+    st.enPassant = next.enPassant;
+    st.halfmove = pawnOrCap ? 0 : (st.halfmove || 0) + 1;
+    st.selected = null;
+    st.lastMove = mv;
+    st.movesCount = (st.movesCount || 0) + 1;
+    st.evalCp = evalChessCp(st.board);
+    if (mv.capture) {
+      if (who === 'player') st.capturedByPlayer.push(mv.capture);
+      else st.capturedByAi.push(mv.capture);
+    }
+    const afterSt = { board: st.board, turn: st.turn, castle: st.castle, enPassant: st.enPassant };
+    st.history.push(formatAlgebraic(piece, mv, before, afterSt));
+    if (!st.posHistory) st.posHistory = [];
+    st.posHistory.push(chessPosKey(st));
+    return assessChessEnd(st);
+  }
+
+  function matchLegalMove(legal, from, to) {
+    if (!legal || !from || !to) return null;
+    const direct = legal.find((m) => m.from[0] === from[0] && m.from[1] === from[1] && m.to[0] === to[0] && m.to[1] === to[1]);
+    if (direct) return direct;
+    const castle = legal.find((m) => m.castleSide && m.from[0] === from[0] && m.from[1] === from[1]);
+    if (castle) {
+      const row = from[0];
+      const rookC = castle.castleSide === 'K' ? 7 : 0;
+      if (to[0] === row && to[1] === rookC) return castle;
+      const other = legal.find((m) => m.castleSide && m !== castle && m.from[0] === from[0] && m.from[1] === from[1]);
+      if (other) {
+        const rc = other.castleSide === 'K' ? 7 : 0;
+        if (to[0] === row && to[1] === rc) return other;
+      }
+    }
+    return null;
+  }
+
+  function castleRookSquare(mv) {
+    if (!mv || !mv.castleSide) return null;
+    return [mv.from[0], mv.castleSide === 'K' ? 7 : 0];
+  }
+
+  const AI_REPLY_MS = 1200;
+
+  function moveKey(mv) {
+    if (!mv || !mv.from || !mv.to) return '';
+    return mv.from[0] + ',' + mv.from[1] + '-' + mv.to[0] + ',' + mv.to[1] + (mv.promotion ? String(mv.promotion) : '');
+  }
+
+  function findLegalMove(legal, mv) {
+    if (!mv || !legal) return null;
+    const k = moveKey(mv);
+    return legal.find((m) => moveKey(m) === k) || null;
+  }
+
+  function resolveAiMove(st, side, candidate) {
+    session.lastAiReject = null;
+    if (!st || st.winner || st.turn !== side) {
+      session.lastAiReject = 'wrong-side-or-ended';
+      return null;
+    }
+    const legal = chessMoves(st, side);
+    if (!legal.length) return null;
+    const pieceOf = (mv) => st.board[mv.from[0]] && st.board[mv.from[0]][mv.from[1]];
+    const hit = findLegalMove(legal, candidate);
+    if (hit && pieceOf(hit) && pCol(pieceOf(hit)) === side) return hit;
+    if (candidate) session.lastAiReject = hit ? 'wrong-piece' : 'illegal-or-unparsable';
+    const fb = pickChessAi(st, session.difficulty, side);
+    const fbHit = findLegalMove(legal, fb);
+    if (fbHit && pieceOf(fbHit) && pCol(pieceOf(fbHit)) === side) return fbHit;
+    const first = legal.find((m) => pieceOf(m) && pCol(pieceOf(m)) === side);
+    return first || null;
+  }
+
+  function perftCount(st, depth) {
+    const moves = chessMoves(st, st.turn);
+    if (depth <= 0) return 1;
+    if (depth === 1) return moves.length;
+    let n = 0;
+    for (let i = 0; i < moves.length; i++) n += perftCount(applyChess(st, moves[i]), depth - 1);
+    return n;
   }
 
   function initChess(playerSide, timerSec) {
@@ -354,6 +581,8 @@
       capturedByPlayer: [],
       capturedByAi: [],
       history: [],
+      posHistory: [],
+      halfmove: 0,
       winner: null,
       winReason: '',
       movesCount: 0,
@@ -436,15 +665,20 @@
         const t = p.toLowerCase();
         if (t === 'p') {
           const dir = col === 'w' ? -1 : 1, sr = col === 'w' ? 6 : 1, pr = col === 'w' ? 0 : 7, pp = col === 'w' ? 'Q' : 'q';
+          const promos = col === 'w' ? ['Q', 'R', 'B', 'N'] : ['q', 'r', 'b', 'n'];
+          const pushPawn = (toR, toC, cap, ep) => {
+            if (toR === pr) promos.forEach((prp) => pseudo.push({ from: [r, c], to: [toR, toC], capture: cap || null, isEnPassant: !!ep, promotion: prp }));
+            else pseudo.push({ from: [r, c], to: [toR, toC], capture: cap || null, isEnPassant: !!ep || undefined, promotion: null });
+          };
           if (in8(r + dir, c) && !b[r + dir][c]) {
-            pseudo.push({ from: [r, c], to: [r + dir, c], promotion: r + dir === pr ? pp : null });
-            if (r === sr && !b[r + dir * 2][c]) pseudo.push({ from: [r, c], to: [r + dir * 2, c] });
+            pushPawn(r + dir, c, null, false);
+            if (r === sr && !b[r + dir * 2][c]) pushPawn(r + dir * 2, c, null, false);
           }
           for (const dc of [-1, 1]) {
             const nr = r + dir, nc = c + dc;
             if (!in8(nr, nc)) continue;
             if (b[nr][nc] && pCol(b[nr][nc]) === enemy) {
-              pseudo.push({ from: [r, c], to: [nr, nc], capture: b[nr][nc], promotion: nr === pr ? pp : null });
+              pushPawn(nr, nc, b[nr][nc], false);
             } else if (st.enPassant && st.enPassant[0] === nr && st.enPassant[1] === nc) {
               const ep = b[r][nc];
               if (ep && pCol(ep) === enemy && ep.toLowerCase() === 'p') {
@@ -477,11 +711,12 @@
             if (in8(nr, nc) && (!b[nr][nc] || pCol(b[nr][nc]) === enemy)) pseudo.push({ from: [r, c], to: [nr, nc], capture: b[nr][nc] || null });
           }
           const hr = col === 'w' ? 7 : 0;
+          const rook = col === 'w' ? 'R' : 'r';
           if (r === hr && c === 4 && !inCheck(b, col)) {
-            if ((col === 'w' ? st.castle.wK : st.castle.bK) && !b[hr][5] && !b[hr][6] && !isAttacked(b, hr, 5, enemy) && !isAttacked(b, hr, 6, enemy)) {
+            if ((col === 'w' ? st.castle.wK : st.castle.bK) && b[hr][7] === rook && !b[hr][5] && !b[hr][6] && !isAttacked(b, hr, 5, enemy) && !isAttacked(b, hr, 6, enemy)) {
               pseudo.push({ from: [hr, 4], to: [hr, 6], castleSide: 'K' });
             }
-            if ((col === 'w' ? st.castle.wQ : st.castle.bQ) && !b[hr][3] && !b[hr][2] && !b[hr][1] && !isAttacked(b, hr, 3, enemy) && !isAttacked(b, hr, 2, enemy)) {
+            if ((col === 'w' ? st.castle.wQ : st.castle.bQ) && b[hr][0] === rook && !b[hr][3] && !b[hr][2] && !b[hr][1] && !isAttacked(b, hr, 3, enemy) && !isAttacked(b, hr, 2, enemy)) {
               pseudo.push({ from: [hr, 4], to: [hr, 2], castleSide: 'Q' });
             }
           }
@@ -578,7 +813,7 @@
     return Math.round((mg * mgP + eg * egP) / 24);
   }
 
-  function mvUci(mv) { return sqName(mv.from) + sqName(mv.to) + (mv.promotion ? 'q' : ''); }
+  function mvUci(mv) { return sqName(mv.from) + sqName(mv.to) + (mv.promotion ? String(mv.promotion).toLowerCase() : ''); }
 
   function chessTTKey(st) {
     const c = (st.castle.wK ? 'K' : '') + (st.castle.wQ ? 'Q' : '') + (st.castle.bK ? 'k' : '') + (st.castle.bQ ? 'q' : '');
@@ -724,7 +959,7 @@
       const hit = moves.find((m) => sqName(m.from) + sqName(m.to) === uci);
       if (hit) return hit;
     }
-    const isPro = diff === 'pro';
+    const isPro = diff === 'pro' || diff === 'gm' || diff === 'impossible' || diff === 'hard';
     const maxD = isPro ? 6 : 3;
     const budget = isPro ? 440 : 150;
     const ctx = {
@@ -1068,6 +1303,7 @@
     chat: [],
     lastMoveDesc: '',
     wins: { player: 0, ai: 0, draws: 0 },
+    chessGen: 0,
   };
 
   function gameMeta(id) {
@@ -1168,7 +1404,8 @@
         ? `, clocks: Player=${formatClock(st.clocks[st.playerSide])}, AI=${formatClock(st.clocks[st.aiSide])}`
         : '';
       const chk = inCheck(st.board, st.turn) ? ', IN CHECK' : '';
-      return `Chess (${sideStr}), turn=${st.turn === st.playerSide ? 'Player' : 'AI'}${chk}, moves=${st.movesCount}, eval=${evalStr} (White+ / Black-), recentMoves=[${recent || 'start'}]${clockStr}, capturedByPlayer=${st.capturedByPlayer.length}, capturedByAi=${st.capturedByAi.length}, winner=${st.winner || 'playing'}`;
+      const planStr = session.lastEngine && session.lastEngine.pv && session.lastEngine.pv.length ? `, aiPlan(engine line)=[${session.lastEngine.pv.slice(0, 6).join(' ')}]` : '';
+      return `Chess (${sideStr}), turn=${st.turn === st.playerSide ? 'Player' : 'AI'}${chk}, moves=${st.movesCount}, eval=${evalStr} (White+ / Black-), recentMoves=[${recent || 'start'}]${clockStr}, capturedByPlayer=${st.capturedByPlayer.length}, capturedByAi=${st.capturedByAi.length}, winner=${st.winner || 'playing'}${planStr}`;
     }
     if (session.gameId === 'reversi') {
       let p = 0, a = 0;
@@ -1180,18 +1417,84 @@
     return `${session.gameId} turn=${st.turn}, winner=${st.winner || 'playing'}`;
   }
 
+  function abortChessEngine() {
+    try { stopEngineStatusTicker(); } catch (_) {}
+    if (window.LZChessEngine) {
+      try { if (typeof LZChessEngine.stop === 'function') LZChessEngine.stop(); } catch (_) {}
+      try { if (typeof LZChessEngine.newGame === 'function') LZChessEngine.newGame(); } catch (_) {}
+    }
+  }
+
+  function clearChessBoardFx() {
+    try { hidePromoPicker(); hideCastleBadge(); } catch (_) {}
+    const wrap = rootEl && rootEl.querySelector('.lzg-chess-suite');
+    if (!wrap) return;
+    wrap.querySelectorAll('.lzg-ch-trail, .lzg-promo-burst').forEach((el) => { if (el.parentNode) el.remove(); });
+    wrap.querySelectorAll('.lzg-ch-piece.tipped, .lzg-ch-piece.moving, .lzg-ch-piece.castling, .lzg-ch-piece.captured').forEach((el) => {
+      el.classList.remove('tipped', 'moving', 'castling', 'captured', 'pop-fade', 'ep-fade');
+    });
+    const endEl = wrap.querySelector('.lzg-chess-end');
+    if (endEl) {
+      endEl.hidden = true;
+      endEl.classList.remove('show', 'win', 'draw', 'loss');
+      const confetti = endEl.querySelector('.lzg-confetti');
+      if (confetti) confetti.replaceChildren();
+    }
+  }
+
   function initGameState(id) {
     clearAiTimer();
     stopChessClock();
     session.thinking = false;
     session.lastMoveDesc = '';
-    if (id === 'chess') session.state = initChess(session.chessSide, session.chessTimerSec);
+    if (id === 'chess') {
+      session.chessGen = (session.chessGen || 0) + 1;
+      abortChessEngine();
+      clearChessBoardFx();
+      session.state = initChess(session.chessSide, session.chessTimerSec);
+      session.state.posHistory = [chessPosKey(session.state)];
+      session.chessUndo = [];
+      session.lastEngine = null;
+    }
     else if (id === 'tictactoe') session.state = { board: Array(9).fill(''), turn: 'X', winner: null, winLine: null };
     else if (id === 'connect4') session.state = initC4();
     else if (id === 'checkers') session.state = initCheckers();
     else if (id === 'reversi') session.state = initReversi();
     else if (id === 'battleship') session.state = { aiFleet: makeFleet(7), playerFleet: makeFleet(7), turn: 'p', winner: null, pHits: 0, aHits: 0, viewTab: 'enemy' };
     else if (id === 'nim') session.state = { piles: [1, 3, 5, 7], turn: 1, winner: null };
+  }
+
+  function resetChessGame(opts) {
+    const isHe = session.lang === 'he';
+    initGameState('chess');
+    if (opts && opts.chat) addChat('ai', opts.chat);
+    else if (!opts || opts.chat !== false) {
+      addChat('ai', isHe ? '🔄 לוח חדש! בוא נצא לדרך!' : '🔄 Fresh board — let’s go!');
+    }
+    renderAll({ resetPieces: true });
+    if (session.gameId === 'chess' && session.state && session.state.turn === session.state.aiSide) {
+      triggerChessAiTurn();
+    }
+  }
+
+  function resignChess() {
+    const st = session.state;
+    if (!st || session.gameId !== 'chess' || st.winner) return;
+    const isHe = session.lang === 'he';
+    session.chessGen = (session.chessGen || 0) + 1;
+    clearAiTimer();
+    session.thinking = false;
+    abortChessEngine();
+    stopChessClock();
+    st.winner = st.aiSide;
+    st.winReason = 'resign';
+    st.selected = null;
+    session.wins.ai++;
+    playSfx('lose');
+    addChat('ai', isHe ? '🏳️ קיבלתי את הכניעה. רוצה משחק חדש?' : '🏳️ Resignation accepted. Ready for a new game?');
+    renderAll();
+    const wrap = rootEl && rootEl.querySelector('.lzg-chess-suite');
+    if (wrap) syncChessEnding(wrap, st, isHe);
   }
 
   function openingBanter(id) {
@@ -1294,12 +1597,15 @@
     rootEl.querySelector('#lzgCloseBtn').addEventListener('click', closeGame);
     rootEl.querySelector('#lzgMinBtn').addEventListener('click', minimizeGame);
     rootEl.querySelector('#lzgRestartBtn').addEventListener('click', () => {
+      if (session.gameId === 'chess') {
+        resetChessGame({
+          chat: session.lang === 'he' ? '🔄 לוח חדש! הפעם אני משחק עוד יותר חד — בוא נצא לדרך!' : '🔄 Fresh board! I’m playing even sharper this round — let’s go!',
+        });
+        return;
+      }
       initGameState(session.gameId);
       addChat('ai', session.lang === 'he' ? '🔄 לוח חדש! הפעם אני משחק עוד יותר חד — בוא נצא לדרך!' : '🔄 Fresh board! I’m playing even sharper this round — let’s go!');
       renderAll();
-      if (session.gameId === 'chess' && session.state && session.state.turn === session.state.aiSide) {
-        triggerChessAiTurn();
-      }
     });
     rootEl.querySelector('#lzgMuteBtn').addEventListener('click', (e) => {
       muted = !muted;
@@ -1312,7 +1618,13 @@
       session.difficulty = e.target.value;
       const isHe = session.lang === 'he';
       const lbl =
-        session.difficulty === 'pro'
+        session.difficulty === 'gm'
+          ? (isHe ? 'גרנדמאסטר 👑' : 'Grandmaster 👑')
+          : session.difficulty === 'hard'
+          ? (isHe ? 'קשה 💪' : 'Hard 💪')
+          : session.difficulty === 'impossible'
+          ? (isHe ? 'בלתי אפשרי' : 'Impossible')
+          : session.difficulty === 'pro'
           ? isHe ? 'מאסטר 🔥' : 'Master 🔥'
           : session.difficulty === 'easy'
             ? isHe ? 'רגוע 😊' : 'Easy 😊'
@@ -1378,6 +1690,7 @@
     win.style.top = '';
     win.style.margin = '';
 
+    if (g.id !== 'chess' && window.LZChessEngine && LZChessEngine.stop) LZChessEngine.stop();
     initGameState(g.id);
     rootEl.setAttribute('dir', session.lang === 'he' ? 'rtl' : 'ltr');
     rootEl.hidden = false;
@@ -1396,6 +1709,7 @@
   function closeGame() {
     clearAiTimer();
     stopChessClock();
+    if (window.LZChessEngine && LZChessEngine.stop) LZChessEngine.stop();
     session.open = false;
     session.minimized = false;
     if (rootEl) rootEl.hidden = true;
@@ -1418,10 +1732,16 @@
     const sw = rootEl.querySelector('#lzgGameSwitch');
     sw.innerHTML = GAMES.map((g) => `<option value="${g.id}" ${g.id === session.gameId ? 'selected' : ''}>${isHe ? g.nameHe : g.nameEn}</option>`).join('');
     const df = rootEl.querySelector('#lzgDiff');
+    const isChess = session.gameId === 'chess';
+    // chess has a 6-step ladder backed by Stockfish; other games keep the 4 classic levels
+    if (!isChess && (session.difficulty === 'hard' || session.difficulty === 'gm')) session.difficulty = session.difficulty === 'gm' ? 'impossible' : 'pro';
     df.innerHTML = [
       { v: 'easy', l: isHe ? 'קל' : 'Easy' },
       { v: 'medium', l: isHe ? 'בינוני' : 'Medium' },
+      ...(isChess ? [{ v: 'hard', l: isHe ? 'קשה' : 'Hard' }] : []),
       { v: 'pro', l: isHe ? 'מאסטר' : 'Master' },
+      ...(isChess ? [{ v: 'gm', l: isHe ? 'גרנדמאסטר' : 'Grandmaster' }] : []),
+      { v: 'impossible', l: isHe ? 'בלתי אפשרי' : 'Impossible' },
     ]
       .map((d) => `<option value="${d.v}" ${d.v === session.difficulty ? 'selected' : ''}>${d.l}</option>`)
       .join('');
@@ -1499,6 +1819,34 @@
     feed.scrollTop = feed.scrollHeight;
   }
 
+  /* ---- Stockfish thinking-time readout (chess) ---- */
+  let engTicker = null;
+  function engineInfoText(isHe) {
+    if (session.thinking && window.LZChessEngine) {
+      const th = LZChessEngine.state && LZChessEngine.state.thinking;
+      const sec = ((Date.now() - (session.engThinkStart || Date.now())) / 1000).toFixed(1);
+      return ` · ${sec}s` + (th && th.depth ? ` · ${isHe ? 'עומק' : 'depth'} ${th.depth}` : '');
+    }
+    const e = session.lastEngine;
+    if (!e) return '';
+    if (e.forced) return ` · ${isHe ? 'מהלך יחיד' : 'only move'}`;
+    const t = (e.ms / 1000).toFixed(2) + 's';
+    const sgn = session.state && session.state.aiSide === 'b' ? -1 : 1; // show from White's point of view, like the eval bar
+    const sc = e.mate != null ? (e.mate * sgn > 0 ? '#' + Math.abs(e.mate) : '#-' + Math.abs(e.mate)) : e.cp != null ? ((e.cp * sgn >= 0 ? '+' : '') + (e.cp * sgn / 100).toFixed(2)) : '';
+    const nn = e.nodes ? (e.nodes >= 1e6 ? (e.nodes / 1e6).toFixed(1) + 'M' : Math.round(e.nodes / 1e3) + 'K') : '';
+    return ` · ${e.ponderHit ? (isHe ? '⚡ חשב מראש' : '⚡ pre-computed') : (isHe ? 'חשב' : 'thought')} ${t}` + (e.depth ? ` · ${isHe ? 'עומק' : 'depth'} ${e.depth}` : '') + (nn ? ` · ${nn} ${isHe ? 'עמדות' : 'positions'}` : '') + (sc ? ` · ${sc}` : '');
+  }
+  function startEngineStatusTicker() {
+    stopEngineStatusTicker();
+    engTicker = setInterval(() => {
+      if (!rootEl || !session.thinking || session.gameId !== 'chess') return stopEngineStatusTicker();
+      const el = rootEl.querySelector('#lzgStatus');
+      const isHe = session.lang === 'he';
+      if (el) el.textContent = (isHe ? 'ה-AI חושב על מהלך...' : 'AI is thinking...') + engineInfoText(isHe);
+    }, 100);
+  }
+  function stopEngineStatusTicker() { if (engTicker) { clearInterval(engTicker); engTicker = null; } }
+
   function renderHeaderAndScore() {
     const isHe = session.lang === 'he';
     const g = gameMeta(session.gameId);
@@ -1521,6 +1869,7 @@
     } else {
       statusTxt = isHe ? 'תורך לשחק' : 'Your Turn';
     }
+    if (session.gameId === 'chess' && !st.winner) statusTxt += engineInfoText(isHe);
     rootEl.querySelector('#lzgStatus').textContent = statusTxt;
 
     const strip = rootEl.querySelector('#lzgScoreStrip');
@@ -1544,15 +1893,18 @@
     `;
   }
 
-  function renderAll() {
+  function renderAll(opts) {
     if (!rootEl || !session.open) return;
     renderHeaderAndScore();
     const stage = rootEl.querySelector('#lzgBoardStage');
     const foot = rootEl.querySelector('#lzgBoardFoot');
+    if (session.gameId === 'chess') {
+      renderChess(stage, foot, opts || {});
+      return;
+    }
     foot.innerHTML = '';
 
-    if (session.gameId === 'chess') renderChess(stage, foot);
-    else if (session.gameId === 'tictactoe') renderTtt(stage, foot);
+    if (session.gameId === 'tictactoe') renderTtt(stage, foot);
     else if (session.gameId === 'connect4') renderC4(stage, foot);
     else if (session.gameId === 'checkers') renderCheckers(stage, foot);
     else if (session.gameId === 'reversi') renderReversi(stage, foot);
@@ -1563,69 +1915,578 @@
   /* ========================================================================
      INDIVIDUAL BOARD RENDERERS & AI TURN HANDLERS
      ======================================================================== */
-  // 1. CHESS (White/Black Side Choice + Dual Chess Clocks + Eval Bar + Coordinates + Move History + Upgraded Alpha-Beta AI)
-  function renderChess(stage, foot) {
-    const st = session.state;
-    const isHe = session.lang === 'he';
+  // 1. CHESS — persistent board (never remounted on a move), piece-layer transforms,
+  //    tap-to-move + drag, no input focus, no double-tap zoom.
+  let chessDrag = null;
+
+  function chessFlipped(st) {
+    return (st.playerSide || 'w') === 'b';
+  }
+
+  function chessPieceTransform(r, c, flipped) {
+    const vr = flipped ? 7 - r : r;
+    const vc = flipped ? 7 - c : c;
+    return 'translate(' + vc * 100 + '%,' + vr * 100 + '%)';
+  }
+
+  function chessSqFromPoint(boardEl, clientX, clientY, flipped) {
+    const rect = boardEl.getBoundingClientRect();
+    if (rect.width < 8 || rect.height < 8) return null;
+    const x = (clientX - rect.left) / rect.width;
+    const y = (clientY - rect.top) / rect.height;
+    if (x < 0 || y < 0 || x >= 1 || y >= 1) return null;
+    const vc = Math.min(7, Math.max(0, Math.floor(x * 8)));
+    const vr = Math.min(7, Math.max(0, Math.floor(y * 8)));
+    return flipped ? [7 - vr, 7 - vc] : [vr, vc];
+  }
+
+  function teleportPiece(el, r, c, flipped) {
+    el.style.transition = 'none';
+    el.style.transform = chessPieceTransform(r, c, flipped);
+    void el.offsetWidth;
+    el.style.transition = '';
+  }
+
+  function makeChessPieceEl(type, r, c, flipped) {
+    const el = document.createElement('div');
+    el.className = 'lzg-ch-piece ' + pCol(type);
+    el.dataset.type = type;
+    el.dataset.r = String(r);
+    el.dataset.c = String(c);
+    const glyph = document.createElement('span');
+    glyph.className = 'lzg-ch-glyph';
+    glyph.textContent = CHESS_GLYPHS[type];
+    el.appendChild(glyph);
+    el.setAttribute('aria-hidden', 'true');
+    el.style.transform = chessPieceTransform(r, c, flipped);
+    return el;
+  }
+
+  function syncChessSquares(wrap, st, flipped) {
+    const squares = wrap.querySelectorAll('.lzg-ch-sq');
+    squares.forEach((sq) => {
+      const vr = +sq.dataset.vr;
+      const vc = +sq.dataset.vc;
+      const r = flipped ? 7 - vr : vr;
+      const c = flipped ? 7 - vc : vc;
+      sq.dataset.r = String(r);
+      sq.dataset.c = String(c);
+      const rank = sq.querySelector('.lzg-ch-coord.rank');
+      const file = sq.querySelector('.lzg-ch-coord.file');
+      if (rank) rank.textContent = String(8 - r);
+      if (file) file.textContent = 'abcdefgh'[c];
+    });
+  }
+
+  function syncChessHighlights(wrap, st) {
+    const pSide = st.playerSide || 'w';
+    const playSide = session.chessSandbox ? st.turn : pSide;
+    const legal = st.winner || session.thinking || st.turn !== playSide ? [] : chessMoves(st, playSide);
+    const selMoves = st.selected ? legal.filter((m) => m.from[0] === st.selected[0] && m.from[1] === st.selected[1]) : [];
+    const targetMap = new Map();
+    const castleRooks = new Set();
+    selMoves.forEach((m) => {
+      targetMap.set(m.to[0] + ',' + m.to[1], m);
+      const rs = castleRookSquare(m);
+      if (rs) castleRooks.add(rs[0] + ',' + rs[1]);
+    });
+    const whiteInCheck = inCheck(st.board, 'w');
+    const blackInCheck = inCheck(st.board, 'b');
+    wrap.querySelectorAll('.lzg-ch-sq').forEach((sq) => {
+      const r = +sq.dataset.r;
+      const c = +sq.dataset.c;
+      const p = st.board[r][c];
+      const isDark = (r + c) % 2 === 1;
+      const isSel = st.selected && st.selected[0] === r && st.selected[1] === c;
+      const mv = targetMap.get(r + ',' + c);
+      const isCastleRook = castleRooks.has(r + ',' + c);
+      const isLast =
+        st.lastMove &&
+        ((st.lastMove.from[0] === r && st.lastMove.from[1] === c) || (st.lastMove.to[0] === r && st.lastMove.to[1] === c) ||
+          (st.lastMove.castleSide && ((st.lastMove.castleSide === 'K' && r === st.lastMove.from[0] && (c === 7 || c === 5)) || (st.lastMove.castleSide === 'Q' && r === st.lastMove.from[0] && (c === 0 || c === 3)))));
+      const isKingDanger = (p === 'K' && whiteInCheck) || (p === 'k' && blackInCheck);
+      sq.className =
+        'lzg-ch-sq ' +
+        (isDark ? 'dark' : 'light') +
+        (isSel ? ' sel' : '') +
+        (isCastleRook ? ' castle' : mv ? (mv.capture || mv.isEnPassant ? ' cap' : ' legal') : '') +
+        (isLast ? ' last' : '') +
+        (isKingDanger ? ' check' : '');
+    });
+    wrap.querySelectorAll('.lzg-ch-piece').forEach((el) => {
+      const r = +el.dataset.r;
+      const c = +el.dataset.c;
+      el.classList.toggle('sel', !!(st.selected && st.selected[0] === r && st.selected[1] === c && !el.classList.contains('captured')));
+    });
+  }
+
+  function setPieceGlyph(el, type) {
+    let g = el.querySelector('.lzg-ch-glyph');
+    if (!g) {
+      g = document.createElement('span');
+      g.className = 'lzg-ch-glyph';
+      el.appendChild(g);
+    }
+    g.textContent = CHESS_GLYPHS[type] || '';
+  }
+
+  function spawnBoardFx(layer, className, r, c, flipped, html) {
+    const el = document.createElement('div');
+    el.className = className;
+    el.style.transform = chessPieceTransform(r, c, flipped);
+    if (html) el.innerHTML = html;
+    layer.appendChild(el);
+    setTimeout(() => { if (el.parentNode) el.remove(); }, 900);
+    return el;
+  }
+
+  function spawnCastleBadge(boardEl, side) {
+    if (!boardEl || chessReduceMotion()) return;
+    let badge = boardEl.querySelector('.lzg-castle-badge');
+    if (!badge) {
+      badge = document.createElement('div');
+      badge.className = 'lzg-castle-badge';
+      boardEl.appendChild(badge);
+    }
+    badge.textContent = side === 'Q' ? 'O-O-O' : 'O-O';
+    badge.classList.remove('show');
+    void badge.offsetWidth;
+    badge.classList.add('show');
+    setTimeout(() => badge.classList.remove('show'), 900);
+  }
+
+  function applyKingTip(layer, st) {
+    if (!layer) return;
+    layer.querySelectorAll('.lzg-ch-piece.tipped').forEach((el) => el.classList.remove('tipped'));
+    if (st.winReason !== 'checkmate' || !st.winner) return;
+    const losing = st.winner === 'w' ? 'b' : 'w';
+    const k = losing === 'w' ? 'K' : 'k';
+    const el = layer.querySelector('.lzg-ch-piece[data-type="' + k + '"]');
+    if (el) {
+      const delay = chessReduceMotion() ? 0 : 220;
+      setTimeout(() => el.classList.add('tipped'), delay);
+    }
+  }
+
+  function syncChessPieces(layer, st, flipped, animate) {
+    const existing = Array.from(layer.querySelectorAll('.lzg-ch-piece:not(.captured)'));
+    const occ = [];
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        if (st.board[r][c]) occ.push({ r, c, type: st.board[r][c] });
+      }
+    }
+    const same = occ.length === existing.length && occ.every((p) => existing.some((el) => +el.dataset.r === p.r && +el.dataset.c === p.c && el.dataset.type === p.type));
+    if (same) {
+      existing.forEach((el) => {
+        const tr = chessPieceTransform(+el.dataset.r, +el.dataset.c, flipped);
+        if (el.style.transform !== tr) teleportPiece(el, +el.dataset.r, +el.dataset.c, flipped);
+      });
+      applyKingTip(layer, st);
+      return;
+    }
+
+    const mv = animate ? st.lastMove : null;
+    const mover = mv ? existing.find((el) => +el.dataset.r === mv.from[0] && +el.dataset.c === mv.from[1]) : null;
+    if (mover) {
+      const reduce = chessReduceMotion();
+      let capSq = mv.capture ? mv.to : null;
+      if (mv.isEnPassant) capSq = [mv.from[0], mv.to[1]];
+      if (capSq) {
+        const cap = existing.find((el) => el !== mover && +el.dataset.r === capSq[0] && +el.dataset.c === capSq[1]);
+        if (cap) {
+          cap.classList.add('captured', mv.isEnPassant ? 'ep-fade' : 'pop-fade');
+          cap.style.pointerEvents = 'none';
+          setTimeout(() => { if (cap.parentNode) cap.remove(); }, reduce ? 0 : 280);
+        }
+      }
+      if (!reduce && (mv.castleSide || mv.capture || mv.isEnPassant)) {
+        const trail = mover.cloneNode(true);
+        trail.classList.add('lzg-ch-trail');
+        trail.classList.remove('sel', 'moving', 'dragging');
+        layer.appendChild(trail);
+        requestAnimationFrame(() => trail.classList.add('out'));
+        setTimeout(() => { if (trail.parentNode) trail.remove(); }, 420);
+      }
+      mover.classList.add('moving');
+      if (mv.castleSide) mover.classList.add('castling');
+      mover.dataset.r = String(mv.to[0]);
+      mover.dataset.c = String(mv.to[1]);
+      const promo = mv.promotion;
+      if (promo) {
+        mover.dataset.type = promo;
+        mover.className = 'lzg-ch-piece moving ' + pCol(promo) + (mv.castleSide ? ' castling' : '');
+      }
+      mover.style.transition = reduce ? 'none' : '';
+      mover.style.transform = chessPieceTransform(mv.to[0], mv.to[1], flipped);
+      const clearMoving = () => mover.classList.remove('moving', 'castling');
+      mover.addEventListener('transitionend', clearMoving, { once: true });
+      setTimeout(clearMoving, 320);
+
+      if (promo && !reduce) {
+        const glyph = mover.querySelector('.lzg-ch-glyph');
+        setTimeout(() => {
+          if (glyph) { glyph.style.opacity = '0'; glyph.style.transform = 'scale(0.2)'; }
+          spawnBoardFx(layer, 'lzg-promo-burst', mv.to[0], mv.to[1], flipped);
+          setTimeout(() => {
+            setPieceGlyph(mover, promo);
+            const g2 = mover.querySelector('.lzg-ch-glyph');
+            if (g2) { g2.style.opacity = '1'; g2.style.transform = 'scale(1)'; }
+          }, 120);
+        }, 160);
+      } else if (promo) setPieceGlyph(mover, promo);
+
+      if (mv.castleSide === 'K' || mv.castleSide === 'Q') {
+        const row = mv.from[0];
+        const rookFromC = mv.castleSide === 'K' ? 7 : 0;
+        const rookToC = mv.castleSide === 'K' ? 5 : 3;
+        const rook = existing.find((el) => +el.dataset.r === row && +el.dataset.c === rookFromC);
+        if (rook) {
+          rook.classList.add('moving', 'castling');
+          rook.dataset.c = String(rookToC);
+          rook.style.transition = reduce ? 'none' : '';
+          rook.style.transform = chessPieceTransform(row, rookToC, flipped);
+          setTimeout(() => rook.classList.remove('moving', 'castling'), 320);
+        }
+        const boardEl = layer.parentElement;
+        spawnCastleBadge(boardEl, mv.castleSide);
+      }
+      applyKingTip(layer, st);
+      return;
+    }
+
+    layer.replaceChildren();
+    occ.forEach((p) => layer.appendChild(makeChessPieceEl(p.type, p.r, p.c, flipped)));
+    applyKingTip(layer, st);
+  }
+
+  function syncChessChrome(wrap, foot, st, isHe) {
     const pSide = st.playerSide || 'w';
     const aSide = st.aiSide || 'b';
-    const flipped = pSide === 'b';
-    const legal = st.winner || st.turn !== pSide ? [] : chessMoves(st, pSide);
-    const selMoves = st.selected ? legal.filter((m) => m.from[0] === st.selected[0] && m.from[1] === st.selected[1]) : [];
-    const targetMap = new Map(selMoves.map((m) => [m.to[0] + ',' + m.to[1], m]));
+    const flipped = chessFlipped(st);
+
+    wrap.querySelectorAll('.lzg-side-btn').forEach((btn) => {
+      btn.classList.toggle('on', btn.getAttribute('data-side') === pSide);
+    });
+    const timerSel = wrap.querySelector('#lzgChessTimerSelect');
+    if (timerSel && String(st.timerSec || 0) !== timerSel.value) timerSel.value = String(st.timerSec || 0);
+
+    const clocksBar = wrap.querySelector('.lzg-clocks-bar');
+    if (clocksBar) {
+      const clocksOn = st.timerSec > 0;
+      clocksBar.hidden = !clocksOn;
+      clocksBar.classList.toggle('lzg-clocks-off', !clocksOn);
+      clocksBar.setAttribute('aria-hidden', clocksOn ? 'false' : 'true');
+      if (clocksOn) {
+        const pMs = st.clocks[pSide];
+        const aMs = st.clocks[aSide];
+        const aiBox = clocksBar.querySelector('.lzg-clock-box.ai');
+        const plBox = clocksBar.querySelector('.lzg-clock-box.player');
+        if (aiBox) {
+          aiBox.classList.toggle('active', !st.winner && st.turn === aSide);
+          aiBox.classList.toggle('low', aMs <= 30000);
+          const who = aiBox.querySelector('.lzg-clock-who');
+          const val = aiBox.querySelector('.lzg-clock-val');
+          if (who) who.textContent = (aSide === 'w' ? '♔' : '♚') + ' AI';
+          if (val) val.textContent = formatClock(aMs);
+        }
+        if (plBox) {
+          plBox.classList.toggle('active', !st.winner && st.turn === pSide);
+          plBox.classList.toggle('low', pMs <= 30000);
+          const who = plBox.querySelector('.lzg-clock-who');
+          const val = plBox.querySelector('.lzg-clock-val');
+          if (who) who.textContent = (pSide === 'w' ? '♔' : '♚') + ' ' + (isHe ? 'אתה' : 'You');
+          if (val) val.textContent = formatClock(pMs);
+        }
+      }
+    }
+
+    const cp = st.evalCp || 0;
+    const clampedCp = Math.max(-900, Math.min(900, cp));
+    const whitePct = Math.round(50 + (clampedCp / 900) * 46);
+    const evalScoreTxt = Math.abs(cp) >= 80000 ? 'M' : (cp >= 0 ? '+' : '') + (cp / 100).toFixed(1);
+    const evalWrap = wrap.querySelector('.lzg-eval-bar');
+    if (evalWrap) {
+      evalWrap.classList.toggle('flipped', flipped);
+      evalWrap.title = isHe ? 'הערכת עמדה: ' + evalScoreTxt : 'Position eval: ' + evalScoreTxt;
+      const white = evalWrap.querySelector('.lzg-eval-white');
+      const txt = evalWrap.querySelector('.lzg-eval-txt');
+      if (white) white.style.height = whitePct + '%';
+      if (txt) txt.textContent = evalScoreTxt;
+    }
+
+    const histEl = wrap.querySelector('.lzg-move-hist');
+    if (histEl) {
+      if (st.history && st.history.length) {
+        const pairs = [];
+        for (let i = 0; i < st.history.length; i += 2) {
+          pairs.push((Math.floor(i / 2) + 1) + '. ' + st.history[i] + (st.history[i + 1] ? ' ' + st.history[i + 1] : ''));
+        }
+        histEl.textContent = pairs.slice(-7).join('   ');
+      } else {
+        histEl.textContent = '';
+      }
+    }
+
     const whiteInCheck = inCheck(st.board, 'w');
     const blackInCheck = inCheck(st.board, 'b');
     const playerInCheck = pSide === 'w' ? whiteInCheck : blackInCheck;
+    let footHtml = '';
+    if (playerInCheck && !st.winner) {
+      footHtml = '<span class="lzg-alert">' + (isHe ? '⚠️ שח על המלך שלך! הגן עליו.' : '⚠️ Your King is in Check!') + '</span>';
+    } else if (st.winner) {
+      const endLine = chessEndCopy(st, isHe);
+      footHtml = '<span class="lzg-alert">' + endLine.sub + '</span>';
+    } else {
+      footHtml =
+        '<span class="lzg-hint-line">' +
+        (pSide === 'w'
+          ? isHe
+            ? 'אתה: לבן ♔ · לחץ או גרור כלי לראות מהלכים חוקיים (כולל הצרחה והכאה דרך הילוכו)'
+            : 'You: White ♔ · Tap or drag a piece to move (castling & en passant supported)'
+          : isHe
+            ? 'אתה: שחור ♚ · הלוח מופנה אליך · לחץ או גרור כלי שחור לשחק'
+            : 'You: Black ♚ · Board flipped for Black · Tap or drag a black piece to move') +
+        '</span>';
+    }
+    if (foot && foot.innerHTML !== footHtml) foot.innerHTML = footHtml;
 
+    const undoBtn = wrap.querySelector('#lzgChessUndoBtn');
+    if (undoBtn) undoBtn.disabled = !(session.chessUndo && session.chessUndo.length) || session.thinking;
+
+    const resignBtn = wrap.querySelector('#lzgChessResignBtn');
+    if (resignBtn) resignBtn.disabled = !!st.winner || session.thinking;
+    syncChessEnding(wrap, st, isHe);
+  }
+
+  function chessEndCopy(st, isHe) {
+    const playerWon = st.winner === st.playerSide;
+    const reason = st.winReason;
+    if (reason === 'checkmate') return { title: isHe ? 'שח-מט' : 'Checkmate', sub: playerWon ? (isHe ? 'ניצחת!' : 'You win!') : (isHe ? 'ה-AI ניצח' : 'AI wins'), confetti: playerWon };
+    if (reason === 'stalemate') return { title: isHe ? 'פט' : 'Stalemate', sub: isHe ? 'תיקו — אין מהלך חוקי' : 'Draw — no legal moves', confetti: false };
+    if (reason === 'threefold') return { title: isHe ? 'תיקו' : 'Draw', sub: isHe ? 'חזרה משולשת על העמדה' : 'Threefold repetition', confetti: false };
+    if (reason === 'fifty') return { title: isHe ? 'תיקו' : 'Draw', sub: isHe ? 'חוק 50 המהלכים' : 'Fifty-move rule', confetti: false };
+    if (reason === 'material') return { title: isHe ? 'תיקו' : 'Draw', sub: isHe ? 'אין מספיק כלים להכרעה' : 'Insufficient material', confetti: false };
+    if (reason === 'timeout') return { title: isHe ? 'נגמר הזמן' : 'Time out', sub: playerWon ? (isHe ? 'ניצחון שלך על השעון!' : 'You win on time!') : (isHe ? 'נגמר לך הזמן בשעון' : 'You ran out of time'), confetti: playerWon };
+    if (reason === 'resign') return { title: isHe ? 'כניעה' : 'Resignation', sub: isHe ? 'ה-AI ניצח' : 'AI wins', confetti: false };
+    if (st.winner === 'draw') return { title: isHe ? 'תיקו' : 'Draw', sub: '', confetti: false };
+    return { title: playerWon ? (isHe ? 'ניצחון' : 'Victory') : (isHe ? 'הפסד' : 'Defeat'), sub: '', confetti: playerWon };
+  }
+
+  function syncChessEnding(wrap, st, isHe) {
+    const endEl = wrap.querySelector('.lzg-chess-end');
+    if (!endEl) return;
+    if (!st.winner) {
+      if (!endEl.hidden) { endEl.hidden = true; endEl.classList.remove('show', 'win', 'draw', 'loss'); }
+      const confetti = endEl.querySelector('.lzg-confetti');
+      if (confetti) confetti.replaceChildren();
+      return;
+    }
+    const copy = chessEndCopy(st, isHe);
+    endEl.querySelector('.lzg-chess-end-title').textContent = copy.title;
+    endEl.querySelector('.lzg-chess-end-sub').textContent = copy.sub;
+    endEl.querySelector('.lzg-chess-end-rematch').textContent = isHe ? 'משחק חדש' : 'New game';
+    const confetti = endEl.querySelector('.lzg-confetti');
+    if (confetti && copy.confetti && !confetti.childElementCount && !chessReduceMotion()) {
+      for (let i = 0; i < 28; i++) {
+        const p = document.createElement('i');
+        p.style.setProperty('--dx', (Math.random() * 180 - 90) + 'px');
+        p.style.setProperty('--delay', (Math.random() * 0.35) + 's');
+        p.style.setProperty('--dur', (0.9 + Math.random() * 0.6) + 's');
+        p.style.setProperty('--rot', (Math.random() * 400 - 200) + 'deg');
+        p.style.left = (8 + Math.random() * 84) + '%';
+        p.style.background = ['#f59e0b', '#fde68a', '#ef4444', '#34d399', '#60a5fa', '#f5f5f4'][i % 6];
+        confetti.appendChild(p);
+      }
+    }
+    if (confetti && !copy.confetti) confetti.replaceChildren();
+    endEl.classList.toggle('win', !!copy.confetti);
+    endEl.classList.toggle('draw', st.winner === 'draw');
+    endEl.classList.toggle('loss', st.winner && st.winner !== 'draw' && st.winner !== st.playerSide);
+    endEl.hidden = false;
+    void endEl.offsetWidth;
+    endEl.classList.add('show');
+  }
+
+  function bindChessBoardPointer(wrap) {
+    const board = wrap.querySelector('.lzg-chess-board');
+    if (!board || board.dataset.bound === '1') return;
+    board.dataset.bound = '1';
+
+    const onDown = (e) => {
+      if (e.button != null && e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest('.lzg-chess-end, .lzg-promo-picker, button, select, a, input, textarea, label')) return;
+      const st = session.state;
+      if (!st || session.gameId !== 'chess') return;
+      if (e.cancelable) e.preventDefault();
+      if (e.target && typeof e.target.blur === 'function') e.target.blur();
+      if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
+      try { board.setPointerCapture(e.pointerId); } catch (_) {}
+      const flipped = chessFlipped(st);
+      const sq = chessSqFromPoint(board, e.clientX, e.clientY, flipped);
+      if (!sq) {
+        chessDrag = { pointerId: e.pointerId, dead: true };
+        return;
+      }
+      const [r, c] = sq;
+      const p = st.board[r][c];
+      const pSide = st.playerSide || 'w';
+      const playSide = session.chessSandbox ? st.turn : pSide;
+      const canPlay = !session.thinking && !st.winner && st.turn === playSide;
+      const isOwn = !!(p && pCol(p) === playSide);
+      const wasSelected = !!(st.selected && st.selected[0] === r && st.selected[1] === c);
+      const destOfSelected = !!(canPlay && st.selected && matchLegalMove(chessMoves(st, playSide), st.selected, [r, c]));
+      chessDrag = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        from: [r, c],
+        dragging: false,
+        canPlay,
+        wasSelected,
+        isOwn,
+        pieceEl: isOwn ? wrap.querySelector('.lzg-ch-piece:not(.captured)[data-r="' + r + '"][data-c="' + c + '"]') : null,
+      };
+      if (canPlay && isOwn && !wasSelected && !destOfSelected) {
+        st.selected = [r, c];
+        syncChessHighlights(wrap, st);
+      }
+    };
+
+    const onMove = (e) => {
+      if (!chessDrag || chessDrag.pointerId !== e.pointerId || chessDrag.dead) return;
+      const st = session.state;
+      if (!st) return;
+      const dx = e.clientX - chessDrag.startX;
+      const dy = e.clientY - chessDrag.startY;
+      if (!chessDrag.dragging && chessDrag.pieceEl && chessDrag.canPlay && dx * dx + dy * dy > 36) {
+        chessDrag.dragging = true;
+        chessDrag.pieceEl.classList.add('dragging');
+        chessDrag.pieceEl.style.transition = 'none';
+      }
+      if (chessDrag.dragging && chessDrag.pieceEl) {
+        if (e.cancelable) e.preventDefault();
+        const rect = board.getBoundingClientRect();
+        const size = rect.width / 8;
+        const x = e.clientX - rect.left - size / 2;
+        const y = e.clientY - rect.top - size / 2;
+        chessDrag.pieceEl.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+      }
+    };
+
+    const snapDragHome = (el, st) => {
+      if (!el) return;
+      el.classList.remove('dragging');
+      el.style.transition = '';
+      el.style.transform = chessPieceTransform(+el.dataset.r, +el.dataset.c, chessFlipped(st));
+    };
+
+    const onUp = (e) => {
+      if (!chessDrag || chessDrag.pointerId !== e.pointerId) return;
+      const drag = chessDrag;
+      chessDrag = null;
+      try { board.releasePointerCapture(e.pointerId); } catch (_) {}
+      const st = session.state;
+      if (drag.dead || !st || session.gameId !== 'chess') {
+        if (drag.pieceEl && st) snapDragHome(drag.pieceEl, st);
+        return;
+      }
+      const flipped = chessFlipped(st);
+      const pSide = st.playerSide || 'w';
+      const playSide = session.chessSandbox ? st.turn : pSide;
+      const sq = chessSqFromPoint(board, e.clientX, e.clientY, flipped);
+      if (drag.dragging) {
+        if (drag.canPlay && sq) {
+          const legal = chessMoves(st, playSide);
+          const mv = matchLegalMove(legal, drag.from, sq);
+          if (mv) {
+            if (drag.pieceEl) {
+              drag.pieceEl.classList.remove('dragging');
+              drag.pieceEl.style.transition = '';
+            }
+            requestPlayerChessMove(mv);
+            return;
+          }
+        }
+        snapDragHome(drag.pieceEl, st);
+        return;
+      }
+      if (!drag.canPlay || !sq) return;
+      const legal = chessMoves(st, playSide);
+      const selFrom = st.selected || (drag.isOwn ? drag.from : null);
+      const mv = selFrom ? matchLegalMove(legal, selFrom, sq) : null;
+      if (mv) {
+        requestPlayerChessMove(mv);
+        return;
+      }
+      const p = st.board[sq[0]][sq[1]];
+      if (p && pCol(p) === playSide) {
+        if (sq[0] === drag.from[0] && sq[1] === drag.from[1] && drag.wasSelected) st.selected = null;
+        else st.selected = [sq[0], sq[1]];
+      } else {
+        st.selected = null;
+      }
+      syncChessHighlights(wrap, st);
+    };
+
+    board.addEventListener('pointerdown', onDown);
+    board.addEventListener('pointermove', onMove);
+    board.addEventListener('pointerup', onUp);
+    board.addEventListener('pointercancel', onUp);
+    board.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  function mountChessSuite(stage, st, isHe) {
+    const pSide = st.playerSide || 'w';
     const wrap = document.createElement('div');
-    wrap.className = 'lzg-chess-suite';
+    wrap.className = 'lzg-chess-suite lz-chess-wrap';
 
-    // Top control bar: Play as White/Black + Live Switch Color + Chess Timer selector
     const ctlBar = document.createElement('div');
     ctlBar.className = 'lzg-chess-controls';
-    ctlBar.innerHTML = `
-      <div class="lzg-side-group">
-        <div class="lzg-side-toggle" role="group" aria-label="${isHe ? 'בחר צבע בשחמט' : 'Choose chess side'}">
-          <button type="button" class="lzg-side-btn${pSide === 'w' ? ' on' : ''}" data-side="w">♔ ${isHe ? 'לבן' : 'White'}</button>
-          <button type="button" class="lzg-side-btn${pSide === 'b' ? ' on' : ''}" data-side="b">♚ ${isHe ? 'שחור' : 'Black'}</button>
-        </div>
-        <button type="button" class="lzg-flip-btn" id="lzgChessFlipBtn" title="${isHe ? 'החלף צבע עכשיו' : 'Switch color now'}">⇄ ${isHe ? 'החלף צבע' : 'Switch Color'}</button>
-      </div>
-      <div class="lzg-timer-picker">
-        <span class="lzg-timer-lbl">⏱</span>
-        <select class="lzg-timer-select" id="lzgChessTimerSelect" aria-label="${isHe ? 'טיימר שחמט' : 'Chess timer'}">
-          <option value="0"${st.timerSec === 0 ? ' selected' : ''}>${isHe ? 'ללא טיימר' : 'No Timer'}</option>
-          <option value="180"${st.timerSec === 180 ? ' selected' : ''}>3:00 ${isHe ? 'בליץ' : 'Blitz'}</option>
-          <option value="300"${st.timerSec === 300 ? ' selected' : ''}>5:00 ${isHe ? 'בליץ' : 'Blitz'}</option>
-          <option value="600"${st.timerSec === 600 ? ' selected' : ''}>10:00 ${isHe ? 'ראפיד' : 'Rapid'}</option>
-          <option value="900"${st.timerSec === 900 ? ' selected' : ''}>15:00 ${isHe ? 'קלאסי' : 'Classic'}</option>
-        </select>
-      </div>
-    `;
+    ctlBar.innerHTML =
+      '<div class="lzg-side-group">' +
+        '<div class="lzg-side-toggle" role="group" aria-label="' + (isHe ? 'בחר צבע בשחמט' : 'Choose chess side') + '">' +
+          '<button type="button" class="lzg-side-btn' + (pSide === 'w' ? ' on' : '') + '" data-side="w">♔ ' + (isHe ? 'לבן' : 'White') + '</button>' +
+          '<button type="button" class="lzg-side-btn' + (pSide === 'b' ? ' on' : '') + '" data-side="b">♚ ' + (isHe ? 'שחור' : 'Black') + '</button>' +
+        '</div>' +
+        '<button type="button" class="lzg-flip-btn" id="lzgChessFlipBtn" title="' + (isHe ? 'החלף צבע עכשיו' : 'Switch color now') + '">⇄ ' + (isHe ? 'החלף צבע' : 'Switch Color') + '</button>' +
+        '<button type="button" class="lzg-undo-btn" id="lzgChessUndoBtn" title="' + (isHe ? 'בטל מהלך' : 'Take back') + '" disabled>↩ ' + (isHe ? 'בטל' : 'Undo') + '</button>' +
+        '<button type="button" class="lzg-resign-btn" id="lzgChessResignBtn" title="' + (isHe ? 'כניעה' : 'Resign') + '">⚑ ' + (isHe ? 'כניעה' : 'Resign') + '</button>' +
+      '</div>' +
+      '<div class="lzg-timer-picker">' +
+        '<span class="lzg-timer-lbl">⏱</span>' +
+        '<select class="lzg-timer-select" id="lzgChessTimerSelect" aria-label="' + (isHe ? 'טיימר שחמט' : 'Chess timer') + '">' +
+          '<option value="0"' + (st.timerSec === 0 ? ' selected' : '') + '>' + (isHe ? 'ללא טיימר' : 'No Timer') + '</option>' +
+          '<option value="180"' + (st.timerSec === 180 ? ' selected' : '') + '>3:00 ' + (isHe ? 'בליץ' : 'Blitz') + '</option>' +
+          '<option value="300"' + (st.timerSec === 300 ? ' selected' : '') + '>5:00 ' + (isHe ? 'בליץ' : 'Blitz') + '</option>' +
+          '<option value="600"' + (st.timerSec === 600 ? ' selected' : '') + '>10:00 ' + (isHe ? 'ראפיד' : 'Rapid') + '</option>' +
+          '<option value="900"' + (st.timerSec === 900 ? ' selected' : '') + '>15:00 ' + (isHe ? 'קלאסי' : 'Classic') + '</option>' +
+        '</select>' +
+      '</div>';
+
     function switchChessColorTo(chosen) {
-      if (chosen === st.playerSide && !st.winner) return;
+      const cur = session.state;
+      if (!cur || (chosen === cur.playerSide && !cur.winner)) return;
       clearAiTimer();
       session.thinking = false;
       session.chessSide = chosen;
-      if (st.winner || st.movesCount === 0) {
-        initGameState('chess');
-        addChat(
-          'ai',
-          chosen === 'b'
+      if (cur.winner || cur.movesCount === 0) {
+        session.chessSide = chosen;
+        resetChessGame({
+          chat: chosen === 'b'
             ? (isHe ? '♚ מעולה! החלפנו צדדים — אתה משחק בשחור והלוח התהפך לטובתך. אני פותח בלבן!' : '♚ Awesome! Board flipped — you play Black and I will open as White!')
             : (isHe ? '♔ עברת לשחק בלבן! אתה פותח את המשחק ראשון.' : '♔ Switched to White! Your opening move.'),
-        );
-        renderAll();
-        if (chosen === 'b') triggerChessAiTurn();
+        });
         return;
       }
-      // Mid-game live side swap: keep the live board, flip orientation, swap sides & captures
-      st.playerSide = chosen;
-      st.aiSide = chosen === 'w' ? 'b' : 'w';
-      st.selected = null;
-      const tmpCap = st.capturedByPlayer;
-      st.capturedByPlayer = st.capturedByAi;
-      st.capturedByAi = tmpCap;
+      cur.playerSide = chosen;
+      cur.aiSide = chosen === 'w' ? 'b' : 'w';
+      cur.selected = null;
+      const tmpCap = cur.capturedByPlayer;
+      cur.capturedByPlayer = cur.capturedByAi;
+      cur.capturedByAi = tmpCap;
       addChat(
         'ai',
         chosen === 'b'
@@ -1633,154 +2494,224 @@
           : (isHe ? '⇄ החלפנו צבעים באמצע המשחק! עכשיו אתה משחק בלבן ואני לוקח את השחור.' : '⇄ Swapped colors mid-game! You now command White and I take Black.'),
       );
       renderAll();
-      if (st.turn === st.aiSide) triggerChessAiTurn();
+      if (cur.turn === cur.aiSide) triggerChessAiTurn();
     }
     ctlBar.querySelectorAll('.lzg-side-btn').forEach((btn) => {
       btn.addEventListener('click', () => switchChessColorTo(btn.getAttribute('data-side')));
     });
     ctlBar.querySelector('#lzgChessFlipBtn').addEventListener('click', () => {
-      switchChessColorTo(st.playerSide === 'w' ? 'b' : 'w');
+      const cur = session.state;
+      if (!cur) return;
+      switchChessColorTo(cur.playerSide === 'w' ? 'b' : 'w');
     });
+    ctlBar.querySelector('#lzgChessUndoBtn').addEventListener('click', () => takebackChess());
+    ctlBar.querySelector('#lzgChessResignBtn').addEventListener('click', () => resignChess());
     ctlBar.querySelector('#lzgChessTimerSelect').addEventListener('change', (e) => {
       const sec = parseInt(e.target.value, 10) || 0;
       session.chessTimerSec = sec;
-      initGameState('chess');
-      addChat(
-        'ai',
-        sec > 0
-          ? (isHe ? `⏱️ הופעל שעון שחמט של ${Math.round(sec / 60)} דקות לכל צד! משחק חדש יצא לדרך.` : `⏱️ Chess clock set to ${Math.round(sec / 60)} min per side! New game started.`)
+      resetChessGame({
+        chat: sec > 0
+          ? (isHe ? '⏱️ הופעל שעון שחמט של ' + Math.round(sec / 60) + ' דקות לכל צד! משחק חדש יצא לדרך.' : '⏱️ Chess clock set to ' + Math.round(sec / 60) + ' min per side! New game started.')
           : (isHe ? '⏱️ הטיימר כובה — משחק חופשי ללא הגבלת זמן.' : '⏱️ Chess clock disabled — untimed game started.'),
-      );
-      renderAll();
-      if (session.chessSide === 'b') triggerChessAiTurn();
+      });
     });
     wrap.appendChild(ctlBar);
 
-    // Dual Chess Clocks bar (when timer active)
-    if (st.timerSec > 0) {
-      const clocksBar = document.createElement('div');
-      clocksBar.className = 'lzg-clocks-bar';
-      const pMs = st.clocks[pSide];
-      const aMs = st.clocks[aSide];
-      clocksBar.innerHTML = `
-        <div class="lzg-clock-box${!st.winner && st.turn === aSide ? ' active' : ''}${aMs <= 30000 ? ' low' : ''}">
-          <span class="lzg-clock-who">${aSide === 'w' ? '♔' : '♚'} AI</span>
-          <b class="lzg-clock-val" id="lzgClockAi">${formatClock(aMs)}</b>
-        </div>
-        <div class="lzg-clock-box player${!st.winner && st.turn === pSide ? ' active' : ''}${pMs <= 30000 ? ' low' : ''}">
-          <span class="lzg-clock-who">${pSide === 'w' ? '♔' : '♚'} ${isHe ? 'אתה' : 'You'}</span>
-          <b class="lzg-clock-val" id="lzgClockPlayer">${formatClock(pMs)}</b>
-        </div>
-      `;
-      wrap.appendChild(clocksBar);
-    }
+    const clocksBar = document.createElement('div');
+    clocksBar.className = 'lzg-clocks-bar lzg-clocks-off';
+    clocksBar.hidden = true;
+    clocksBar.setAttribute('aria-hidden', 'true');
+    clocksBar.innerHTML =
+      '<div class="lzg-clock-box ai"><span class="lzg-clock-who">♚ AI</span><b class="lzg-clock-val" id="lzgClockAi">0:00</b></div>' +
+      '<div class="lzg-clock-box player"><span class="lzg-clock-who">♔ ' + (isHe ? 'אתה' : 'You') + '</span><b class="lzg-clock-val" id="lzgClockPlayer">0:00</b></div>';
+    wrap.appendChild(clocksBar);
 
-    // Board + Live Evaluation Advantage Bar
     const boardRow = document.createElement('div');
     boardRow.className = 'lzg-chess-board-row';
     boardRow.setAttribute('dir', 'ltr');
 
-    // Eval Bar
-    const cp = st.evalCp || 0;
-    const clampedCp = Math.max(-900, Math.min(900, cp));
-    const whitePct = Math.round(50 + (clampedCp / 900) * 46);
-    const evalScoreTxt = Math.abs(cp) >= 80000 ? 'M' : (cp >= 0 ? '+' : '') + (cp / 100).toFixed(1);
     const evalWrap = document.createElement('div');
-    evalWrap.className = 'lzg-eval-bar' + (flipped ? ' flipped' : '');
-    evalWrap.title = isHe ? `הערכת עמדה: ${evalScoreTxt}` : `Position eval: ${evalScoreTxt}`;
-    evalWrap.innerHTML = `
-      <div class="lzg-eval-white" style="height:${whitePct}%"></div>
-      <span class="lzg-eval-txt">${evalScoreTxt}</span>
-    `;
+    evalWrap.className = 'lzg-eval-bar';
+    evalWrap.innerHTML = '<div class="lzg-eval-white" style="height:50%"></div><span class="lzg-eval-txt">0.0</span>';
     boardRow.appendChild(evalWrap);
+
+    const board = document.createElement('div');
+    board.className = 'lzg-chess-board';
+    board.setAttribute('dir', 'ltr');
+    board.setAttribute('role', 'grid');
+    board.setAttribute('aria-label', isHe ? 'לוח שחמט' : 'Chess board');
 
     const grid = document.createElement('div');
     grid.className = 'lzg-chess-grid';
     grid.setAttribute('dir', 'ltr');
-
     for (let vr = 0; vr < 8; vr++) {
       for (let vc = 0; vc < 8; vc++) {
-        const r = flipped ? 7 - vr : vr;
-        const c = flipped ? 7 - vc : vc;
-        const p = st.board[r][c];
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        const isDark = (r + c) % 2 === 1;
-        const key = r + ',' + c;
-        const isSel = st.selected && st.selected[0] === r && st.selected[1] === c;
-        const mv = targetMap.get(key);
-        const isLast =
-          st.lastMove &&
-          ((st.lastMove.from[0] === r && st.lastMove.from[1] === c) || (st.lastMove.to[0] === r && st.lastMove.to[1] === c));
-        const isKingDanger = (p === 'K' && whiteInCheck) || (p === 'k' && blackInCheck);
-
-        btn.className =
-          'lzg-ch-sq ' +
-          (isDark ? 'dark' : 'light') +
-          (isSel ? ' sel' : '') +
-          (mv ? (mv.capture ? ' cap' : ' legal') : '') +
-          (isLast ? ' last' : '') +
-          (isKingDanger ? ' check' : '');
-        btn.setAttribute('aria-label', `${sqName([r, c])} ${p || 'empty'}`);
-
-        const rankLbl = vc === 0 ? `<span class="lzg-ch-coord rank">${8 - r}</span>` : '';
-        const fileLbl = vr === 7 ? `<span class="lzg-ch-coord file">${'abcdefgh'[c]}</span>` : '';
-        btn.innerHTML =
-          rankLbl +
-          fileLbl +
-          (p
-            ? `<span class="lzg-ch-piece ${pCol(p)}">${CHESS_GLYPHS[p]}</span>`
-            : mv
-              ? '<span class="lzg-ch-dot"></span>'
-              : '');
-
-        btn.addEventListener('click', () => {
-          if (session.thinking || st.winner || st.turn !== pSide) return;
-          if (mv) {
-            executePlayerChessMove(mv);
-            return;
-          }
-          if (p && pCol(p) === pSide) {
-            st.selected = isSel ? null : [r, c];
-            renderAll();
-          } else {
-            st.selected = null;
-            renderAll();
-          }
-        });
-        grid.appendChild(btn);
+        const sq = document.createElement('div');
+        sq.className = 'lzg-ch-sq ' + ((vr + vc) % 2 === 1 ? 'dark' : 'light');
+        sq.dataset.vr = String(vr);
+        sq.dataset.vc = String(vc);
+        sq.setAttribute('role', 'gridcell');
+        if (vc === 0) {
+          const rank = document.createElement('span');
+          rank.className = 'lzg-ch-coord rank';
+          sq.appendChild(rank);
+        }
+        if (vr === 7) {
+          const file = document.createElement('span');
+          file.className = 'lzg-ch-coord file';
+          sq.appendChild(file);
+        }
+        grid.appendChild(sq);
       }
     }
-    boardRow.appendChild(grid);
+    const layer = document.createElement('div');
+    layer.className = 'lzg-chess-pieces';
+    board.appendChild(grid);
+    board.appendChild(layer);
+    const picker = document.createElement('div');
+    picker.className = 'lzg-promo-picker';
+    picker.hidden = true;
+    picker.setAttribute('role', 'dialog');
+    picker.setAttribute('aria-label', isHe ? 'בחר כלי להכתרה' : 'Choose a promotion piece');
+    board.appendChild(picker);
+    const badge = document.createElement('div');
+    badge.className = 'lzg-castle-badge';
+    badge.setAttribute('aria-hidden', 'true');
+    board.appendChild(badge);
+    const endEl = document.createElement('div');
+    endEl.className = 'lzg-chess-end';
+    endEl.hidden = true;
+    endEl.innerHTML = '<div class="lzg-confetti" aria-hidden="true"></div><div class="lzg-chess-end-card"><div class="lzg-chess-end-title"></div><div class="lzg-chess-end-sub"></div><button type="button" class="lzg-chess-end-rematch"></button></div>';
+    board.appendChild(endEl);
+    const rematchBtn = endEl.querySelector('.lzg-chess-end-rematch');
+    rematchBtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+    rematchBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      resetChessGame();
+    });
+    boardRow.appendChild(board);
     wrap.appendChild(boardRow);
 
-    // Move Notation History Ribbon
-    if (st.history && st.history.length) {
-      const pairs = [];
-      for (let i = 0; i < st.history.length; i += 2) {
-        pairs.push(`${Math.floor(i / 2) + 1}. ${st.history[i]}${st.history[i + 1] ? ' ' + st.history[i + 1] : ''}`);
-      }
-      const histEl = document.createElement('div');
-      histEl.className = 'lzg-move-hist';
-      histEl.setAttribute('dir', 'ltr');
-      histEl.textContent = pairs.slice(-7).join('   ');
-      wrap.appendChild(histEl);
-    }
+    const histEl = document.createElement('div');
+    histEl.className = 'lzg-move-hist';
+    histEl.setAttribute('dir', 'ltr');
+    histEl.setAttribute('aria-label', isHe ? 'היסטוריית מהלכים' : 'Move history');
+    wrap.appendChild(histEl);
 
-    stage.innerHTML = '';
-    stage.appendChild(wrap);
+    bindChessBoardPointer(wrap);
+    stage.replaceChildren(wrap);
+    return wrap;
+  }
 
-    if (playerInCheck && !st.winner) {
-      foot.innerHTML = `<span class="lzg-alert">${isHe ? '⚠️ שח על המלך שלך! הגן עליו.' : '⚠️ Your King is in Check!'}</span>`;
-    } else if (st.winReason === 'timeout') {
-      foot.innerHTML = `<span class="lzg-alert">${st.winner === pSide ? (isHe ? '⏰ ניצחון שלך על הזמן!' : '⏰ You won on time!') : (isHe ? '⏰ נגמר הזמן בשעון!' : '⏰ Out of time!')}</span>`;
-    } else {
-      foot.innerHTML = `<span class="lzg-hint-line">${
-        pSide === 'w'
-          ? (isHe ? 'אתה: לבן ♔ · לחץ על כלי לראות מהלכים חוקיים (כולל הצרחה והכאה דרך הילוכו)' : 'You: White ♔ · Tap a piece to see legal moves (castling & en passant supported)')
-          : (isHe ? 'אתה: שחור ♚ · הלוח מופנה אליך · לחץ על כלי שחור לשחק' : 'You: Black ♚ · Board flipped for Black · Tap a black piece to move')
-      }</span>`;
+  function renderChess(stage, foot, opts) {
+    const st = session.state;
+    const isHe = session.lang === 'he';
+    const flipped = chessFlipped(st);
+    let wrap = stage.querySelector(':scope > .lzg-chess-suite');
+    if (!wrap) wrap = mountChessSuite(stage, st, isHe);
+
+    syncChessSquares(wrap, st, flipped);
+    syncChessChrome(wrap, foot, st, isHe);
+    const layer = wrap.querySelector('.lzg-chess-pieces');
+    if (opts && opts.resetPieces && layer) layer.replaceChildren();
+    syncChessPieces(layer, st, flipped, !!(opts && opts.animate) && !(opts && opts.resetPieces));
+    syncChessHighlights(wrap, st);
+
+    if (st.timerSec > 0 && !st.clockStarted) startChessClockIfNeeded();
+  }
+
+  function announceChessEnd(st, isHe) {
+    const reason = st.winReason;
+    const playerWon = st.winner === st.playerSide;
+    if (reason === 'checkmate') {
+      if (playerWon) { session.wins.player++; playSfx('win'); addChat('ai', isHe ? '🤯 שח-מט!! הפלת אותי לגמרי! כל הכבוד, מהלך של אלופים.' : '🤯 Checkmate!! You completely outplayed me! Well deserved victory.'); }
+      else { session.wins.ai++; playSfx('lose'); addChat('ai', isHe ? '🏆 שח-מט! סגרתי את המשחק. רוצה סיבוב נקמה?' : '🏆 Checkmate! Want a rematch?'); }
+    } else if (reason === 'stalemate') {
+      session.wins.draws++; addChat('ai', isHe ? '🤝 פט (תיקו)! אין מהלך חוקי — קרב נהדר.' : '🤝 Stalemate! No legal moves left — great fight.');
+    } else if (reason === 'threefold') {
+      session.wins.draws++; addChat('ai', isHe ? '🤝 תיקו! אותה עמדה חזרה שלוש פעמים.' : '🤝 Draw! Threefold repetition.');
+    } else if (reason === 'fifty') {
+      session.wins.draws++; addChat('ai', isHe ? '🤝 תיקו! חוק 50 המהלכים — 50 מהלכים בלי רגל או אכילה.' : '🤝 Draw! Fifty-move rule — 50 moves without a pawn move or capture.');
+    } else if (reason === 'material') {
+      session.wins.draws++; addChat('ai', isHe ? '🤝 תיקו! אין מספיק כלים כדי להכריע.' : '🤝 Draw! Insufficient material to mate.');
     }
+    stopChessClock();
+  }
+
+  function hidePromoPicker() {
+    const el = rootEl && rootEl.querySelector('.lzg-promo-picker');
+    if (el) { el.hidden = true; el.classList.remove('show'); el.innerHTML = ''; }
+    session.chessPromo = null;
+  }
+
+  function hideCastleBadge() {
+    const el = rootEl && rootEl.querySelector('.lzg-castle-badge');
+    if (el) el.classList.remove('show');
+  }
+
+  function showPromoPicker(baseMv) {
+    const st = session.state;
+    const wrap = rootEl && rootEl.querySelector('.lzg-chess-suite');
+    const board = wrap && wrap.querySelector('.lzg-chess-board');
+    const picker = wrap && wrap.querySelector('.lzg-promo-picker');
+    if (!board || !picker) {
+      const col = pCol(st.board[baseMv.from[0]][baseMv.from[1]]);
+      executePlayerChessMove(Object.assign({}, baseMv, { promotion: col === 'w' ? 'Q' : 'q' }));
+      return;
+    }
+    session.chessPromo = baseMv;
+    const isHe = session.lang === 'he';
+    const col = pCol(st.board[baseMv.from[0]][baseMv.from[1]]);
+    const kinds = col === 'w' ? ['Q', 'R', 'B', 'N'] : ['q', 'r', 'b', 'n'];
+    const names = isHe ? { Q: 'מלכה', R: 'צריח', B: 'רץ', N: 'פרש', q: 'מלכה', r: 'צריח', b: 'רץ', n: 'פרש' } : { Q: 'Queen', R: 'Rook', B: 'Bishop', N: 'Knight', q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight' };
+    picker.innerHTML = kinds.map((k) => '<button type="button" class="lzg-promo-btn ' + pCol(k) + '" data-promo="' + k + '" aria-label="' + names[k] + '"><span class="lzg-ch-glyph">' + CHESS_GLYPHS[k] + '</span></button>').join('');
+    const flipped = chessFlipped(st);
+    const [vr, vc] = flipped ? [7 - baseMv.to[0], 7 - baseMv.to[1]] : [baseMv.to[0], baseMv.to[1]];
+    const towardTop = vr < 4;
+    picker.style.left = (vc * 12.5) + '%';
+    picker.style.top = towardTop ? (vr * 12.5) + '%' : 'auto';
+    picker.style.bottom = towardTop ? 'auto' : ((7 - vr) * 12.5) + '%';
+    picker.style.flexDirection = towardTop ? 'column' : 'column-reverse';
+    picker.hidden = false;
+    void picker.offsetWidth;
+    picker.classList.add('show');
+    session.promoIgnoreUntil = performance.now() + 400;
+    picker.querySelectorAll('.lzg-promo-btn').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => { e.stopPropagation(); });
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.isTrusted && performance.now() < (session.promoIgnoreUntil || 0)) return;
+        const promo = btn.getAttribute('data-promo');
+        const mv = Object.assign({}, session.chessPromo, { promotion: promo });
+        hidePromoPicker();
+        executePlayerChessMove(mv);
+      });
+    });
+  }
+
+  function requestPlayerChessMove(mv) {
+    const st = session.state;
+    if (!st || st.winner) return;
+    const piece = st.board[mv.from[0]][mv.from[1]];
+    if (piece && piece.toLowerCase() === 'p' && (mv.to[0] === 0 || mv.to[0] === 7)) {
+      showPromoPicker(mv);
+      return;
+    }
+    executePlayerChessMove(mv);
+  }
+
+  function takebackChess() {
+    const st = session.state;
+    if (!st || !session.chessUndo || !session.chessUndo.length) return;
+    if (session.thinking) { clearAiTimer(); session.thinking = false; stopEngineStatusTicker(); if (window.LZChessEngine && LZChessEngine.stop) LZChessEngine.stop(); }
+    hidePromoPicker();
+    const snap = session.chessUndo.pop();
+    restoreChess(st, snap);
+    session.lastEngine = null;
+    renderAll({ resetPieces: true });
+    addChat('ai', session.lang === 'he' ? '↩️ ביטלנו את המהלך האחרון. תורך שוב!' : '↩️ Takeback — your move again!');
   }
 
   function executePlayerChessMove(mv) {
@@ -1789,53 +2720,40 @@
     const pSide = st.playerSide || 'w';
     const aSide = st.aiSide || 'b';
     const movedPiece = st.board[mv.from[0]][mv.from[1]];
-    const next = applyChess(st, mv);
-    st.board = next.board;
-    st.turn = next.turn;
-    st.castle = next.castle;
-    st.enPassant = next.enPassant;
-    st.selected = null;
-    st.lastMove = mv;
-    st.movesCount++;
-    st.evalCp = evalChessCp(st.board);
-    if (mv.capture) st.capturedByPlayer.push(mv.capture);
-    st.history.push(formatAlgebraic(movedPiece, mv, st.board, aSide));
+    if (!session.chessUndo) session.chessUndo = [];
+    session.chessUndo.push(snapshotChess(st));
+    const ended = commitChessMove(st, mv, 'player');
 
     if (st.timerSec > 0 && !st.clockStarted) startChessClockIfNeeded();
 
     const pName = isHe ? CHESS_NAME_HE[movedPiece.toLowerCase()] : CHESS_NAME_EN[movedPiece.toLowerCase()];
     const capName = mv.capture ? (isHe ? CHESS_NAME_HE[mv.capture.toLowerCase()] : CHESS_NAME_EN[mv.capture.toLowerCase()]) : '';
-    session.lastMoveDesc = `Player (${pSide === 'w' ? 'White' : 'Black'}) moved ${pName} ${sqName(mv.from)}->${sqName(mv.to)}${capName ? ' capturing ' + capName : ''}`;
+    session.lastMoveDesc = 'Player (' + (pSide === 'w' ? 'White' : 'Black') + ') moved ' + pName + ' ' + sqName(mv.from) + '->' + sqName(mv.to) + (capName ? ' capturing ' + capName : '');
     playSfx(mv.capture ? 'capture' : 'move');
+    renderAll({ animate: true });
 
-    const aiLegal = chessMoves(st, aSide);
-    if (!aiLegal.length) {
-      stopChessClock();
-      if (inCheck(st.board, aSide)) {
-        st.winner = pSide;
-        session.wins.player++;
-        playSfx('win');
-        addChat('ai', isHe ? '🤯 שח-מט!! הפלת אותי לגמרי! כל הכבוד, מהלך של אלופים.' : '🤯 Checkmate!! You completely outplayed me! Well deserved victory.');
-      } else {
-        st.winner = 'draw';
-        session.wins.draws++;
-        addChat('ai', isHe ? '🤝 פט (תיקו)! שנינו שיחקנו צמוד מאוד.' : '🤝 Stalemate! That was a razor-close battle.');
-      }
-      renderAll();
+    if (ended) {
+      announceChessEnd(st, isHe);
+      renderHeaderAndScore();
+      const wrap = rootEl && rootEl.querySelector('.lzg-chess-suite');
+      if (wrap) { syncChessHighlights(wrap, st); syncChessEnding(wrap, st, isHe); }
       return;
     }
 
     if (inCheck(st.board, aSide)) {
-      addChat('ai', isHe ? `😬 אווץ׳! שח על המלך שלי עם ה${pName} ב-${sqName(mv.to)}! רגע, אני מחלץ אותו...` : `😬 Ouch! Check with your ${pName} on ${sqName(mv.to)}! Let me get out of this...`);
+      addChat('ai', isHe ? '😬 אווץ׳! שח על המלך שלי עם ה' + pName + ' ב-' + sqName(mv.to) + '! רגע, אני מחלץ אותו...' : '😬 Ouch! Check with your ' + pName + ' on ' + sqName(mv.to) + '! Let me get out of this...');
     } else if (mv.capture) {
-      addChat('ai', isHe ? `😤 אכלת לי את ה${capName} ב-${sqName(mv.to)}?! חכה תראה את התגובה שלי...` : `😤 You took my ${capName} on ${sqName(mv.to)}?! Watch my counterattack...`);
+      addChat('ai', isHe ? '😤 אכלת לי את ה' + capName + ' ב-' + sqName(mv.to) + '?! חכה תראה את התגובה שלי...' : '😤 You took my ' + capName + ' on ' + sqName(mv.to) + '?! Watch my counterattack...');
     }
 
+    if (session.chessSandbox) return;
     triggerChessAiTurn(pName, sqName(mv.to));
   }
 
+
   function triggerChessAiTurn(lastPlayerPieceName, lastPlayerSq) {
     const st = session.state;
+    const gen = session.chessGen || 0;
     const isHe = session.lang === 'he';
     const pSide = st.playerSide || 'w';
     const aSide = st.aiSide || 'b';
@@ -1843,14 +2761,47 @@
     if (st.timerSec > 0 && !st.clockStarted) startChessClockIfNeeded();
 
     session.thinking = true;
-    renderAll();
+    session.engThinkStart = performance.now();
+    session.lastAiReplyMs = null;
+    renderHeaderAndScore();
+    const thinkWrap = rootEl && rootEl.querySelector('.lzg-chess-suite');
+    if (thinkWrap) syncChessHighlights(thinkWrap, st);
+    startEngineStatusTicker();
+    if (window.LZChessEngine && LZChessEngine.warm) LZChessEngine.warm();
 
-    aiTimer = setTimeout(() => {
-      if (!session.open || session.gameId !== 'chess' || !session.state || session.state.winner) {
+    aiTimer = setTimeout(async () => {
+      const stale = () => !session.open || session.gameId !== 'chess' || session.state !== st || (session.chessGen || 0) !== gen || !st || st.winner;
+      if (stale()) {
+        stopEngineStatusTicker();
         session.thinking = false;
         return;
       }
-      const aiMv = pickChessAi(st, session.difficulty, aSide);
+      let rawMv = null;
+      try {
+        if (window.LZChessEngine && typeof LZChessEngine.pick === 'function') {
+          const legal = chessMoves(st, aSide);
+          const pickOpts = session.chessFastAi ? { ms: 50 } : undefined;
+          rawMv = await LZChessEngine.pick(st, session.difficulty, legal, () => pickChessAi(st, session.difficulty, aSide), pickOpts);
+        }
+      } catch (_) {}
+      if (stale()) {
+        stopEngineStatusTicker();
+        session.thinking = false;
+        return;
+      }
+      let aiMv = resolveAiMove(st, aSide, rawMv);
+      if (!aiMv) aiMv = resolveAiMove(st, aSide, pickChessAi(st, session.difficulty, aSide));
+      stopEngineStatusTicker();
+      if (stale()) {
+        session.thinking = false;
+        return;
+      }
+      if (!session.chessFastAi) {
+        const remain = AI_REPLY_MS - (performance.now() - (session.engThinkStart || performance.now()));
+        if (remain > 0) await new Promise((r) => setTimeout(r, remain));
+      }
+      session.lastAiReplyMs = Math.round(performance.now() - (session.engThinkStart || performance.now()));
+      if (stale()) { session.thinking = false; return; }
       session.thinking = false;
       if (!aiMv) {
         stopChessClock();
@@ -1858,36 +2809,28 @@
         renderAll();
         return;
       }
+      aiMv = resolveAiMove(st, aSide, aiMv);
+      if (!aiMv) {
+        session.thinking = false;
+        renderAll();
+        return;
+      }
       const aiP = st.board[aiMv.from[0]][aiMv.from[1]];
-      const afterAi = applyChess(st, aiMv);
-      st.board = afterAi.board;
-      st.turn = afterAi.turn;
-      st.castle = afterAi.castle;
-      st.enPassant = afterAi.enPassant;
-      st.lastMove = aiMv;
-      st.movesCount++;
-      st.evalCp = evalChessCp(st.board);
-      if (aiMv.capture) st.capturedByAi.push(aiMv.capture);
-      st.history.push(formatAlgebraic(aiP, aiMv, st.board, pSide));
+      const ended = commitChessMove(st, aiMv, 'ai');
+      const eng = window.LZChessEngine && LZChessEngine.state && LZChessEngine.state.last;
+      if (eng && !eng.fallback && !eng.forced && (eng.cp != null || eng.mate != null)) {
+        const v = eng.mate != null ? (eng.mate > 0 ? 100000 : -100000) : eng.cp;
+        st.evalCp = aSide === 'w' ? v : -v;
+      }
+      session.lastEngine = eng ? Object.assign({}, eng) : null;
 
       const aiPName = isHe ? CHESS_NAME_HE[aiP.toLowerCase()] : CHESS_NAME_EN[aiP.toLowerCase()];
       const aiCapName = aiMv.capture ? (isHe ? CHESS_NAME_HE[aiMv.capture.toLowerCase()] : CHESS_NAME_EN[aiMv.capture.toLowerCase()]) : '';
       session.lastMoveDesc = `AI (${aSide === 'w' ? 'White' : 'Black'}) moved ${aiPName} ${sqName(aiMv.from)}->${sqName(aiMv.to)}`;
       playSfx(aiMv.capture ? 'capture' : 'ai');
 
-      const pLegal = chessMoves(st, pSide);
-      if (!pLegal.length) {
-        stopChessClock();
-        if (inCheck(st.board, pSide)) {
-          st.winner = aSide;
-          session.wins.ai++;
-          playSfx('lose');
-          addChat('ai', isHe ? `🏆 שח-מט! ה${aiPName} שלי ב-${sqName(aiMv.to)} סגר את המשחק! רוצה סיבוב נקמה?` : `🏆 Checkmate! My ${aiPName} on ${sqName(aiMv.to)} sealed it! Want a rematch?`);
-        } else {
-          st.winner = 'draw';
-          session.wins.draws++;
-          addChat('ai', isHe ? '🤝 תיקו (פט)! אין לך מהלך חוקי — קרב נהדר!' : '🤝 Stalemate! Great fight!');
-        }
+      if (ended) {
+        announceChessEnd(st, isHe);
       } else if (inCheck(st.board, pSide)) {
         addChat('ai', isHe ? `⚡ שח! העברתי את ה${aiPName} ל-${sqName(aiMv.to)} — המלך שלך בסכנה!` : `⚡ Check! My ${aiPName} jumps to ${sqName(aiMv.to)} — protect your King!`);
       } else if (aiMv.capture) {
@@ -1907,8 +2850,8 @@
         ];
         addChat('ai', pickRand(isHe ? linesHe : linesEn));
       }
-      renderAll();
-    }, 460);
+      renderAll({ animate: true });
+    }, 0);
   }
 
   // 2. TIC-TAC-TOE
@@ -2405,6 +3348,49 @@
     foot.innerHTML = `<span class="lzg-hint-line">${isHe ? 'לחץ על קריסטל כדי לקחת אותו ואת אלו שאחריו · הקריסטל האחרון מנצח' : 'Click a crystal to take it & the ones to its right · Last crystal wins'}</span>`;
   }
 
+  function parseChessFen(fen, playerSide) {
+    const parts = String(fen || '').trim().split(/\s+/);
+    const pl = parts[0] || '';
+    const turn = parts[1] === 'b' ? 'b' : 'w';
+    const cas = parts[2] || 'KQkq';
+    const epTok = parts[3] || '-';
+    const half = parseInt(parts[4], 10);
+    const full = parseInt(parts[5], 10);
+    const board = pl.split('/').map((row) => {
+      const out = [];
+      for (let i = 0; i < row.length; i++) {
+        const ch = row[i];
+        if (/\d/.test(ch)) { for (let k = 0; k < +ch; k++) out.push(''); }
+        else out.push(ch);
+      }
+      while (out.length < 8) out.push('');
+      return out.slice(0, 8);
+    });
+    while (board.length < 8) board.push(['','','','','','','','']);
+    let enPassant = null;
+    if (epTok && epTok !== '-') {
+      const c = 'abcdefgh'.indexOf(epTok[0]);
+      const r = 8 - parseInt(epTok[1], 10);
+      if (c >= 0 && r >= 0 && r < 8) enPassant = [r, c];
+    }
+    const pSide = playerSide === 'b' ? 'b' : 'w';
+    const st = initChess(pSide, session.chessTimerSec || 0);
+    st.board = board;
+    st.turn = turn;
+    st.castle = { wK: cas.indexOf('K') >= 0, wQ: cas.indexOf('Q') >= 0, bK: cas.indexOf('k') >= 0, bQ: cas.indexOf('q') >= 0 };
+    st.enPassant = enPassant;
+    st.halfmove = Number.isFinite(half) ? half : 0;
+    st.movesCount = Number.isFinite(full) ? Math.max(0, (full - 1) * 2 + (turn === 'b' ? 1 : 0)) : 0;
+    st.history = [];
+    st.posHistory = [chessPosKey(st)];
+    st.selected = null;
+    st.lastMove = null;
+    st.winner = null;
+    st.winReason = '';
+    st.evalCp = evalChessCp(st.board);
+    return st;
+  }
+
   window.LZGames = {
     GAMES,
     detectPrompt,
@@ -2412,5 +3398,78 @@
     openGame,
     closeGame,
     minimizeGame,
+    chessTest: {
+      setFen(fen, opts) {
+        ensureShell();
+        if (!session.open || session.gameId !== 'chess') openGame('chess', { lang: (opts && opts.lang) || session.lang || 'he' });
+        session.chessSandbox = !!(opts && opts.sandbox);
+        session.chessUndo = [];
+        session.thinking = false;
+        session.chessGen = (session.chessGen || 0) + 1;
+        clearAiTimer();
+        stopChessClock();
+        abortChessEngine();
+        hidePromoPicker();
+        hideCastleBadge();
+        session.state = parseChessFen(fen, (opts && opts.playerSide) || 'w');
+        if (opts && opts.timerSec != null) {
+          session.state.timerSec = opts.timerSec;
+          session.state.clocks = { w: opts.timerSec * 1000, b: opts.timerSec * 1000 };
+        }
+        renderAll({ resetPieces: true });
+        if (!session.chessSandbox && session.state.turn === session.state.aiSide) triggerChessAiTurn();
+        return session.state;
+      },
+      legal() { const st = session.state; return st ? chessMoves(st, st.turn) : []; },
+      state() { return session.state; },
+      sandbox(on) { session.chessSandbox = !!on; },
+      takeback() { takebackChess(); },
+      restart() { resetChessGame({ chat: false }); },
+      resign() { resignChess(); },
+      san() { return (session.state && session.state.history) || []; },
+      perft(depth) { return session.state ? perftCount(session.state, depth) : 0; },
+      fastAi(on) { session.chessFastAi = !!on; },
+      lastAiReplyMs() { return session.lastAiReplyMs; },
+      lastAiReject() { return session.lastAiReject || null; },
+      async stepAi(opts) {
+        const st = session.state;
+        if (!st || st.winner) return null;
+        const side = st.turn;
+        const legal = chessMoves(st, side);
+        const diff = (opts && opts.diff) || session.difficulty;
+        const prev = session.difficulty;
+        session.difficulty = diff;
+        let raw = null;
+        try {
+          if (window.LZChessEngine && typeof LZChessEngine.pick === 'function') {
+            raw = await LZChessEngine.pick(st, diff, legal, () => pickChessAi(st, diff, side), { ms: (opts && opts.ms) || 50 });
+          }
+        } catch (_) {}
+        const mv = resolveAiMove(st, side, raw);
+        session.difficulty = prev;
+        if (!mv) return { ok: false, reject: session.lastAiReject, legal: legal.length, raw: raw && moveKey(raw) };
+        const uci = mvUci(mv);
+        const rejected = session.lastAiReject;
+        commitChessMove(st, mv, 'ai');
+        renderAll({ animate: true });
+        return { ok: true, uci: uci, san: st.history[st.history.length - 1], reject: rejected, legal: true, side: side, winner: st.winner, winReason: st.winReason };
+      },
+      play(uci) {
+        const st = session.state;
+        if (!st || st.winner || !uci) return null;
+        const legal = chessMoves(st, st.turn);
+        const mv = (window.LZChessEngine && typeof LZChessEngine.pickLegal === 'function')
+          ? LZChessEngine.pickLegal(legal, String(uci))
+          : legal.find((m) => mvUci(m) === String(uci)) || legal.find((m) => mvUci(m).slice(0, 4) === String(uci).slice(0, 4));
+        if (!mv) return null;
+        const needsPromo = st.board[mv.from[0]][mv.from[1]] && st.board[mv.from[0]][mv.from[1]].toLowerCase() === 'p' && (mv.to[0] === 0 || mv.to[0] === 7);
+        if (needsPromo && String(uci).length < 5) {
+          requestPlayerChessMove(mv);
+          return { picker: true };
+        }
+        executePlayerChessMove(mv);
+        return { ok: true, history: st.history.slice(), winner: st.winner, winReason: st.winReason };
+      },
+    },
   };
 })();

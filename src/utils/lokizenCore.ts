@@ -213,23 +213,3 @@ export function computeMascotLiveKinematics(
   return { mouthOpen: 0, leftArmDeg: 0, rightArmDeg: 0, headBobPx: 0, isTalking: false };
 }
 
-export interface LokiBotGrokConfig {
-  engineId: string;
-  displayName: string;
-  apiPrefix: string;
-  workspaceModes: Array<'chat' | 'composer' | 'linux' | 'studio'>;
-  supportsMultiFileComposer: boolean;
-  supportsSwarmDebate: boolean;
-}
-
-export function getLokiBotGrokConfig(): LokiBotGrokConfig {
-  return {
-    engineId: 'grok-4.7-cursor',
-    displayName: 'Cursor + Grok 4.7',
-    apiPrefix: 'grok_42ddf32035d87e2645a5178bb1bcfe65',
-    workspaceModes: ['chat', 'composer', 'linux', 'studio'],
-    supportsMultiFileComposer: true,
-    supportsSwarmDebate: true,
-  };
-}
-

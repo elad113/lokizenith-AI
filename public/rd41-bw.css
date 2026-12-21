@@ -1,0 +1,277 @@
+/* rd41 black & white pass (Elad t237u): gray stays only on chat bubbles, sidebar, composer */
+/* ---- follow-ups: clean list, no boxes ---- */
+html.rd41 .followup-wrap{margin:14px 0 4px!important;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important;max-width:720px}
+html.rd41 .followup-head{font-size:13px!important;font-weight:600!important;color:#fff!important;letter-spacing:.01em;margin:0 0 4px!important;padding:0!important;background:none!important;border:0!important;display:flex;align-items:center;gap:6px}
+html.rd41 .followup-chips{display:flex!important;flex-direction:column!important;gap:0!important;padding:0!important;margin:0!important;background:transparent!important;border:0!important;box-shadow:none!important;overflow:visible!important;flex-wrap:nowrap!important}
+html.rd41 .followup-chip{all:unset;box-sizing:border-box;display:flex!important;align-items:center;justify-content:space-between;gap:12px;width:100%!important;padding:11px 2px!important;border-top:1px solid rgba(255,255,255,.14)!important;color:#fff!important;font-size:14.5px!important;line-height:1.4;cursor:pointer;background:transparent!important;border-radius:0!important;text-align:start;transition:opacity .15s}
+html.rd41 .followup-chip:last-child{border-bottom:1px solid rgba(255,255,255,.14)!important}
+html.rd41 .followup-chip::after{content:"";flex:none;width:16px;height:16px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14'/%3E%3Cpath d='m13 6 6 6-6 6'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14'/%3E%3Cpath d='m13 6 6 6-6 6'/%3E%3C/svg%3E") center/contain no-repeat;transition:transform .15s}
+html.rd41 .followup-chip:hover::after{transform:translateX(3px)}
+html.rd41 .followup-chip:hover{opacity:.82}
+html.rd41 .followup-chip :is(svg,.rd-ic,i){display:none!important}
+html.rd41 [dir=rtl] .followup-chip::after,html.rd41 .followup-chip[dir=rtl]::after{transform:scaleX(-1)}
+/* ---- working indicator: black & white only ---- */
+html.rd41 .work,html.rd41 .work.live,html.rd41 .work.done{background:transparent!important;border:0!important;box-shadow:none!important}
+html.rd41 .work-head,html.rd41 .work-pill{background:#000!important;border:1px solid #fff!important;color:#fff!important;box-shadow:none!important;backdrop-filter:none!important}
+html.rd41 .work-head *{color:#fff!important}
+html.rd41 .wk-done-orb{background:#fff!important;color:#000!important;border:0!important;box-shadow:none!important}
+html.rd41 .wk-done-steps{background:#fff!important;color:#000!important;border:0!important;box-shadow:none!important;font-weight:600}
+html.rd41 .work-head button{background:#000!important;border:1px solid #fff!important;color:#fff!important;box-shadow:none!important}
+html.rd41 .work-head button *{color:#fff!important;stroke:#fff}
+html.rd41 .work-orb .wk-ring{border-color:#fff!important;box-shadow:none!important}
+html.rd41 .work-orb .wk-spark,html.rd41 .work-orb .wk-fx i{background:#fff!important;box-shadow:none!important}
+html.rd41 .work :is(.wk-steps,.work-body,.wk-list){background:#000!important;border-color:rgba(255,255,255,.35)!important;color:#fff!important}
+html.rd41 .work :is(.wk-steps,.work-body,.wk-list) *{color:#fff!important}
+/* ---- answer area: black & white ---- */
+html.rd41 .msg.bot .bot-model-chip{background:#000!important;border:1px solid #fff!important;color:#fff!important}
+html.rd41 .msg.bot .bot-model-chip .bmc-dot{background:#fff!important}
+html.rd41 .msg.bot :is(.bot-msg-top-meta,.bot-msg-top) *{color:#fff!important}
+html.rd41 .msg.bot :is(.msg-actions,.bot-actions,.act-row,.msg-tools) button,html.rd41 .msg.bot .bot-msg-top button{background:transparent!important;border:0!important;color:#fff!important;box-shadow:none!important}
+html.rd41 .msg.bot :is(.msg-actions,.bot-actions,.act-row,.msg-tools) button:hover{background:#fff!important;color:#000!important}
+html.rd41 .msg.bot :is(.msg-actions,.bot-actions,.act-row,.msg-tools) button:hover *{color:#000!important;stroke:#000}
+html.rd41 .lzd,html.rd41 .lzd-fb{background:#000!important;border-color:rgba(255,255,255,.28)!important}
+html.rd41 .lzd-k{background:#fff!important;color:#000!important;border-color:#fff!important}
+html.rd41 .lzd-b{background:#000!important;border-color:rgba(255,255,255,.4)!important;color:#fff!important}
+html.rd41 .lzd-b:hover{background:#fff!important;color:#000!important}
+html.rd41 .lzd-r{color:#fff!important;border-top-color:rgba(255,255,255,.2)!important}
+html.rd41 .lzd-hint{color:rgba(255,255,255,.75)!important}
+html.rd41 .lzf-v{background:#000!important;border-color:rgba(255,255,255,.28)!important}
+html.rd41 .lzf-nm,html.rd41 .lzf-in em,html.rd41 .lzf-out em{color:#fff!important;opacity:.8}
+html.rd41 .lzf-in input{background:#000!important;border-color:rgba(255,255,255,.4)!important}
+html.rd41 .msg.bot table{background:#000!important;border-color:rgba(255,255,255,.28)!important}
+html.rd41 .msg.bot table th{background:#fff!important;color:#000!important}
+html.rd41 .msg.bot table td{color:#fff!important;border-bottom-color:rgba(255,255,255,.14)!important}
+html.rd41 .msg.bot table tbody tr:hover td{background:#0d0d0d!important}
+html.rd41 .msg.bot .bubble,html.rd41 .msg.bot .content{color:#fff!important}
+
+/* ---- wider black & white: cards, menus, modals, chips (gray kept on sidebar, bubbles, composer) ---- */
+html.rd41 #settingsBody :is(.acc-card,.bg-lib-card,.lz-plug-card,.lzak-card,.pers-card,.set-theme-card,.set-work-preview,.seg,.lz-plug-btn,.lz-plug-try,.lz-plug-pill,.lzak-btn,.lzak-mchip,.pers-persona-btn,.lz-plan-tag,.set-nav-ic){background:#000!important;border:1px solid rgba(255,255,255,.22)!important;color:#fff!important}
+html.rd41 #settingsBody .set-nav-btn.on{background:#fff!important;color:#000!important}
+html.rd41 #settingsBody .set-nav-btn.on *{color:#000!important}
+html.rd41 #settingsBody .set-nav-btn:hover:not(.on){background:#000!important;outline:1px solid rgba(255,255,255,.3)}
+html.rd41 :is(.modal-card,.modal .card,.modal>div,.whatsnew,.cl-box,.si-launch-card){background:#000!important;border-color:rgba(255,255,255,.22)!important}
+html.rd41 .modal :is(input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea){background:#000!important;border:1px solid rgba(255,255,255,.3)!important;color:#fff!important}
+html.rd41 .msg :is([class*=chip]:not(.bot-model-chip):not(.followup-chip):not(.followup-chips),.sources a,[class*=source] a){background:#000!important;border:1px solid rgba(255,255,255,.28)!important;color:#fff!important}
+html.rd41 .msg.bot .bubble :is(.code-top,[class*=code-head]){background:#000!important;border-bottom:1px solid rgba(255,255,255,.2)!important;color:#fff!important}
+html.rd41 .msg.bot .bubble :not(pre)>code{background:#000!important;border:1px solid rgba(255,255,255,.25)!important;color:#fff!important}
+html.rd41 .msg.bot :is(.sb-head,.sb-badge){background:#000!important;color:#fff!important;border-color:rgba(255,255,255,.22)!important}
+html.rd41 .msg.bot .stark-block{background:#000!important;border-color:rgba(255,255,255,.22)!important}
+html.rd41 .msg .avatar{background:#000!important;border:1px solid #fff!important;color:#fff!important}
+html.rd41 :is(.rd-pop,.rd-menu,[class*="rd-pop"]){background:#000!important;border-color:rgba(255,255,255,.22)!important}
+html.rd41 .lz-auth-tabs{background:#000!important;border:1px solid rgba(255,255,255,.25)!important}
+
+/* t237u/t239u: follow-ups float as plain rows, no box and no bubble behind them */
+html.rd41 .followup-wrap,html.rd41 .followup-chips,html.rd41 .followup-chips.ai,html.rd41 .msg .followup-chips,html.rd41 .msg .followup-chips.ai{background:transparent!important;background-image:none!important;border:0!important;box-shadow:none!important;border-radius:0!important;padding:0!important}
+html.rd41 .followup-chip,html.rd41 .followup-chips.ai .followup-chip,html.rd41 .msg .followup-chip,html.rd41 .msg.bot .followup-chip,html.rd41 .msg .followup-chips.ai .followup-chip{background:transparent!important;background-image:none!important;border:0!important;border-top:1px solid rgba(255,255,255,.16)!important;border-radius:0!important;box-shadow:none!important}
+html.rd41 .followup-chip:last-child,html.rd41 .msg .followup-chip:last-child{border-bottom:1px solid rgba(255,255,255,.16)!important}
+/* t239u: working indicator floats, no extra bubble behind it, black and white only */
+html.rd41 .work,html.rd41 .work.live,html.rd41 .work.done,html.rd41 .msg .work,html.rd41 .bubble-col > .work{background:transparent!important;background-image:none!important;border:0!important;box-shadow:none!important;padding:0!important}
+html.rd41 .work-head,html.rd41 .work-pill,html.rd41 .work.live .work-head{background:#000!important;background-image:none!important;border:1px solid #fff!important;color:#fff!important;box-shadow:none!important}
+html.rd41 .msg.bot .bubble:has(> .work),html.rd41 .msg.bot .bubble-col:has(.work){background:transparent!important;border:0!important;box-shadow:none!important}
+
+/* t239u: working indicator floats — no pill, no inner chips */
+html.rd41 .work-head,
+html.rd41 .work-pill,
+html.rd41 .work.live .work-head,
+html.rd41 .work.done .work-head,
+html.rd41 .work .work-head.work-pill{
+  background:transparent!important;
+  background-image:none!important;
+  border:0!important;
+  box-shadow:none!important;
+  padding:0!important;
+  border-radius:0!important;
+}
+html.rd41 .work-head .wk-done-steps,
+html.rd41 .work-head b,
+html.rd41 .work-head .work-toggle,
+html.rd41 .work-head .work-caret,
+html.rd41 .work-head .wk-done-orb{
+  background:transparent!important;
+  background-image:none!important;
+  border:0!important;
+  box-shadow:none!important;
+  border-radius:0!important;
+  color:#fff!important;
+}
+/* t240u: phone guest top bar keeps Log in and Create account on one line, model name too */
+html.rd41 .rd-guest .rd-btn,
+html.lz-phone .rd-guest .rd-btn{
+  white-space:nowrap!important;
+  flex:0 0 auto!important;
+}
+html.lz-phone .rd-guest .rd-btn.ghost,
+html.rd41.lz-phone #rdLogin{
+  min-width:max-content!important;
+  padding:0 10px!important;
+}
+html.lz-phone .rd-model-btn,
+html.rd41.lz-phone .rd-model-btn{
+  white-space:nowrap!important;
+  font-size:13px!important;
+  min-width:0!important;
+  flex:1 1 auto!important;
+  overflow:hidden!important;
+}
+html.lz-phone .rd-model-btn .rd-model-name,
+html.lz-phone .rd-model-btn span{
+  white-space:nowrap!important;
+}
+
+/* follow-ups full width */
+html.rd41 .followup-wrap,html.rd41 .followup-chips{width:100%!important;max-width:720px!important}
+/* phone guest top bar: keep on one line */
+html.rd41.lz-phone #rdTop :is(.rd-model-btn,[class*=model-btn]){min-width:0;max-width:46vw;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis}
+html.rd41.lz-phone #rdTop :is(button,a){white-space:nowrap!important}
+
+/* t239u final: working indicator floats, no pill behind it, black and white text only */
+html.rd41 body .work[data-wstyle] .work-head,
+html.rd41 body .work[data-wstyle] .work-pill,
+html.rd41 body .work[data-wstyle].done .work-pill,
+html.rd41 body .work[data-wstyle="nebula"].done .work-pill,
+html.rd41 body .work .work-head.work-pill,
+html.rd41 body .work-head,
+html.rd41 body .work-pill{
+  background:transparent!important;
+  background-color:transparent!important;
+  background-image:none!important;
+  border:0!important;
+  border-color:transparent!important;
+  box-shadow:none!important;
+  filter:none!important;
+  backdrop-filter:none!important;
+  border-radius:0!important;
+  padding:0!important;
+}
+html.rd41 body .work[data-wstyle] .wk-done-steps,
+html.rd41 body .work[data-wstyle].done .wk-done-steps,
+html.rd41 body .work[data-wstyle="nebula"].done .wk-done-steps,
+html.rd41 body .work .wk-done-steps{
+  background:transparent!important;
+  background-image:none!important;
+  border:0!important;
+  box-shadow:none!important;
+  color:#fff!important;
+  -webkit-text-fill-color:#fff!important;
+  padding:0 2px!important;
+  border-radius:0!important;
+}
+html.rd41 body .work[data-wstyle] .work-toggle,
+html.rd41 body .work[data-wstyle] .work-head button,
+html.rd41 body .work .work-caret{
+  background:transparent!important;
+  background-image:none!important;
+  border:0!important;
+  box-shadow:none!important;
+  color:#fff!important;
+}
+html.rd41 body .work[data-wstyle] .wk-done-orb,
+html.rd41 body .work[data-wstyle].done .wk-done-orb{
+  background:transparent!important;
+  background-image:none!important;
+  box-shadow:none!important;
+  color:#fff!important;
+  -webkit-text-fill-color:#fff!important;
+}
+/* phone guest: Create account must stay on screen */
+html.rd41.lz-phone #rdGuest,
+html.lz-phone .rd-guest{gap:4px!important;flex:0 0 auto!important}
+html.rd41.lz-phone #rdSignup,
+html.lz-phone #rdSignup{
+  padding:0 8px!important;
+  font-size:12px!important;
+  white-space:nowrap!important;
+}
+html.rd41.lz-phone #rdLogin,
+html.lz-phone #rdLogin{
+  padding:0 8px!important;
+  font-size:12px!important;
+  white-space:nowrap!important;
+}
+html.rd41.lz-phone #rdModelBtn{
+  font-size:12.5px!important;
+  max-width:38vw!important;
+}
+/* t241u: the finished "Worked" label also has no shaded band behind it */
+html.rd41 body .work .worked-word,
+html.rd41 body .work .worked-word *,
+html.rd41 body .work .worked-word::before,
+html.rd41 body .work .worked-word::after,
+html.rd41 body .work-head::before,
+html.rd41 body .work-head::after{
+  background:transparent!important;
+  background-image:none!important;
+  box-shadow:none!important;
+  animation:none!important;
+  -webkit-text-fill-color:currentColor!important;
+}
+html.rd41 body .work .worked-word{color:#fff!important}
+html.rd41 body .work .work-head.work-pill::before,html.rd41 body .work[data-wstyle] .work-head::before,html.rd41 body .work.done .work-head::before{content:none!important;display:none!important;background:none!important;animation:none!important}
+
+/* t244u: finished and live working labels float with no pill, band, or border */
+html.rd41 body .work,
+html.rd41 body .work.done,
+html.rd41 body .work .work-head,
+html.rd41 body .work .work-pill,
+html.rd41 body .work .work-head.work-pill,
+html.rd41 body .work[data-wstyle] .work-head,
+html.rd41 body .work .worked-word{
+  background:transparent!important;
+  background-color:transparent!important;
+  background-image:none!important;
+  border:0!important;
+  outline:0!important;
+  box-shadow:none!important;
+  border-radius:0!important;
+}
+
+/* t249u: follow-ups stretch across the answer, not small chips */
+html.rd41 .msg.bot .followup-wrap,
+html.rd41 .msg.bot .followup-chips,
+html.rd41 .followup-wrap,
+html.rd41 .followup-chips{
+  width:100%!important;
+  max-width:none!important;
+  min-width:0!important;
+  align-self:stretch!important;
+}
+html.rd41 .followup-chip,
+html.rd41 .msg .followup-chip{
+  width:100%!important;
+  max-width:none!important;
+  box-sizing:border-box!important;
+}
+
+
+/* t253u: the regular black theme stays plain black. Animated background only after the user applies one. */
+html.rd41 #bg{display:none!important}
+html.rd41.rd41-bg-on #bg{
+  display:block!important;
+  position:fixed!important;
+  inset:0!important;
+  width:100%!important;
+  height:100%!important;
+  z-index:0!important;
+  pointer-events:none!important;
+}
+html.rd41.rd41-bg-on body.bg-off #bg{display:none!important}
+html.rd41.rd41-bg-on body:not(.bg-off) .app,
+html.rd41.rd41-bg-on body:not(.bg-off) .main{
+  background:transparent!important;
+}
+
+/* t252u: custom interactive UI matches the dark app, not a separate light window */
+html.rd41 .widget-card{
+  background:#0c0c0c!important;
+  border:1px solid #2a2a2a!important;
+  border-radius:16px!important;
+  box-shadow:none!important;
+}
+html.rd41 .widget-card .wg-head{
+  background:#111!important;
+  border-bottom:1px solid #2a2a2a!important;
+  color:#fff!important;
+}
+html.rd41 .widget-card .wg-ic{color:#fff!important}
+html.rd41 .widget-card iframe{background:#0c0c0c!important}
+html.rd41 .wg-skel{background:#0c0c0c!important}

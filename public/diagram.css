@@ -1,0 +1,20 @@
+/* BUI-10 — inline diagrams (public/diagram.js) */
+.dg-card{margin:10px 0;border:1px solid rgba(0,255,156,.18);border-radius:14px;background:linear-gradient(180deg,#0b1512,#08100d);overflow:hidden;max-width:100%;box-shadow:0 6px 22px rgba(0,0,0,.25)}
+.dg-card.compact{margin:10px 0 4px;border-radius:12px}
+.dg-head{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 12px;border-bottom:1px solid rgba(0,255,156,.10);font-size:13px;color:#cfeee2}
+.dg-head b{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dg-ic{font-size:14px;line-height:1}
+.dg-dl{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);color:#9fd9c3;cursor:pointer}
+.dg-dl:hover{color:#00ff9c;border-color:rgba(0,255,156,.35)}
+.dg-body{padding:6px;display:flex;justify-content:center}
+.dg-body svg{display:block;width:100%;height:auto;max-height:440px}
+.dg-card.compact .dg-body svg{max-height:380px}
+.dg-cap{padding:0 12px 10px;font-size:12.5px;color:#9bb8ad;text-align:center}
+.dg-err{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;font-size:13px;color:#ffb4b4;background:rgba(255,80,80,.07)}
+.dg-err span{flex:1;min-width:0}
+.dg-err button{border:1px solid rgba(255,180,180,.35);background:transparent;color:#ffd0d0;border-radius:8px;padding:5px 12px;cursor:pointer;font:inherit}
+.dg-err.dg-wait{color:#bfe9d8;background:rgba(0,255,156,.05)}
+.dg-spin{flex:0 0 auto !important;width:14px;height:14px;border:2px solid rgba(0,255,156,.25);border-top-color:#00ff9c;border-radius:50%;animation:dgspin .8s linear infinite}
+@keyframes dgspin{to{transform:rotate(360deg)}}
+.qz-fig{margin:10px 0 6px}
+@media (max-width:600px){.dg-body{padding:2px}.dg-head{padding:7px 8px 7px 10px}.msg.bot .bubble > .dg-card{margin-left:-4px;margin-right:-4px}}

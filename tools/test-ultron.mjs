@@ -1,0 +1,20 @@
+import { login, BASE } from './lib.mjs';
+import fs from 'fs';
+const adm = await login('rdadmin'), usr = await login('rduser');
+const H = (t) => ({ 'content-type': 'application/json', authorization: 'Bearer ' + t });
+const chat = async (tok, text, level = 2) => { const t0 = Date.now(); const r = await fetch(BASE + '/api/chat', { method: 'POST', headers: H(tok), body: JSON.stringify({ messages: [{ role: 'user', content: text }], ultron: true, level, mode: 'auto' }) }); const j = await r.json().catch(() => ({})); return { ms: Date.now() - t0, status: r.status, model: r.headers.get('x-lz-model'), text: j.text || JSON.stringify(j).slice(0, 300) }; };
+const out = {};
+await fetch(BASE + '/api/admin/rd41/models', { method: 'POST', headers: H(adm), body: JSON.stringify({ ultronOpen: true }) });
+const a = await chat(usr, 'Remember that my secret code word is PISTACHIO-77. My name is Rd Tester. Just say OK.', 1); out.store = { ms: a.ms, model: a.model, text: a.text.slice(0, 120) };
+const q = 'What is my secret code word and my name? If you do not know, reply exactly UNKNOWN.';
+const b = await chat(adm, q, 1); out.otherUser = { leaked: /PISTACHIO/i.test(b.text), text: b.text.slice(0, 160) };
+const c = await chat(usr, q, 1); out.sameUser = { recalled: /PISTACHIO/i.test(c.text), text: c.text.slice(0, 160) };
+const mu = await (await fetch(BASE + '/api/rd41/memory', { headers: H(usr) })).json(); const ma = await (await fetch(BASE + '/api/rd41/memory', { headers: H(adm) })).json();
+out.memApi = { userHas: JSON.stringify(mu).includes('PISTACHIO'), adminHas: JSON.stringify(ma).includes('PISTACHIO') };
+out.speed = {};
+for (const [lvl, name] of [[1, 'medium'], [2, 'high'], [3, 'extra-high'], [4, 'ultra']]) { const r = await chat(usr, 'In two sentences: why is the sky blue?', lvl); out.speed[name] = r.ms; }
+const d = await chat(usr, 'Draw triangle ABC with A(0,0), B(4,0), C(1,3) and show its angles, and also graph y = x^2 - 2 with its roots marked. Explain briefly.', 2);
+out.draw = { ms: d.ms, hasLzdraw: /```lzdraw/.test(d.text) };
+fs.writeFileSync('/tmp/lzr-ultron-draw.md', d.text);
+await fetch(BASE + '/api/admin/rd41/models', { method: 'POST', headers: H(adm), body: JSON.stringify({ ultronOpen: false }) });
+console.log(JSON.stringify(out, null, 1));

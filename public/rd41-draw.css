@@ -1,0 +1,52 @@
+/* rd41 interactive drawings */
+.lzd{margin:14px 0;border:1px solid #262626;border-radius:16px;background:#0d0d0d;overflow:hidden;max-width:720px}
+.lzd-h{display:flex;align-items:center;gap:10px;padding:10px 12px 6px 14px}
+.lzd-k{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#9a9a9a;background:#1a1a1a;border:1px solid #2a2a2a;border-radius:999px;padding:2px 8px}
+.lzd-h b{font-weight:600;color:#ececec;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.lzd-sp{flex:1}
+.lzd-b{width:30px;height:30px;border-radius:9px;border:1px solid #2a2a2a;background:#151515;color:#cfcfcf;display:grid;place-items:center;cursor:pointer}
+.lzd-b:hover{background:#1f1f1f;color:#fff}
+.lzd-c{padding:0 6px}
+.lzd-svg{display:block;width:100%;height:auto;touch-action:none;user-select:none}
+.lzd-grid line{stroke:#1f1f1f;stroke-width:1}.lzd-grid.soft line{stroke:#181818}
+.lzd-ax{stroke:#4a4a4a;stroke-width:1.3}
+.lzd-tk{fill:#7d7d7d;font:11px ui-sans-serif,system-ui,sans-serif}
+.lzd-tk.len,.lzd-tk.ang{fill:#bdbdbd;font-weight:600}
+.lzd-fn{fill:none;stroke-width:2.6;stroke-linejoin:round;stroke-linecap:round}
+.lzd-pt{fill:#fff;stroke:#0d0d0d;stroke-width:2}
+.lzd-lb{fill:#fff;font:600 14px ui-sans-serif,system-ui,sans-serif;paint-order:stroke;stroke:#0d0d0d;stroke-width:4px}
+.lzd-cross{stroke:#5a5a5a;stroke-dasharray:4 4}
+.lzd-dot{stroke:#0d0d0d;stroke-width:2}
+.lzd-seg{stroke:#e8e8e8;stroke-width:2.4;stroke-linecap:round}
+.lzd-hit{stroke:transparent;stroke-width:16;cursor:help}
+.lzd-poly{fill-opacity:.1;stroke:none}
+.lzd-circ{fill:none;stroke:#8ab4ff;stroke-width:2}
+.lzd-ang{fill:none;stroke:#f2b36f;stroke-width:2}
+.lzd-grab{fill:transparent;cursor:grab}.lzd-pg:hover .lzd-pt{fill:#8ab4ff}
+.lzd-gl{stroke:#1d1d1d}
+.lzd-bar,.lzd-slice,.lzd-dotp{cursor:pointer;transition:opacity .15s}.lzd-bar:hover,.lzd-slice:hover{opacity:.8}
+.lzd-slice{stroke:#0d0d0d;stroke-width:2}
+.lzd-r{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:8px 14px 12px;border-top:1px solid #1c1c1c;min-height:40px;font-size:13px;color:#bdbdbd}
+.lzd-lg{display:inline-flex;align-items:center;gap:6px}.lzd-lg i{width:10px;height:10px;border-radius:3px;display:inline-block}.lzd-lg b{color:#fff;font-variant-numeric:tabular-nums}
+.lzd-hint{color:#6f6f6f;font-size:12px;margin-inline-start:auto}
+html.lz-phone .lzd{border-radius:14px}html.lz-phone .lzd-hint{margin-inline-start:0;width:100%}
+/* Ultron answer polish: tables */
+html.rd41 .msg.bot .bubble table,html.rd41 .msg.bot table{border-collapse:separate!important;border-spacing:0!important;border:1px solid #262626!important;border-radius:12px!important;overflow:hidden!important;background:#0d0d0d!important;font-size:14px}
+html.rd41 .msg.bot table th{background:#161616!important;color:#f2f2f2!important;font-weight:600!important;text-align:start;border-bottom:1px solid #262626!important;padding:10px 14px!important}
+html.rd41 .msg.bot table td{padding:9px 14px!important;border-bottom:1px solid #1b1b1b!important;color:#d6d6d6!important;font-variant-numeric:tabular-nums}
+html.rd41 .msg.bot table tr:last-child td{border-bottom:0!important}
+html.rd41 .msg.bot table tbody tr:hover td{background:#131313!important}
+
+.lzd-h b .katex{font-size:1em}
+.lzf-eq{padding:6px 16px 12px;font-size:1.15em;color:#f2f2f2;overflow-x:auto}
+.lzf-eq .katex-display{margin:.3em 0}
+.lzf-vars{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;padding:0 14px 12px}
+.lzf-v{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;gap:2px 10px;align-items:center;background:#131313;border:1px solid #232323;border-radius:12px;padding:8px 10px}
+.lzf-sym{grid-row:span 2;font-size:1.1em;color:#fff;min-width:22px;text-align:center}
+.lzf-nm{font-size:12px;color:#8f8f8f}
+.lzf-in{display:flex;align-items:center;gap:6px}
+.lzf-in input{width:100%;min-width:0;background:#0a0a0a;border:1px solid #2a2a2a;border-radius:8px;color:#fff;padding:6px 8px;font:inherit;font-variant-numeric:tabular-nums;outline:none}
+.lzf-in input:focus{border-color:#5a5a5a}
+.lzf-in em,.lzf-out em{font-style:normal;color:#9a9a9a;font-size:13px}
+.lzf-out{display:flex;align-items:center;gap:10px;padding:12px 16px;border-top:1px solid #1c1c1c;font-size:15px;color:#cfcfcf}
+.lzf-res{font-size:1.35em;color:#fff;font-variant-numeric:tabular-nums}

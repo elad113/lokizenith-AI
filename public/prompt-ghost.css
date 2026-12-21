@@ -1,0 +1,10 @@
+/* Prompt ghost-text autocomplete: mirror overlay over the chat prompt textarea.
+   Typed text renders transparent in the mirror; only the gray completion shows. */
+.pg-mirror{
+  position:absolute;z-index:30;display:none;pointer-events:none;
+  overflow:hidden;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;
+  background:transparent;color:transparent;margin:0;
+}
+.pg-mirror .pg-pre{color:transparent}
+.pg-mirror .pg-ghost{color:#6f6f6f;opacity:.85;unicode-bidi:plaintext}
+@media (prefers-color-scheme:light){.pg-mirror .pg-ghost{color:#9a9a9a}}

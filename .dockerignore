@@ -10,3 +10,7 @@ android
 bun.lock
 src/**/*.test.ts
 src/**/*.test.tsx
+.env
+
+.env.live
+.env.local

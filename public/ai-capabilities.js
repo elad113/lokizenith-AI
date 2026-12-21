@@ -1,6 +1,6 @@
 /* ==========================================================================
    LOKIZENITH AI — INTERACTIVE AI CAPABILITIES SUITE
-   1. Live Website / URL Intelligence Reader (/url) — Gemini urlContext
+   1. Live Website / URL Intelligence Reader (/url) — live page reading
    2. Interactive 3D Flip Study Flashcards (/flashcards)
    3. Interactive Multi-Mode SVG Data Chart (/chart — Bar / Line / Donut)
    4. Weighted Decision Matrix & Pros/Cons Planner (/decide)

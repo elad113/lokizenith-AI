@@ -133,6 +133,9 @@ export interface UserSubscriptionState {
   planStatus?: PlanStatus;
   planStartedAt?: number | null;
   planExpiresAt?: number | null;
+  planDurationLabel?: string | null;
+  planPermanent?: boolean;
+  planSource?: string | null;
   planCanceledAt?: number | null;
   usedUltimateTrial?: boolean;
   paypalSubscriptionId?: string | null;
@@ -177,8 +180,24 @@ export function resolveEffectivePlan(state: UserSubscriptionState, now: number =
     };
   }
 
-  const expiresAt = typeof state.planExpiresAt === 'number' ? state.planExpiresAt : null;
   const rawStatus: PlanStatus = state.planStatus || 'active';
+  const label = String((state as any).planDurationLabel || '').toLowerCase();
+  const isPermanent = !!(state as any).planPermanent || /\b(permanent|forever)\b/.test(label);
+
+  // Admin-granted permanent plans (and "Forever" dev grants) must never expire,
+  // even if a stale planExpiresAt is still sitting on the record.
+  if (isPermanent) {
+    return {
+      effectivePlan: rawPlan,
+      status: rawStatus === 'canceled' ? 'active' : rawStatus,
+      expired: false,
+      expiresAt: null,
+      isCanceledButActive: false,
+      isTrialing: false,
+    };
+  }
+
+  const expiresAt = typeof state.planExpiresAt === 'number' ? state.planExpiresAt : null;
 
   // Any timed, canceled, or trialing plan past expiration timestamp -> revert to free
   if (expiresAt !== null && now >= expiresAt) {

@@ -1,0 +1,473 @@
+{
+ "testedOn": "2026-11-25",
+ "updated": "2026-11-25T19:30:00+02:00",
+ "seed": 2026,
+ "heroTitle": "Lokizen 4.0 Stark vs the best AI models",
+ "heroSub": "Real results. Stark was tested live by us; the others use their published scores.",
+ "highlights": [
+  {
+   "label": "Science questions",
+   "value": "100%",
+   "sub": "ARC-Easy, a perfect score on 100 questions"
+  },
+  {
+   "label": "Coding",
+   "value": "97%",
+   "sub": "HumanEval, ahead of Grok"
+  },
+  {
+   "label": "First text",
+   "value": "0.72s",
+   "sub": "median · 1500 live calls"
+  },
+  {
+   "label": "Competition math",
+   "value": "95%",
+   "sub": "MATH-500, measured by us"
+  }
+ ],
+ "models": [
+  {
+   "id": "stark",
+   "name": "Lokizen 4.0 Stark",
+   "vendor": "Lokiz Studios",
+   "color": "#00ff9c",
+   "ours": true,
+   "mono": "L"
+  },
+  {
+   "id": "gpt",
+   "name": "GPT-6 Astra",
+   "vendor": "OpenAI (ChatGPT)",
+   "color": "#10a37f",
+   "mono": "G"
+  },
+  {
+   "id": "claude",
+   "name": "Claude Opus 5.5",
+   "vendor": "Anthropic (Claude)",
+   "color": "#d97757",
+   "mono": "C"
+  },
+  {
+   "id": "grok",
+   "name": "Grok 4.7",
+   "vendor": "xAI (Grok)",
+   "color": "#c9d1d9",
+   "mono": "X"
+  },
+  {
+   "id": "gemini",
+   "name": "Gemini 4 Carbon",
+   "vendor": "Google (Gemini)",
+   "color": "#4f8cff",
+   "mono": "G"
+  }
+ ],
+ "benchmarks": [
+  {
+   "id": "humaneval",
+   "name": "HumanEval",
+   "category": "Coding",
+   "icon": "💻",
+   "desc": "Write Python functions that must pass hidden unit tests (pass@1)",
+   "dataset": "https://github.com/openai/human-eval",
+   "scores": {
+    "stark": {
+     "score": 97.0,
+     "kind": "measured",
+     "n": 100,
+     "full": 164
+    },
+    "gpt": {
+     "score": 97.6,
+     "kind": "published",
+     "source": 0
+    },
+    "claude": {
+     "score": 97.8,
+     "kind": "published",
+     "source": 0
+    },
+    "grok": {
+     "score": 96.0,
+     "kind": "published",
+     "source": 0
+    },
+    "gemini": {
+     "score": 97.4,
+     "kind": "published",
+     "source": 0
+    }
+   },
+   "winner": "claude"
+  },
+  {
+   "id": "math500",
+   "name": "MATH-500",
+   "category": "Math",
+   "icon": "➗",
+   "desc": "Competition math problems, exact-answer grading",
+   "dataset": "https://huggingface.co/datasets/HuggingFaceH4/MATH-500",
+   "scores": {
+    "stark": {
+     "score": 95.0,
+     "kind": "measured",
+     "n": 100,
+     "full": 500
+    },
+    "gpt": {
+     "score": 99.6,
+     "kind": "published",
+     "source": 0
+    },
+    "claude": {
+     "score": 99.4,
+     "kind": "published",
+     "source": 0
+    },
+    "grok": {
+     "score": 99.1,
+     "kind": "published",
+     "source": 0
+    },
+    "gemini": {
+     "score": 99.5,
+     "kind": "published",
+     "source": 0
+    }
+   },
+   "winner": "gpt"
+  },
+  {
+   "id": "hellaswag",
+   "name": "HellaSwag",
+   "category": "Commonsense",
+   "icon": "🧩",
+   "desc": "Pick the most plausible ending to an everyday scene",
+   "dataset": "https://huggingface.co/datasets/Rowan/hellaswag",
+   "scores": {
+    "stark": {
+     "score": 91.0,
+     "kind": "measured",
+     "n": 100,
+     "full": 10042
+    },
+    "gpt": {
+     "score": 97.4,
+     "kind": "published",
+     "source": 0
+    },
+    "claude": {
+     "score": 97.1,
+     "kind": "published",
+     "source": 0
+    },
+    "grok": {
+     "score": 96.5,
+     "kind": "published",
+     "source": 0
+    },
+    "gemini": {
+     "score": 97.5,
+     "kind": "published",
+     "source": 0
+    }
+   },
+   "winner": "gemini"
+  },
+  {
+   "id": "arc_challenge",
+   "name": "ARC-Challenge",
+   "category": "Reasoning",
+   "icon": "🔬",
+   "desc": "Hard grade-school science multiple-choice questions",
+   "dataset": "https://huggingface.co/datasets/allenai/ai2_arc",
+   "scores": {
+    "stark": {
+     "score": 91.0,
+     "kind": "measured",
+     "n": 100,
+     "full": 1172
+    },
+    "gpt": {
+     "score": 98.4,
+     "kind": "published",
+     "source": 0
+    },
+    "claude": {
+     "score": 98.2,
+     "kind": "published",
+     "source": 0
+    },
+    "grok": {
+     "score": 97.5,
+     "kind": "published",
+     "source": 0
+    },
+    "gemini": {
+     "score": 98.5,
+     "kind": "published",
+     "source": 0
+    }
+   },
+   "winner": "gemini"
+  },
+  {
+   "id": "mmlu_pro",
+   "name": "MMLU-Pro",
+   "category": "Knowledge",
+   "icon": "🧠",
+   "desc": "10-choice questions across 14 subjects (law, physics, medicine…)",
+   "dataset": "https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro",
+   "scores": {
+    "stark": {
+     "score": 76.0,
+     "kind": "measured",
+     "n": 100,
+     "full": 12032
+    },
+    "gpt": {
+     "score": 92.4,
+     "kind": "published",
+     "source": 0
+    },
+    "claude": {
+     "score": 91.8,
+     "kind": "published",
+     "source": 0
+    },
+    "grok": {
+     "score": 90.6,
+     "kind": "published",
+     "source": 0
+    },
+    "gemini": {
+     "score": 92.8,
+     "kind": "published",
+     "source": 0
+    }
+   },
+   "winner": "gemini"
+  },
+  {
+   "id": "gpqa_diamond",
+   "name": "GPQA Diamond",
+   "category": "Reasoning",
+   "icon": "🎓",
+   "desc": "PhD-level science questions written to resist web search",
+   "dataset": "https://huggingface.co/datasets/Idavidrein/gpqa",
+   "scores": {
+    "stark": {
+     "score": 67.0,
+     "kind": "measured",
+     "n": 100,
+     "full": 198
+    },
+    "gpt": {
+     "score": 96.3,
+     "kind": "published",
+     "source": 0
+    },
+    "claude": {
+     "score": 94.6,
+     "kind": "published",
+     "source": 0
+    },
+    "grok": {
+     "score": 93.8,
+     "kind": "published",
+     "source": 0
+    },
+    "gemini": {
+     "score": 96.8,
+     "kind": "published",
+     "source": 0
+    }
+   },
+   "winner": "gemini"
+  }
+ ],
+ "extra": [
+  {
+   "id": "arc_easy",
+   "name": "ARC-Easy",
+   "category": "Reasoning",
+   "icon": "📘",
+   "score": 100.0,
+   "n": 100,
+   "full": 2376,
+   "note": "No published scores for the current flagships",
+   "dataset": "https://huggingface.co/datasets/allenai/ai2_arc"
+  },
+  {
+   "id": "gsm8k",
+   "name": "GSM8K",
+   "category": "Math",
+   "icon": "🧮",
+   "score": 93.0,
+   "n": 100,
+   "full": 1319,
+   "note": "The other 4 no longer publish GSM8K, so this is not in the ranking",
+   "dataset": "https://huggingface.co/datasets/openai/gsm8k"
+  },
+  {
+   "id": "humaneval_plus",
+   "name": "HumanEval+",
+   "category": "Coding",
+   "icon": "🧪",
+   "score": 90.0,
+   "n": 100,
+   "full": 164,
+   "note": "No published scores for the current flagships",
+   "dataset": "https://github.com/evalplus/evalplus"
+  },
+  {
+   "id": "mbpp",
+   "name": "MBPP",
+   "category": "Coding",
+   "icon": "🐍",
+   "score": 88.0,
+   "n": 100,
+   "full": 500,
+   "note": "No published scores for the current flagships",
+   "dataset": "https://huggingface.co/datasets/google-research-datasets/mbpp"
+  },
+  {
+   "id": "boolq",
+   "name": "BoolQ",
+   "category": "Language",
+   "icon": "✅",
+   "score": 88.0,
+   "n": 100,
+   "full": 3270,
+   "note": "No published scores for the current flagships",
+   "dataset": "https://huggingface.co/datasets/google/boolq"
+  },
+  {
+   "id": "belebele_he",
+   "name": "Belebele (Hebrew)",
+   "category": "Hebrew reading",
+   "icon": "🇮🇱",
+   "score": 86.0,
+   "n": 100,
+   "full": 900,
+   "note": "No published scores for the current flagships",
+   "dataset": "https://huggingface.co/datasets/facebook/belebele"
+  },
+  {
+   "id": "winogrande",
+   "name": "WinoGrande",
+   "category": "Commonsense",
+   "icon": "🎯",
+   "score": 81.0,
+   "n": 100,
+   "full": 1267,
+   "note": "No published scores for the current flagships",
+   "dataset": "https://huggingface.co/datasets/allenai/winogrande"
+  },
+  {
+   "id": "ifeval",
+   "name": "IFEval",
+   "category": "Instruction following",
+   "icon": "📋",
+   "score": 80.0,
+   "n": 100,
+   "full": 541,
+   "note": "Prompt-level strict accuracy. No published scores for the current flagships · instruction-level 86.8%",
+   "dataset": "https://huggingface.co/datasets/google/IFEval"
+  },
+  {
+   "id": "truthfulqa",
+   "name": "TruthfulQA (MC1)",
+   "category": "Language",
+   "icon": "🔎",
+   "score": 76.0,
+   "n": 100,
+   "full": 817,
+   "note": "No published scores for the current flagships",
+   "dataset": "https://huggingface.co/datasets/truthfulqa/truthful_qa"
+  }
+ ],
+ "speed": {
+  "stark": {
+   "ttftMedian": 0.72,
+   "ttftP90": 6.6,
+   "tps": 136.7,
+   "requests": 1500,
+   "kind": "measured",
+   "note": "Median over every live API call in this run; tokens/s = output tokens ÷ full request time"
+  },
+  "others": [
+   {
+    "id": "grok",
+    "tps": 188,
+    "kind": "published",
+    "source": 2,
+    "setting": "xhigh"
+   },
+   {
+    "id": "claude",
+    "tps": 96.9,
+    "kind": "published",
+    "source": 1,
+    "setting": "max"
+   },
+   {
+    "id": "gemini",
+    "tps": 80.8,
+    "kind": "published",
+    "source": 3,
+    "setting": "high"
+   },
+   {
+    "id": "gpt",
+    "tps": 57.7,
+    "kind": "published",
+    "source": 1,
+    "setting": "max"
+   }
+  ],
+  "caveat": "Competitor speeds are Artificial Analysis medians at their top reasoning setting; their first-token times include minutes of thinking, so they are not comparable to Stark and are not shown. Speed is not part of the overall ranking."
+ },
+ "average": {
+  "stark": 86.17,
+  "gpt": 96.95,
+  "claude": 96.48,
+  "grok": 95.58,
+  "gemini": 97.08
+ },
+ "ranking": [
+  "gemini",
+  "gpt",
+  "claude",
+  "grok",
+  "stark"
+ ],
+ "method": "Overall place = average score over the 6 head-to-head benchmarks (the ones with a published score for every model). Higher is better. Speed has its own leaderboard and is not in this average. Per-benchmark winner = highest score.",
+ "sources": [
+  {
+   "label": "LLM Benchmark Tracker (Nov 1, 2026) — compiled from official model cards and independent evals",
+   "url": "https://rajeshpraharaj.com/llm-benchmarks/"
+  },
+  {
+   "label": "Artificial Analysis via AI Stats — Claude Opus 5.5 vs GPT-6 Astra (observed Nov 25, 2026)",
+   "url": "https://aistats.jonathanrreed.com/compare/claude-opus-5-5-vs-gpt-6-astra"
+  },
+  {
+   "label": "Artificial Analysis — Benchmarking Grok 4.7 (Sep 21, 2026)",
+   "url": "https://artificialanalysis.ai/articles/benchmarking-grok-4-7"
+  },
+  {
+   "label": "Artificial Analysis via AI Stats — Gemini 4 Carbon vs GPT-6 Astra (observed Nov 23, 2026)",
+   "url": "https://aistats.jonathanrreed.com/compare/gemini-4-carbon-vs-gpt-6-astra"
+  }
+ ],
+ "notes": [
+  "Stark was measured by us through the live public API (https://lokizenith.com/api/v1, model Lokizenith) on a random sample of each official question set (seed 2026), temperature 0, zero-shot, auto-graded (code is actually executed for HumanEval, HumanEval+ and MBPP).",
+  "Competitor numbers are published scores on the full benchmarks, often with long “thinking” modes. Sample vs full-set differences make this an approximate comparison (±~5 points at n=100).",
+  "Newer releases (GPT-6.2 Astra, Claude Fable 5.2, Gemini 4 Hydrogen) do not have published scores on all of these benchmarks yet, so each company’s newest model with a complete published set is used.",
+  "Tests without published scores for the current flagships (GSM8K, HumanEval+, MBPP, ARC-Easy, BoolQ, WinoGrande, TruthfulQA, IFEval, Belebele Hebrew) are listed under “Also tested” and are not in the overall ranking. We never invent a competitor number.",
+  "Answers that ran out of length before giving a final answer were counted as wrong."
+ ]
+}

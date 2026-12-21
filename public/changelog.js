@@ -9,6 +9,74 @@
 'use strict';
 const TODAY_ISO = new Date().toISOString().slice(0, 10);
 const CHANGELOG = [
+  {version:'3.1', date: '2026-12-16', title:'A brand-new dark design, a new model picker, and Ultron 4.1 (preview for admins)',
+   new:[
+     'A completely new look: near-black and dark gray, clean white text, new fonts, and no more neon or animated grid by default',
+     'New sidebar with Lokichats at the top. Click it to switch to LokiCode. Below it: New chat, More, Space, Images and Settings, then your chats',
+     'More opens a full page of every Lokizenith page as rounded tiles, each with its own custom-drawn icon, with search',
+     'New model button at the top, for example Lokizen 4.0 Stark auto. It opens a small menu with Model, Thinking and Answer length, each with its own list',
+     'Thinking and Answer length now default to Auto, which picks the right depth and length for each message',
+     'Ultron 4.1 appears in the model list. Admins can use it now; everyone else sees it locked with Coming soon',
+     'Lokizen 4.0 Stark is now the default model and has no hourly limit',
+     'White Log in and Create account buttons in the top bar. The sign-in page is redesigned and opens on Create account',
+     'Settings redesigned with every setting kept, custom icons for every tab, and a new Site design option to switch back to the classic theme and background',
+     'The site detects phone or computer and shows a layout made for each: a full-screen sidebar, tab strip in Settings, and a picker that fits the screen',
+     'Emoji icons across the interface are replaced with custom-drawn icons',
+     'Admins get the Admin button in the top bar; every other top-bar button moved to the sidebar, More, or the profile menu',
+     'Rewind 1.5 upgrade: every image prompt now gets a realism and detail booster (natural lighting, real textures, sharp focus) unless you ask for a style like cartoon or logo, and the fast engines run more refinement steps for cleaner, more realistic images',
+     'Voice messages: tap the microphone to record. A live waveform moves with your voice, the send button becomes Stop, and you can play the clip before sending. It arrives as a voice-message bubble with a waveform, length, play and pause, and a moving progress bar. The AI understands what you said and answers it',
+     'Ultron 4.1 (admins): private long-term memory for each user, a built-in science library (electrical engineering, physics, mathematics, geometry, mechanics and chemistry), interactive graphs, charts and geometry with labeled points you can drag, and live formula calculators inside answers',
+     'Math and physics symbols render as real formulas everywhere: fractions, roots, vectors, integrals, sums, Greek letters and units',
+     'Images you create in chat are collected in Images and in Space',
+     'Follow-up suggestions are a clean list under the answer, and the working indicator is plain black and white',
+     'The site opens straight into the app: no intro popup and no Click to enter screen'
+   ],
+   fixed:[
+     'On phones, the sidebar let the page behind it show through',
+     'On phones, the Answer length list covered the message box',
+     'A stray Choose box that appeared in the top-left corner of the model menu',
+     'Google sign-in no longer shows the terms popup before an account exists; terms appear only after a new account is created',
+     'Special answer blocks (drawings, formula cards, charts) never show raw code or data; if one cannot be drawn, a readable version appears instead',
+     'Requests to draw a graph or geometry figure no longer get sent to the image generator',
+     'LokiLessons on phones: chapters and tools wrap instead of being cut off'
+   ],
+   changed:[
+     'The old design is still available: Settings, Appearance, Site design, Classic'
+   ]
+  },
+  {version:'3.0', date: '2026-11-25', title:'Stability, Support, a remade Account page, legal pages, chess Impossible, and accounts that last',
+   new:[
+     'Introducing Lokizen 4 Stark: a long article (also as a first-visit popup) with the launch film, what the model can do, Rewind 1.5, LokiCode, files, the API, EurekaWorld, and interactive scores — open it from the top of Updates',
+     'A new colorful, animated placeholder while Rewind 1.5 creates an image',
+     'Updates has a View Benchmarks button above the changelog: a redesigned comparison of Lokizen 4.0 Stark against GPT, Claude, Grok and Gemini, with more tests, a speed leaderboard, and a final 1st–5th ranking. Stark was tested live on real questions; the others use published scores',
+     'Create Account now opens the Terms and Privacy consent on top of the sign-in card, so it no longer looks frozen. Log out is instant. An email added at sign-up is saved as pending until you click Confirm email in the message from Lokizenith Support',
+     'Accounts are stored permanently in the admin users list, update live, and survive site updates. The users list is the same on every device',
+     'A rebuilt Command Suite admin panel: organized modules, live user updates, a more comfortable layout on phones, and clearer tools for plans, sessions, codes and logs',
+     'Huge, numbered Terms of Service and Privacy Policy, linked from the sidebar, Settings, and sign-up — not only from Create Account',
+     'Create Account now opens a consent popup: open Terms and Privacy, tick accept, then continue. Your acceptance is saved on the account',
+     'Optional email on sign-up. You can continue with just a username and password',
+     'Forgot password: enter your username and, if the account has a confirmed email, Lokizenith Support sends a branded reset email with a green Reset password button to lokizenith.com/reset. The link lasts 30 minutes and works once',
+     'Settings → Account remade as organized green cards: profile header with avatar, username and plan tag; email status; code-verified username, password and email changes; sessions and devices; terms acceptance; Log out; and a danger zone. Built for phones, with light motion',
+     'Talk to Support from a new top-bar button with a headphones icon, next to Quick. Choose a category and problem, describe it, and get a ticket number. A named support agent replies in 2–10 minutes the first time, then in 1–5 minutes, 24/7. Tickets and statuses stay in the Support panel, and you or support can close them. Opening a ticket, every reply, and status changes are emailed in one Gmail thread from Lokizenith Support if the account has a confirmed email; you can reply to that email and it lands in the ticket at the same time. Otherwise a note in Support asks you to add one, and tickets still work on the site',
+     'Changing your username, password, or email opens a floating 6-digit code window. A fresh code is emailed immediately, lasts 10 minutes, and is only valid for that request. The boxes auto-advance, accept paste, and show a countdown, Resend code (30s cooldown, new code replaces the old), and clear errors for a wrong or expired code, with a try limit',
+     'Chess remade: smoother board, less lag (the engine runs in a background worker), and an Impossible level powered by a full chess engine that searches millions of positions after your move',
+     'The AI can visit websites, read the page, follow links and submit forms (private and internal addresses are blocked)',
+     'Routines, richer weather, quiz timers and points, 8 chat-bubble styles, 8 working styles, and new animated backgrounds from earlier today stay in this build',
+     'Dev code eureka: 6 months of Ultimate, twice in total, blocked if you already have a subscription'
+   ],
+   fixed:[
+     'Site-wide "Service Unavailable" freezes caused by the server waiting on database writes — saves now run in the background',
+     'A later update that hid the top-bar buttons, froze clicks, and could open the site on an account you do not control — sign-in now never uses a cached response or a guessed session, and the account menu, Invite, and notifications stay in the top bar',
+     'Updates no longer sign people out; only you or an admin ending a session does that',
+     'Permanent admin-granted plans no longer expire, and the PERMANENT tag shows on every device',
+     'An account disappearing from the admin users list — implicit database deletes are blocked; only a deliberate admin delete can remove an account',
+     'Provider names removed from the chat, LokiCode, the changelog and search labels'
+   ],
+   changed:[
+     'Web search uses many more sources; Wikipedia is limited and ranked lower',
+     'File analysis is much stronger, with table-aware CSV, longer PDFs and a document outline',
+     'Fera and Stark know who they are and know about Lokiz Studios'
+   ]},
   {version:'2.8', date: '2026-11-20', title:'Computer use, Screen share and better voice calls in the Windows app (v1.1.0)',
    new:[
      'Computer use (Windows app): type @ and pick Computer use, then say what you want done. Lokizenith takes control of your PC with its own blue mouse and keyboard. A blue "Lokizenith is in control" banner appears, and it sees your screen live. It clicks, types, scrolls, opens apps and websites, and keeps going until the task is done or you press Stop',
@@ -32,7 +100,7 @@ const CHANGELOG = [
   {version:'2.7.1', date: '2026-11-19', title:'Much faster answers, Stability fix, Plugins, fast Vision, Download App, Turbo, and verified LokiCode',
    new:[
      'Settings → Plugins with 12 plugins (Gmail, Google Calendar, Google Drive, GitHub, Spotify, Discord, Dropbox, Todoist, Notion, Slack, plus Weather and Wikipedia). Each has its official logo and name, a Connect button that opens a real authorization page, and @ in chat to use a connected plugin. Tokens are stored encrypted per user on the server, with refresh and Disconnect. Write actions (send email, create an issue, post a message) ask you to confirm first. Weather and Wikipedia work immediately with no account',
-     'Photo and file analysis rebuilt for speed: images are compressed on your device, uploaded in parallel, and answered in about a second by a first-token race between Groq vision and Gemini Flash-Lite, with results cached by hash',
+     'Photo and file analysis rebuilt for speed: images are compressed on your device, uploaded in parallel, and answered in about a second by a first-token race across Lokizenith vision models, with results cached by hash',
      'Video upload and analysis: attach an MP4 or WebM clip — Lokizenith grabs scene-change keyframes, transcribes the audio, and explains what happens on a timeline',
      'Multi-photo answers (up to 10 at once): each photo is labeled Photo 1, Photo 2, … with its own section, then a comparison and summary, plus tray tools for OCR, compare, alt text, and asking about a region',
      'In this release (shipping alongside this update): Settings → Plugins with at least 8 real, wired plugins including Gmail and GitHub — each with its logo and name, a Connect button that opens a real authorization page, and @ in chat to use connected plugins',
@@ -102,7 +170,7 @@ const CHANGELOG = [
      'Updated AI knowledge base with official Lokizenith Studios creator & model architecture attribution (Elad Benczel / אלעד בנצל)'
    ],
    changed:[
-     'Turbo reasoning & flagship responses upgraded to Gemini 4 Hydrogen next-gen reasoning tiers with parallel failover for significantly higher accuracy and faster delivery',
+     'Turbo reasoning and flagship responses upgraded with next-gen reasoning tiers and parallel failover for significantly higher accuracy and faster delivery',
      'Base usage limit updated to 25,000 tokens per 6-hour cycle; valid gift codes and developer codes are now strictly private during redemption'
    ]},
   {version:'2.4', date:'2026-11-13', title:'Accounts, Live Quota, Gift/Dev Codes, Real-Time Teams & Turbo LokiCode',
@@ -211,10 +279,17 @@ function sec(cls, icon, label, list){
   return `<div class="cl-sec ${cls}"><h4>${icon} ${esc(t(label))}</h4><ul>${list.map(x => `<li dir="auto">${esc(t(x))}</li>`).join('')}</ul></div>`;
 }
 function open(){
+  ensureBenchCss();
   document.querySelectorAll('.whatsnew').forEach(el => el.remove());
   ensureModal();
   const b = document.getElementById('clBody');
-  b.innerHTML = `<p class="cl-intro">${esc(t('Every update to Lokizenith AI, from the very beginning.'))}</p><div class="cl-timeline">${CHANGELOG.map((v, i) => `
+  const he = (window.I18N && I18N.lang === 'he');
+  const launchLbl = he ? 'צפה במבחני הביצועים' : t('View Benchmarks');
+  const launchSub = he ? 'Lokizen 4.0 Stark מול מודלי ה-AI הטובים בעולם — תוצאות אמיתיות' : t('Lokizen 4.0 Stark vs the world’s best models');
+  const launchGo = he ? 'פתח' : t('Open');
+  const artLbl = 'Introducing Lokizen 4 Stark';
+  const artSub = 'The new model, Rewind 1.5, LokiCode, the API, and what it can do';
+  b.innerHTML = `<button type="button" class="si-launch" id="clOpenStark" aria-label="${artLbl}"><span class="si-launch-card"><span class="si-launch-ic">✦</span><span class="si-launch-txt"><b>${artLbl}</b><small>${artSub}</small></span><span class="si-launch-go">Read →</span></span></button><button type="button" class="bm-launch" id="clOpenBench" aria-label="${esc(launchLbl)}"><span class="bm-launch-card"><span class="bm-launch-ic">📊</span><span class="bm-launch-txt"><b>${esc(launchLbl)}</b><small dir="auto">${esc(launchSub)}</small></span><span class="bm-launch-go">${esc(launchGo)} →</span></span></button><div id="clStark" hidden></div><div id="clBench" hidden></div><div id="clUpd"><p class="cl-intro">${esc(t('Every update to Lokizenith AI, from the very beginning.'))}</p><div class="cl-timeline">${CHANGELOG.map((v, i) => `
     <article class="cl-item${i === 0 ? ' latest' : ''}" style="--d:${i * 90}ms">
       <div class="cl-dot"></div>
       <div class="cl-box">
@@ -222,9 +297,54 @@ function open(){
         <h3 dir="auto">${esc(t(v.title))}</h3>
         ${sec('n', '✨', 'New', v.new)}${sec('f', '🛠', 'Fixed', v.fixed)}${sec('c', '🔄', 'Changed', v.changed)}
       </div>
-    </article>`).join('')}</div>`;
+    </article>`).join('')}</div></div>`;
+  const openB = document.getElementById('clOpenBench');
+  if (openB) openB.onclick = () => showTab('b');
+  const openS = document.getElementById('clOpenStark');
+  if (openS) openS.onclick = () => showTab('s');
   A().openModal('changelogModal');
   localStorage.setItem('lz.seenVersion', LATEST); badge();
+}
+function ensureBenchCss(){
+  if (document.querySelector('link[href^="/benchmarks.css"]')) return;
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/benchmarks.css?v=20261125c'; document.head.appendChild(l);
+}
+function loadBench(){
+  ensureBenchCss();
+  if (window.LZBench) return Promise.resolve();
+  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/benchmarks.js?v=20261125c'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+}
+function setClTitle(k){
+  const h = document.querySelector('#changelogModal .modal-head h2');
+  const he = (window.I18N && I18N.lang === 'he');
+  if (h) h.textContent = k === 'b' ? (he ? '📊 מבחני ביצועים' : '📊 ' + t('Benchmarks')) : k === 's' ? '✦ Introducing Lokizen 4 Stark' : ('🗒 ' + t('Changelog'));
+}
+function showTab(k){
+  const b = document.getElementById('clBody'); if (!b) return;
+  const u = document.getElementById('clUpd'), bm = document.getElementById('clBench'), st = document.getElementById('clStark');
+  const gate = document.getElementById('clOpenBench');
+  const art = document.getElementById('clOpenStark');
+  if (u) u.hidden = k !== 'u';
+  if (bm) bm.hidden = k !== 'b';
+  if (st) st.hidden = k !== 's';
+  if (gate) gate.hidden = k !== 'u';
+  if (art) art.hidden = k !== 'u';
+  setClTitle(k);
+  if (k === 's' && st && !st.dataset.done){
+    st.dataset.done = '1';
+    if (window.StarkArticle) StarkArticle.mount(st);
+    else st.textContent = 'Could not load the article.';
+    const back = document.createElement('button');
+    back.type = 'button'; back.className = 'bm-launch'; back.style.margin = '0 0 16px';
+    back.innerHTML = '<span class="bm-launch-card"><span class="bm-launch-txt"><b>← Back to Updates</b></span></span>';
+    back.onclick = () => showTab('u');
+    st.prepend(back);
+  }
+  if (k === 'b' && bm && !bm.dataset.done){
+    bm.dataset.done = '1';
+    loadBench().then(() => window.LZBench.render(bm, {onBack(){ showTab('u'); }})).catch(() => { bm.dataset.done = ''; bm.textContent = 'Could not load benchmarks.'; });
+  }
+  b.scrollTop = 0;
 }
 function badge(){ const b = document.getElementById('openChangelog'); if (b) b.classList.toggle('has-new', seen() !== LATEST); }
 function init(){
@@ -235,7 +355,7 @@ function init(){
     setTimeout(() => {
       if (seen() === LATEST || document.querySelector('#changelogModal:not([hidden])')) return;
       const tt = document.createElement('div'); tt.className = 'whatsnew';
-      tt.innerHTML = `<span class="wn-ic">🎉</span><span><b>${esc(t("What's new in"))} v${LATEST}</b><small dir="auto">${esc(t(CHANGELOG[0].title))}</small></span><button class="btn-primary">${esc(t('See updates'))}</button><button class="wn-x" aria-label="Dismiss">✕</button>`;
+      tt.innerHTML = `<span class="wn-ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.9L19 9.7l-4.9 1.8L12 16.4l-1.8-4.9L5 9.7l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span><span><b>${esc(t("What's new in"))} v${LATEST}</b><small dir="auto">${esc(t(CHANGELOG[0].title))}</small></span><button class="btn-primary">${esc(t('See updates'))}</button><button class="wn-x" aria-label="Dismiss">✕</button>`;
       document.body.appendChild(tt);
       const close = () => { tt.classList.add('out'); setTimeout(() => tt.remove(), 400); };
       tt.querySelector('.btn-primary').onclick = () => { close(); open(); };
@@ -277,6 +397,6 @@ function recordUpdateForToday(patch = {}){
   CHANGELOG.unshift(created);
   return created;
 }
-window.Changelog = {open, CHANGELOG, LATEST, recordUpdateForToday};
+window.Changelog = {open, CHANGELOG, LATEST, recordUpdateForToday, openBenchmarks(){ open(); showTab('b'); }};
 init();
 })();

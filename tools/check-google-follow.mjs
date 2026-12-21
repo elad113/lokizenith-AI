@@ -1,0 +1,24 @@
+import { chromium } from 'playwright-core';
+const exe = '/usr/bin/google-chrome';
+const browser = await chromium.launch({ executablePath: exe, args: ['--no-sandbox'] });
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const page = await ctx.newPage();
+await page.goto('http://localhost:3000/', { waitUntil: 'load', timeout: 60000 });
+await page.waitForTimeout(2500);
+const create = page.getByRole('button', { name: /create account/i }).first();
+if (await create.count()) await create.click().catch(()=>{});
+await page.waitForTimeout(800);
+const popupPromise = page.waitForEvent('popup', { timeout: 8000 }).catch(() => null);
+const g = page.locator('#googleAuthBtn');
+console.log('google btn', await g.count(), await g.isVisible().catch(()=>false));
+await g.click({ timeout: 4000 }).catch(e => console.log('gclick', e.message));
+await page.waitForTimeout(1500);
+const consentVisible = await page.evaluate(() => {
+  const el = document.querySelector('#lzConsentModal');
+  return !!(el && !el.hidden && getComputedStyle(el).display !== 'none');
+});
+const popup = await popupPromise;
+console.log(JSON.stringify({ consentVisibleRightAfterGoogleClick: consentVisible, popupOpened: !!popup, popupUrl: popup ? popup.url().slice(0, 120) : null }));
+await page.screenshot({ path: '/tmp/lztest-shot/google-click.png' });
+if (popup) await popup.close().catch(()=>{});
+await browser.close();

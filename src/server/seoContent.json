@@ -1,0 +1,1150 @@
+[
+ {
+  "slug": "stark",
+  "name": "Lokizen 4.0 Stark",
+  "he_name": "לוקיזן 4.0 סטארק",
+  "cat": "Models",
+  "title": "Lokizen 4.0 Stark (Stark AI): the chat model in Loki AI",
+  "desc": "Lokizen 4.0 Stark, also called Stark AI, is the AI chat model inside Loki AI (Lokizenith AI): instant answers, long structured replies, file analysis, Hebrew and English, and answers that become tables, charts and small apps.",
+  "h1": "Lokizen 4.0 Stark",
+  "lead": "Lokizen 4.0 Stark, also called Stark AI or Stark, is the flagship chat model of Loki AI (Lokizenith AI), built by Lokiz Studios. It answers quickly when a question is easy, thinks longer when it is hard, and turns replies into things you can use: tables, charts, calculators and working code.",
+  "he": "לוקיזן 4.0 סטארק (Lokizen 4.0 Stark) הוא מודל הצ׳אט של Lokizenith AI (לוקיזניט): תשובות מהירות בעברית ובאנגלית, ניתוח קבצים ותשובות ארוכות ומובנות.",
+  "sections": [
+   {
+    "h": "What Lokizen 4.0 Stark can do",
+    "p": [
+     "Pick Lokizen 4.0 Stark in the model menu at the top of the chat and ask anything: plan a launch, explain a school topic, draft an email or a contract, write a story, or review a spreadsheet. In Lokiz Studios tests through the live API in November 2026, the median time to the first words of an answer was about 0.72 seconds.",
+     "When you choose the Detailed or Long answer length, Stark keeps going instead of stopping early. Long mode can write up to about 4,500 words and continues automatically if a reply is cut off."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Answers that behave like apps",
+    "p": [
+     "Stark can answer with rich interface elements right in the chat: tables, charts, comparison cards, calculators and mind maps. A schedule can be a table, a price list can be a live card, and a first version of a program can be a code block you open in LokiCode."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Files, languages and tools",
+    "p": [],
+    "ul": [
+     "Reads PDFs, spreadsheets, Word documents, scans and images that you drop into the chat",
+     "Fluent in English and Hebrew and able to switch between them in one conversation; the site itself is available in English, Hebrew and Arabic",
+     "Works with LokiCode, Lokizen Sites, Rewind 1.5 images, web search, voice and the Lokizenith API"
+    ]
+   },
+   {
+    "h": "Limits, stated honestly",
+    "p": [
+     "Stark is a helpful assistant, not an authority. It can be wrong, especially about recent events or private details, so check anything important. In the public comparison inside the app, Lokiz Studios reports that Stark is not first overall: its strengths are speed, coding and the tests listed on the benchmarks page."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "What is Lokizen 4.0 Stark?",
+    "It is the AI chat model inside Loki AI (Lokizenith AI), also called Stark AI, made by Lokiz Studios, and it also powers LokiCode."
+   ],
+   [
+    "Is Lokizen 4.0 Stark free?",
+    "Lokizenith AI has a Loki Free plan with a limited Stark allowance. Loki Pro and Loki Ultimate raise the limits."
+   ],
+   [
+    "Does it work in Hebrew?",
+    "Yes. Stark answers in Hebrew and English, and the Lokizenith interface is available in Hebrew, English and Arabic."
+   ]
+  ],
+  "hash": "",
+  "img": "/media/lokizen-4-0-stark.webp",
+  "appcat": "BusinessApplication",
+  "cta": "Chat with Stark"
+ },
+ {
+  "slug": "lokicode",
+  "name": "LokiCode",
+  "he_name": "לוקיקוד",
+  "cat": "Build",
+  "title": "LokiCode: AI coding studio for 11 languages | Lokizenith AI",
+  "desc": "LokiCode by Lokizenith AI writes code from a description in 11 languages (Python, JavaScript, Rust, Go, C++ and more), edits existing code and runs it in a live compiler, powered by Lokizen 4.0 Stark.",
+  "h1": "LokiCode: the AI coding studio in Lokizenith AI",
+  "lead": "LokiCode is the coding studio inside Lokizenith AI. Describe a program in plain language, choose a language, and Lokizen 4.0 Stark writes it, streams it to you as it is written, and lets you run it in a live compiler.",
+  "he": "לוקיקוד (LokiCode) הוא סטודיו הקוד של Lokizenith AI: כותבים מה רוצים, בוחרים שפה, ומקבלים קוד שאפשר להריץ במהדר חי.",
+  "sections": [
+   {
+    "h": "11 programming languages",
+    "p": [
+     "LokiCode supports Python, Java, LSL (Second Life), JavaScript, TypeScript, HTML/CSS, C++, C#, MATLAB, Rust and Go. Switching language changes syntax highlighting, example ideas, templates and the runner."
+    ],
+    "ul": []
+   },
+   {
+    "h": "New code or edit existing code",
+    "p": [
+     "Use New Code to generate a program from scratch and save it as a new snippet in your history, or Edit Existing Code to modify, extend or delete parts of the code you already have. Every result can be run in the live compiler without leaving the page."
+    ],
+    "ul": []
+   },
+   {
+    "h": "More than a text box",
+    "p": [],
+    "ul": [
+     "Attach screenshots of errors, compiler dialogs or a design example and let LokiCode read them",
+     "AI Ideas button refreshes example prompts for the language you are using",
+     "Team collaboration so teammates can see generated code sync live",
+     "Specialist support for LSL2, the Second Life scripting language, with its own compiler and simulator"
+    ]
+   },
+   {
+    "h": "How to start",
+    "p": [
+     "Open LokiCode from the sidebar of Lokizenith AI, pick a language, type what the program should do and press generate. The free plan includes a limited number of LokiCode generations that reset over time; Pro and Ultimate raise the limit."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "What is LokiCode?",
+    "LokiCode is the AI coding studio in Lokizenith AI, made by Lokiz Studios. It generates, edits and runs code in 11 languages."
+   ],
+   [
+    "Which languages does LokiCode support?",
+    "Python, Java, LSL, JavaScript, TypeScript, HTML/CSS, C++, C#, MATLAB, Rust and Go."
+   ],
+   [
+    "Which model powers LokiCode?",
+    "Lokizen 4.0 Stark."
+   ]
+  ],
+  "hash": "code",
+  "img": "/media/lokicode-lsl-coding.webp",
+  "appcat": "DeveloperApplication",
+  "cta": "Open LokiCode"
+ },
+ {
+  "slug": "sites",
+  "name": "Lokizen Sites",
+  "he_name": "לוקיזן סייטס",
+  "cat": "Build",
+  "title": "Lokizen Sites: AI website builder with Fast, Regular and Max modes",
+  "desc": "Lokizen Sites builds multi-file websites from a description or a pasted link, in Fast, Regular or Max mode, with live preview, version history and one-click publishing on lokizenith.com.",
+  "h1": "Lokizen Sites: build and publish a website with AI",
+  "lead": "Lokizen Sites is the website builder inside Lokizenith AI. Describe the site you want, or paste the link of a site to copy, and Lokizen Sites writes a real multi-file website, checks it in a browser, shows a live preview and publishes it at lokizenith.com/sites.",
+  "he": "לוקיזן סייטס (Lokizen Sites) בונה אתרים עם AI: מתארים אתר או מדביקים קישור, ומקבלים אתר מלא עם תצוגה מקדימה ופרסום.",
+  "sections": [
+   {
+    "h": "Three speeds: Fast, Regular and Max",
+    "p": [],
+    "ul": [
+     "Fast: about 1 to 3 minutes and roughly 1,200 to 2,500 lines of code",
+     "Regular: about 5 to 7 minutes and roughly 4,000 to 12,000 lines, with more time spent on design and checking",
+     "Max: about 8 to 10 minutes and roughly 10,000 to 40,000 lines across many files"
+    ]
+   },
+   {
+    "h": "Describe it, or clone it",
+    "p": [
+     "Type what the site is for, or use the Clone a site tab and paste an address such as a company homepage. Lokizen Sites captures the page safely, rebuilds its look and structure as files you own, and lets you add your own notes. An ideas button refreshes suggestions when you do not know what to build."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Preview, edit, undo and publish",
+    "p": [
+     "Every build opens in a live preview. You can edit files, ask for changes in chat, undo the last change or restore an earlier version, duplicate a project, download it as a .zip, and publish it to a public address under lokizenith.com/sites. Published sites run in a sandbox that cannot read your Lokizenith account."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "What is Lokizen Sites?",
+    "The AI website builder in Lokizenith AI. It builds, previews and publishes websites from a description or a link."
+   ],
+   [
+    "Which mode makes the biggest site?",
+    "Max, which aims for 10,000 to 40,000 lines and takes about 8 to 10 minutes."
+   ],
+   [
+    "Can I download my site?",
+    "Yes. Every project can be downloaded as a .zip file."
+   ]
+  ],
+  "hash": "sites",
+  "img": "/media/lokizen-sites-website-builder.webp",
+  "appcat": "DesignApplication",
+  "cta": "Open Lokizen Sites"
+ },
+ {
+  "slug": "lessons",
+  "name": "LokiLessons",
+  "he_name": "לוקי-לסונס",
+  "cat": "Learn",
+  "title": "LokiLessons: interactive AI study studio and tutor | Lokizenith AI",
+  "desc": "LokiLessons is the interactive AI study center in Lokizenith AI: tests with four question types, 3D flashcards, guided lessons, concept maps and study plans for school subjects in Hebrew, English and Arabic.",
+  "h1": "LokiLessons: interactive AI study studio",
+  "lead": "LokiLessons is the study center inside Lokizenith AI: a personal AI tutor that explains a topic, tests you on it and helps you practise what you got wrong, for the main school subjects.",
+  "he": "לוקי-לסונס (LokiLessons) הוא מרכז לימוד אינטראקטיבי – תנ״ך, מקצועות ומבחנים: בוחנים, כרטיסיות תלת-ממד, שיעור בשלבים ותוכנית לימוד, בעברית, אנגלית וערבית.",
+  "sections": [
+   {
+    "h": "Eight school subjects",
+    "p": [],
+    "ul": [
+     "Bible / Tanakh (תנ״ך ומקרא)",
+     "Mathematics (מתמטיקה)",
+     "History (היסטוריה)",
+     "Science & Biology (מדעים וביולוגיה)",
+     "English (אנגלית)",
+     "Language & Grammar (לשון והבעה)",
+     "Literature (ספרות)",
+     "Civics & Geography (אזרחות וגאוגרפיה)"
+    ]
+   },
+   {
+    "h": "Ways to learn",
+    "p": [
+     "Ask any question or press a quick topic. Then switch to an interactive mode: Test (four question types), Deep Explain, 3D Flashcards, Summary & Mind Map, Guided Steps, Match Game, Spot the Mistake, Feynman Coach, Worked Example, Socratic Questions, Concept Map, a seven-day Study Plan, Hints mode and Review.",
+     "After a test, LokiLessons shows your score and lets you retry only the questions you missed. Diagrams for geometry, graphs, circuits and molecules are drawn inline."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Hebrew, English and Arabic",
+    "p": [
+     "The study center works in Hebrew, English and Arabic, and the interface follows the language you choose. The Hebrew name of the section is מרכז לימוד אינטראקטיבי."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "What is LokiLessons?",
+    "LokiLessons is the interactive AI study center in Lokizenith AI, made by Lokiz Studios."
+   ],
+   [
+    "Which subjects does LokiLessons cover?",
+    "Tanakh, mathematics, history, science and biology, English, language and grammar, literature, and civics and geography."
+   ],
+   [
+    "Can LokiLessons make a test?",
+    "Yes. It builds interactive tests with four question types, scores them and lets you practise the mistakes."
+   ]
+  ],
+  "hash": "lessons",
+  "img": "/media/lokilessons-study.webp",
+  "appcat": "EducationalApplication",
+  "cta": "Open LokiLessons"
+ },
+ {
+  "slug": "routines",
+  "name": "Routines",
+  "he_name": "רוטינות",
+  "cat": "Agents",
+  "title": "Routines: scheduled AI tasks that run on their own | Lokizenith AI",
+  "desc": "Routines in Lokizenith AI run an AI task for you on a schedule: describe the task, the AI understands it, set how often (hours and minutes) or an exact date and time, and switch each routine on or off.",
+  "h1": "Routines: AI tasks that run on a schedule",
+  "lead": "Routines is where Lokizenith AI does recurring work for you. Write a task in plain words, the AI analyzes what it should do, and it runs every few hours or minutes, or once at an exact date and time.",
+  "he": "רוטינות (Routines) ב-Lokizenith AI – משימות AI שרצות לבד לפי תזמון: כל כמה שעות ודקות, או פעם אחת בתאריך ושעה מדויקים.",
+  "sections": [
+   {
+    "h": "Describe the task, the AI understands it",
+    "p": [
+     "Give a routine a name and write the task, for example \"search for news about X\". The AI analyzes it and shows what it understood before you create it."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Every few hours or at an exact time",
+    "p": [
+     "Repeat a routine every set number of hours and minutes (up to 24 hours), and see when it will run next. In Schedule you pick an exact date and time for a one-time task; finished ones are removed automatically."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Switch on, off or delete",
+    "p": [
+     "Every routine and schedule has its own on/off switch and a delete button. Results arrive in a Routines chat in your Lokizenith account."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "What are Routines?",
+    "Routines are AI tasks in Lokizenith AI that run on their own on a schedule you set, like a web search every morning."
+   ],
+   [
+    "How often can a routine run?",
+    "Any interval from a few minutes up to every 24 hours, or once at an exact date and time."
+   ]
+  ],
+  "hash": "routines",
+  "img": "",
+  "appcat": "BusinessApplication",
+  "cta": "Open Routines"
+ },
+ {
+  "slug": "chat",
+  "name": "Lokizenith AI Chat",
+  "he_name": "צ׳אט לוקיזניט",
+  "cat": "Chat",
+  "title": "Loki AI chat: talk with Stark AI in Lokizenith AI",
+  "desc": "Loki AI (Lokizenith AI) chat: talk to Lokizen 4.0 Stark in Hebrew, English or Arabic, attach files, search the web, make images and code, with chat history, slash tools and plugins.",
+  "h1": "Lokizenith AI Chat",
+  "lead": "The chat is the home of Lokizenith AI. It starts every visit with a fast conversation with Lokizen 4.0 Stark, and from the same message box you can reach every other tool.",
+  "he": "צ׳אט AI של Lokizenith (לוקיזניט): שיחה בעברית, אנגלית וערבית עם לוקיזן 4.0 סטארק, עם קבצים, חיפוש ברשת, תמונות וקוד.",
+  "sections": [
+   {
+    "h": "One message box, many tools",
+    "p": [],
+    "ul": [
+     "Type / for tools and @ for connected plugins",
+     "Drop in PDFs, spreadsheets, documents and images",
+     "Ask for web answers with sources, images, video, 3D models, diagrams or presentations",
+     "Run code in the sandbox computer or open LokiCode",
+     "Formulas and equations are rendered as real math, and a built-in formula calculator answers common formulas instantly"
+    ]
+   },
+   {
+    "h": "History and settings",
+    "p": [
+     "Chats are saved in a sidebar with search and filters. You can choose answer length, theme, animated backgrounds and a custom look made with the design assistant, and the whole site runs in English, Hebrew or Arabic."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Useful extras in chat",
+    "p": [
+     "Ask for a quiz and take it in the chat, find nearby places and a route map, or start a board game against the AI. Skills let you save your own instructions that apply to every message."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "Is there a Hebrew AI chat?",
+    "Yes. Lokizenith AI chats in Hebrew, English and Arabic, and Lokizen 4.0 Stark moves between languages in the same conversation."
+   ],
+   [
+    "Do I need an account?",
+    "You can look around as a guest; an account saves your chats and unlocks more tools."
+   ]
+  ],
+  "hash": "",
+  "img": "/media/loki-ai-chat.webp",
+  "appcat": "CommunicationApplication",
+  "cta": "Start chatting"
+ },
+ {
+  "slug": "search",
+  "name": "AI Web Search",
+  "he_name": "חיפוש AI",
+  "cat": "Chat",
+  "title": "AI web search with sources and a browsing agent | Lokizenith AI",
+  "desc": "Lokizenith AI search reads many web pages in parallel, scores them for relevance and streams an answer with sources, and a Site Agent can open a website, click, fill forms and show screenshots live.",
+  "h1": "AI web search with live sources",
+  "lead": "Lokizenith AI can search the web when a question needs fresh information. It reads the top pages in parallel, scores them for relevance, and streams the findings into the chat with links to every source.",
+  "he": "חיפוש AI ברשת ב-Lokizenith: קריאת עמודים במקביל, תשובה עם מקורות וסוכן אתרים שגולש בשבילכם.",
+  "sections": [
+   {
+    "h": "Search that shows its work",
+    "p": [
+     "Search 2 gathers results from several search sources and reads up to ten pages at once. Pages are scored for how well they answer the question, and results appear while others are still loading. If the answer is not found, it refines the query and tries again until its time budget ends. Time-sensitive answers say when a source was published."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Site Agent",
+    "p": [
+     "The Site Agent is a headless browser that can visit a website, click, fill fields, navigate and take screenshots, with a live view streamed into the chat. Private and internal network addresses are blocked for safety."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "Does Lokizenith AI search the web?",
+    "Yes, for questions that need current information, and it lists the sources it used."
+   ],
+   [
+    "Can the AI browse a website for me?",
+    "Yes, the Site Agent can open a site, click and fill fields and show screenshots live in the chat."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Try AI search"
+ },
+ {
+  "slug": "voice",
+  "name": "Live Voice",
+  "he_name": "שיחה קולית",
+  "cat": "Chat",
+  "title": "Live Voice: talk to AI in Hebrew and English | Lokizenith AI",
+  "desc": "Lokizenith Live Voice is a real-time voice call with Lokizen 4.0 Stark: it detects Hebrew or English automatically, lets you interrupt at any time and offers six natural voices.",
+  "h1": "Live Voice: talk to Lokizenith AI",
+  "lead": "Live Voice turns the chat into a phone-style conversation. You speak, Lokizenith listens, and answers out loud in a natural voice.",
+  "he": "שיחה קולית חיה עם Lokizenith: מדברים בעברית או באנגלית, והמערכת מזהה את השפה אוטומטית.",
+  "sections": [
+   {
+    "h": "Built for natural conversation",
+    "p": [],
+    "ul": [
+     "Real-time voice detection that adapts to background noise",
+     "Automatic language detection for Hebrew and English",
+     "The assistant never speaks first; it waits for you",
+     "Barge-in: start talking to stop the answer immediately",
+     "Mute works at any time, and a breathing orb shows when it listens and speaks",
+     "A short filler line in your language if an answer takes more than a moment"
+    ]
+   },
+   {
+    "h": "Six voices",
+    "p": [
+     "Choose from Ara (warm and friendly), Rex (confident and clear), Eve (bright and upbeat), Leo (deep British), Sol (calm and relaxed) and Nova (crisp and modern). Hebrew replies use native Hebrew voices."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "Can I talk to Lokizenith AI in Hebrew?",
+    "Yes. Live Voice detects Hebrew or English automatically."
+   ],
+   [
+    "Can I interrupt the AI while it speaks?",
+    "Yes. Just start talking and it stops."
+   ]
+  ],
+  "hash": "",
+  "img": "/media/loki-ai-voice.webp",
+  "appcat": "WebApplication",
+  "cta": "Start a voice chat"
+ },
+ {
+  "slug": "files",
+  "name": "File Analysis",
+  "he_name": "ניתוח קבצים",
+  "cat": "Chat",
+  "title": "AI file analysis: PDF, Excel, Word and images | Lokizenith AI",
+  "desc": "Drop PDFs, spreadsheets, Word documents, slides, scans and images into Lokizenith AI chat and ask questions: Lokizen 4.0 Stark reads every page and sheet and answers in seconds.",
+  "h1": "AI file analysis for PDFs, spreadsheets and images",
+  "lead": "Drag a report, a spreadsheet or a scanned PDF into the Lokizenith AI chat and ask what matters. Lokizen 4.0 Stark reads the whole file and answers with clear next steps.",
+  "he": "ניתוח קבצים עם AI: גוררים PDF, אקסל, וורד או תמונה לצ׳אט של Lokizenith ושואלים.",
+  "sections": [
+   {
+    "h": "Supported files",
+    "p": [],
+    "ul": [
+     "Word, Excel and PowerPoint files and OpenDocument formats",
+     "PDFs, including scanned pages",
+     "CSV, JSON, ZIP archives and source code",
+     "Images, including text inside images"
+    ]
+   },
+   {
+    "h": "Several files at once",
+    "p": [
+     "You can send several files in one message, each with its own progress bar. In Lokiz Studios tests, a spreadsheet question was answered in 0.6 seconds and a 63-page PDF was searched for a fact in 2.7 seconds."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "Can Lokizenith AI read a PDF?",
+    "Yes, including scanned PDFs and images with text."
+   ],
+   [
+    "Which spreadsheet formats work?",
+    "Excel and CSV files, among others."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Analyze a file"
+ },
+ {
+  "slug": "rewind",
+  "name": "Rewind 1.5",
+  "he_name": "ריוויינד 1.5",
+  "cat": "Create",
+  "title": "Rewind 1.5: AI image generator in Lokizenith AI",
+  "desc": "Rewind 1.5 is the Lokizenith AI image model: describe any picture in chat or call the API and get a sharp image in seconds.",
+  "h1": "Rewind 1.5: AI image generation",
+  "lead": "Rewind 1.5 is the image engine of Lokizenith AI. Describe anything, such as a crystal hummingbird, a rainy Tokyo alley or a jade dragon at sunrise, and get a detailed picture, usually within a few seconds.",
+  "he": "Rewind 1.5 – יצירת תמונות עם AI ב-Lokizenith: מתארים ומקבלים תמונה.",
+  "sections": [
+   {
+    "h": "In chat and in the API",
+    "p": [
+     "Ask for an image in the chat, or create a Rewind 1.5 key in Settings and call the image endpoint at lokizenith.com/api/v1/images/generations. Images carry a Rewind 1.5 badge."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Daily allowances",
+    "p": [
+     "Every plan includes a daily image allowance; Loki Ultimate has no daily image limit."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "What is Rewind 1.5?",
+    "The image generation model inside Lokizenith AI."
+   ],
+   [
+    "Is there an image API?",
+    "Yes, with keys created in Settings."
+   ]
+  ],
+  "hash": "",
+  "img": "/media/ai-image-generation.webp",
+  "appcat": "WebApplication",
+  "cta": "Create an image"
+ },
+ {
+  "slug": "nordic",
+  "name": "Nordic 1.1",
+  "he_name": "נורדיק 1.1",
+  "cat": "Create",
+  "title": "Nordic 1.1: AI video generator | Lokizenith AI",
+  "desc": "Nordic 1.1 is the Lokizenith AI video engine: turn a text description or an image into a short generated video clip.",
+  "h1": "Nordic 1.1: AI text-to-video and image-to-video",
+  "lead": "Nordic 1.1 is the video engine in Lokizenith AI. Describe a scene, or start from an image, and receive a short generated MP4 clip.",
+  "he": "Nordic 1.1 – יצירת סרטונים עם AI מטקסט או מתמונה, ב-Lokizenith.",
+  "sections": [
+   {
+    "h": "Real generated video",
+    "p": [
+     "Every result is a genuinely generated video file, checked before it is shown. If one engine fails the request moves on to the next, and there is no fake zoomed-still fallback. Availability and speed depend on current capacity."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Text or image",
+    "p": [
+     "Use a text description, or animate a picture you made with Rewind 1.5. A colorful animated dot field shows progress while the video is created."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "What is Nordic 1.1?",
+    "The video generator inside Lokizenith AI."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Make a video"
+ },
+ {
+  "slug": "3d",
+  "name": "3D Model Generator",
+  "he_name": "מודלים תלת-ממדיים",
+  "cat": "Create",
+  "title": "AI 3D model generator with Blender export | Lokizenith AI",
+  "desc": "Describe an object in Lokizenith AI and get a 3D model: an OBJ mesh, a Blender script that exports .blend, .fbx and .glb, and an orbit viewer to inspect it.",
+  "h1": "AI 3D model generator",
+  "lead": "Lokizenith AI can design a 3D model from a description and hand you files you can use: a mesh, materials and a script for Blender.",
+  "he": "מחולל מודלים תלת-ממדיים של Lokizenith: מתארים אובייקט ומקבלים קובץ OBJ, סקריפט Blender וצופה תלת-ממד.",
+  "sections": [
+   {
+    "h": "What you get",
+    "p": [],
+    "ul": [
+     "An .obj mesh with an .mtl materials file",
+     "A Blender Python script that rebuilds the scene and exports .blend, .fbx and .glb",
+     "A .glb you can orbit in the built-in 3D viewer",
+     "A shaded preview image"
+    ]
+   },
+   {
+    "h": "How it works",
+    "p": [
+     "The AI designs the object as a set of connected parts such as boxes, spheres, cylinders, cones, tori and roofs, with sizes, positions and colors, and Lokizenith builds the files. For buildings it can add a procedural house when the plan is too thin."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "Can Lokizenith AI make 3D models?",
+    "Yes, it generates OBJ meshes, Blender scripts and GLB files."
+   ]
+  ],
+  "hash": "",
+  "img": "/media/modeled-in-3d-by-lokizen-4-0-stark.webp",
+  "appcat": "WebApplication",
+  "cta": "Make a 3D model"
+ },
+ {
+  "slug": "presentations",
+  "name": "Presentation Designer",
+  "he_name": "מצגות",
+  "cat": "Create",
+  "title": "AI presentation maker: PowerPoint decks | Lokizenith AI",
+  "desc": "Lokizenith AI Deck Designer builds a PowerPoint (.pptx) presentation from a topic, with its own palette, fonts, motif and layout for every deck.",
+  "h1": "AI presentation designer",
+  "lead": "Ask Lokizenith AI for a presentation and get a downloadable PowerPoint file. Every deck gets a custom design system derived from its topic instead of one template.",
+  "he": "מעצב מצגות AI של Lokizenith: מצגת PowerPoint עם עיצוב ייחודי לכל נושא.",
+  "sections": [
+   {
+    "h": "A design for every deck",
+    "p": [
+     "The Deck Designer picks a theme, a color palette, a font pairing and a motif for each presentation. Built-in themes include midnight, editorial, forest, sunset, corporate and ocean, with varied layouts so slides do not all look the same."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Real .pptx files",
+    "p": [
+     "Decks are generated in your browser as standard .pptx files that open in PowerPoint and other presentation apps."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "Can Lokizenith AI make a PowerPoint?",
+    "Yes, it builds .pptx presentation files."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Make a presentation"
+ },
+ {
+  "slug": "diagrams",
+  "name": "Diagrams",
+  "he_name": "דיאגרמות",
+  "cat": "Learn",
+  "title": "AI diagrams: geometry, graphs, circuits, molecules | Lokizenith AI",
+  "desc": "Lokizenith AI draws accurate labeled diagrams in the chat: geometry, graphs, vectors, molecules, reactions, free-body diagrams and circuits.",
+  "h1": "Accurate AI diagrams in chat",
+  "lead": "Lokizenith AI renders labeled diagrams directly inside chat answers and quiz questions.",
+  "he": "דיאגרמות AI של Lokizenith: גאומטריה, גרפים, מעגלים חשמליים ומולקולות.",
+  "sections": [
+   {
+    "h": "Diagram types",
+    "p": [],
+    "ul": [
+     "Geometry",
+     "Function graphs",
+     "Vectors",
+     "Molecules and reactions",
+     "Free-body force diagrams",
+     "Electric circuits",
+     "Safe custom SVG"
+    ]
+   },
+   {
+    "h": "Checked before drawing",
+    "p": [
+     "The AI writes a small description of the diagram, which is validated before it is drawn as an SVG. Hebrew labels are supported."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "Can the AI draw a circuit or a molecule?",
+    "Yes, Lokizenith draws circuits, molecules, reactions, graphs and geometry diagrams."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Draw a diagram"
+ },
+ {
+  "slug": "computer",
+  "name": "AI Computer",
+  "he_name": "מחשב AI",
+  "cat": "Agents",
+  "title": "AI computer: live terminal and sandbox | Lokizenith AI",
+  "desc": "The Lokizenith AI computer is a sandboxed machine the AI uses to run commands and code, with a live terminal, files you can download and a stop button.",
+  "h1": "The AI computer: a live terminal for Lokizenith AI",
+  "lead": "Ask Lokizenith AI to run a command, execute a script or process files, and it works on a sandboxed computer while you watch a live terminal.",
+  "he": "מחשב ה-AI של Lokizenith: מסוף חי, קבצים להורדה וכפתור עצירה.",
+  "sections": [
+   {
+    "h": "How to start it",
+    "p": [
+     "Type /terminal, /computer or /sandbox, or ask in plain words to run a command, script or program in the terminal. Hebrew requests work too."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Live terminal and files",
+    "p": [
+     "The terminal output streams in real time, files the AI creates can be downloaded, and a stop button ends a run. The computer is isolated from your own device and from the Lokizenith servers."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Windows app: computer use and screen sharing",
+    "p": [
+     "In the Windows app you can use @computer for computer use and @screen to share your screen with the AI."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "How do I make Lokizenith AI use the terminal?",
+    "Type /terminal or /computer, or ask it to run a command."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Open the AI computer"
+ },
+ {
+  "slug": "team-chat",
+  "name": "Team Chat and Shared Hub",
+  "he_name": "צ׳אט צוות",
+  "cat": "Collaborate",
+  "title": "Team Chat: live collaboration rooms | Lokizenith AI",
+  "desc": "Lokizenith AI Team Chat gives you live collaboration rooms, and the Shared Hub lets you share snippets and chats with the community or send them directly to someone.",
+  "h1": "Team Chat and the Shared Hub",
+  "lead": "Team Chat is the live collaboration space in Lokizenith AI. Create or join a room, talk with teammates in real time.",
+  "he": "צ׳אט צוות (Team Chat) ב-Lokizenith: חדרי שיתוף פעולה חיים ושיתוף קטעי קוד ושיחות.",
+  "sections": [
+   {
+    "h": "Rooms for teams",
+    "p": [
+     "Rooms update live over a real-time connection. LokiCode also supports teams, so generated code appears for everyone in the room as it is written."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Shared Hub",
+    "p": [
+     "The Shared Hub collects community snippets and chats, and lets you share your own directly with other users. Weekly share allowances depend on your plan."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "What is Team Chat?",
+    "Live collaboration rooms inside Lokizenith AI."
+   ]
+  ],
+  "hash": "teamchat",
+  "img": "",
+  "appcat": "CommunicationApplication",
+  "cta": "Open Team Chat"
+ },
+ {
+  "slug": "games",
+  "name": "Games Arena",
+  "he_name": "משחקים",
+  "cat": "Play",
+  "title": "Play chess and board games against AI | Lokizenith AI",
+  "desc": "The Lokizenith AI Games Arena has seven two-player games against the AI with live commentary: chess, tic-tac-toe, connect four, checkers, reversi, battleship and nim.",
+  "h1": "Games Arena: seven board games against the AI",
+  "lead": "Ask for a game in the Lokizenith AI chat and a picker card and floating game board appear. The AI plays against you and comments live.",
+  "he": "זירת המשחקים של Lokizenith: שחמט, איקס עיגול, ארבע בשורה, דמקה, רברסי, צוללות ונים נגד ה-AI.",
+  "sections": [
+   {
+    "h": "The seven games",
+    "p": [],
+    "ul": [
+     "Chess (שחמט), with a self-hosted chess engine",
+     "Tic-tac-toe (איקס עיגול)",
+     "Connect Four (ארבע בשורה)",
+     "Checkers (דמקה)",
+     "Reversi / Othello (רברסי)",
+     "Battleship (צוללות)",
+     "Nim (נים)"
+    ]
+   },
+   {
+    "h": "Chat while you play",
+    "p": [
+     "The AI comments on the match and chats with you while you play. Say the name of a game in English or Hebrew to start it."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "Can I play chess against Lokizenith AI?",
+    "Yes. Chess and six other games are available in the chat."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Play a game"
+ },
+ {
+  "slug": "routines",
+  "name": "Routines",
+  "he_name": "שגרות",
+  "cat": "Agents",
+  "title": "AI routines: scheduled tasks | Lokizenith AI",
+  "desc": "Lokizenith AI Routines run AI tasks on a schedule, daily, weekly or at an interval, and save the results to your account.",
+  "h1": "Routines: scheduled AI tasks",
+  "lead": "A routine is a prompt that Lokizenith AI runs for you on a schedule, such as a morning summary or a weekly report.",
+  "he": "שגרות (Routines) ב-Lokizenith: משימות AI מתוזמנות יומיות, שבועיות או במרווחי זמן.",
+  "sections": [
+   {
+    "h": "Flexible schedules",
+    "p": [
+     "Run a routine daily at a chosen time, on selected weekdays, or every set number of minutes. You can turn any routine off or on, and each one keeps its last result and any error."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "What are routines?",
+    "Scheduled AI tasks saved on your Lokizenith account."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Create a routine"
+ },
+ {
+  "slug": "skills",
+  "name": "Skills",
+  "he_name": "סקילים",
+  "cat": "Agents",
+  "title": "Skills: custom AI instructions and a public library | Lokizenith AI",
+  "desc": "Skills in Lokizenith AI are reusable instructions that apply to every message when switched on; build your own or add public skills from the community library.",
+  "h1": "Skills: teach Lokizenith AI how you work",
+  "lead": "Write instructions once, switch them on, and Lokizenith AI follows them in every chat message. Share a skill publicly, or add skills others have published.",
+  "he": "סקילים (Skills) ב-Lokizenith: הוראות קבועות ל-AI וספרייה ציבורית.",
+  "sections": [
+   {
+    "h": "Your skills and the library",
+    "p": [
+     "Every signed-in user can create their own skills with a name and instructions, switch each on or off, and publish a copy to the public Skill Library."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "What is a skill?",
+    "A saved set of instructions applied to your messages while it is on."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Open Skills"
+ },
+ {
+  "slug": "plugins",
+  "name": "Plugins",
+  "he_name": "תוספים",
+  "cat": "Agents",
+  "title": "Plugins: connect Gmail, Calendar, GitHub, Notion and more | Lokizenith AI",
+  "desc": "Lokizenith AI plugins connect Gmail, Google Calendar, Google Drive, GitHub, Notion, Slack, Spotify, Discord, Dropbox, Todoist, Weather and Wikipedia to the chat with @ mentions.",
+  "h1": "Plugins for Lokizenith AI",
+  "lead": "Connect your tools to the chat and use them with @. Anything that writes or sends something asks for your confirmation first.",
+  "he": "תוספים (Plugins) של Lokizenith: חיבור Gmail, יומן, Drive, GitHub, Notion ועוד.",
+  "sections": [
+   {
+    "h": "Available plugins",
+    "p": [],
+    "ul": [
+     "Gmail",
+     "Google Calendar",
+     "Google Drive",
+     "GitHub",
+     "Spotify",
+     "Discord",
+     "Dropbox",
+     "Todoist",
+     "Notion",
+     "Slack",
+     "Weather",
+     "Wikipedia"
+    ]
+   },
+   {
+    "h": "You stay in control",
+    "p": [
+     "Actions that change something, such as sending an email or creating an issue, require an explicit confirmation."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "Which plugins does Lokizenith AI have?",
+    "Gmail, Google Calendar, Google Drive, GitHub, Spotify, Discord, Dropbox, Todoist, Notion, Slack, Weather and Wikipedia."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Open Plugins"
+ },
+ {
+  "slug": "eurekaworld",
+  "name": "EurekaWorld Workspace",
+  "he_name": "EurekaWorld",
+  "cat": "Agents",
+  "title": "EurekaWorld workspace: an AI avatar you can direct | Lokizenith AI",
+  "desc": "The EurekaWorld workspace in Lokizenith AI lets an AI drive your own EurekaWorld avatar: walk, build, edit objects and write scripts, with a live preview in chat.",
+  "h1": "EurekaWorld workspace",
+  "lead": "Link your EurekaWorld avatar, type /workspace in the chat, and let the AI act inside EurekaWorld while you watch a live tile.",
+  "he": "סביבת העבודה EurekaWorld ב-Lokizenith: ה-AI מפעיל את האווטאר שלכם.",
+  "sections": [
+   {
+    "h": "What the AI can do",
+    "p": [
+     "The AI can talk, walk, teleport, touch and sit on things, rez, edit and delete objects and write LSL scripts. It only gets EurekaWorld tools, never a general computer, and your credentials are stored encrypted."
+    ],
+    "ul": []
+   },
+   {
+    "h": "Honest limits",
+    "p": [
+     "The preview is a simplified drawing of what the avatar sees, EurekaWorld allows one login per avatar, and the AI can only build where land allows building."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "How do I open it?",
+    "Type /workspace in the Lokizenith chat."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Open the workspace"
+ },
+ {
+  "slug": "places",
+  "name": "Places and Navigation",
+  "he_name": "מקומות וניווט",
+  "cat": "Chat",
+  "title": "Nearby places and routes with Lokizenith AI",
+  "desc": "Lokizenith AI finds nearby places, ranks them and shows a route map using OpenStreetMap data, after you give permission to share your location.",
+  "h1": "Places and navigation in chat",
+  "lead": "Ask for restaurants, pharmacies or other places nearby, and Lokizenith AI answers with ranked cards and a route map.",
+  "he": "מקומות וניווט ב-Lokizenith: מקומות קרובים ומפת מסלול מבוססי OpenStreetMap.",
+  "sections": [
+   {
+    "h": "How it works",
+    "p": [
+     "After you allow location access, Lokizenith looks up places from OpenStreetMap data, ranks them and shows a route map. Results are cached and the site asks for permission first."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "Does it need my location?",
+    "Yes, only after you allow it."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Find places"
+ },
+ {
+  "slug": "download",
+  "name": "Download the App",
+  "he_name": "הורדת האפליקציה",
+  "cat": "Platform",
+  "title": "Download Lokizenith AI for Windows and Android",
+  "desc": "Download the Lokizenith AI Windows app (64-bit, Windows 10 or later) or the Android APK and sign in with the same account.",
+  "h1": "Get the Lokizenith AI app",
+  "lead": "Install Lokizenith AI as a standalone Windows or Android app and sign in with the same account you use on the website.",
+  "he": "הורדת אפליקציית Lokizenith ל-Windows ול-Android.",
+  "sections": [
+   {
+    "h": "Windows and Android",
+    "p": [],
+    "ul": [
+     "Windows app: 64-bit installer for Windows 10 or later, with native notifications, screen sharing and computer use",
+     "Android app: an APK you install directly"
+    ]
+   },
+   {
+    "h": "Updates",
+    "p": [
+     "Each app can be updated separately from the website."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "Is there a Windows app?",
+    "Yes, a 64-bit installer for Windows 10 or later."
+   ],
+   [
+    "Is there an Android app?",
+    "Yes, an APK download."
+   ]
+  ],
+  "hash": "download",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Get the app"
+ },
+ {
+  "slug": "plans",
+  "name": "Plans",
+  "he_name": "תוכניות",
+  "cat": "Platform",
+  "title": "Plans: Loki Free, Loki Pro and Loki Ultimate | Lokizenith AI",
+  "desc": "Lokizenith AI plans: Loki Free, Loki Pro and Loki Ultimate, with higher limits for Lokizen 4.0 Stark, LokiCode, images and file uploads on the paid plans.",
+  "h1": "Lokizenith AI plans",
+  "lead": "Start free and upgrade when you need more. Plans differ in how much you can use Lokizen 4.0 Stark, LokiCode, image generation, attachments and sharing.",
+  "he": "תוכניות Lokizenith: Loki Free, Loki Pro ו-Loki Ultimate.",
+  "sections": [
+   {
+    "h": "Three plans",
+    "p": [],
+    "ul": [
+     "Loki Free: a free starting allowance for chat, LokiCode, images, attachments and shares",
+     "Loki Pro: a monthly plan with larger allowances and animated backgrounds",
+     "Loki Ultimate: a monthly plan with unlimited usage and the most advanced features"
+    ]
+   },
+   {
+    "h": "See current pricing",
+    "p": [
+     "Prices and allowances are shown in the app under Plans."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "Is Lokizenith AI free?",
+    "Yes, the Loki Free plan has no cost and includes a starting allowance."
+   ]
+  ],
+  "hash": "plans",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "See plans"
+ },
+ {
+  "slug": "events",
+  "name": "Community Events",
+  "he_name": "אירועי קהילה",
+  "cat": "Platform",
+  "title": "Community Events and milestone rewards | Lokizenith AI",
+  "desc": "Lokizenith AI Community Events run shared challenges with a countdown and milestone tiers that members can claim.",
+  "h1": "Community Events",
+  "lead": "Events bring the community together around a shared goal, with milestone tiers you can claim as progress grows.",
+  "he": "אירועי קהילה ב-Lokizenith: אתגרים משותפים ודרגות יעד.",
+  "sections": [
+   {
+    "h": "How events work",
+    "p": [
+     "An active event shows a countdown and milestone tiers. When the community reaches a tier, members can claim it."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "What are Community Events?",
+    "Time-limited shared challenges in Lokizenith AI."
+   ]
+  ],
+  "hash": "event",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "See events"
+ },
+ {
+  "slug": "support",
+  "name": "Support",
+  "he_name": "תמיכה",
+  "cat": "Platform",
+  "title": "Lokizenith Support: tickets and help",
+  "desc": "Contact Lokizenith Support from inside the app: choose a category, describe the problem, get a ticket number and follow the status.",
+  "h1": "Lokizenith Support",
+  "lead": "Need help? Open a ticket from the Support button in the top bar of Lokizenith AI.",
+  "he": "תמיכה ב-Lokizenith: פתיחת פנייה מתוך האפליקציה.",
+  "sections": [
+   {
+    "h": "How it works",
+    "p": [
+     "Choose a category and problem, describe it, and you get a ticket number. Each ticket shows a status: Open, Awaiting reply, Answered or Closed."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "How do I contact Lokizenith Support?",
+    "Use the Support button in the app."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "Open Support"
+ },
+ {
+  "slug": "benchmarks",
+  "name": "Benchmarks",
+  "he_name": "מבחני ביצועים",
+  "cat": "Models",
+  "title": "Lokizen 4.0 Stark benchmarks | Lokizenith AI",
+  "desc": "Benchmarks for Lokizen 4.0 Stark: coding on HumanEval, math, reasoning, speed and Hebrew reading, measured by Lokiz Studios and compared with published scores.",
+  "h1": "Lokizen 4.0 Stark benchmarks",
+  "lead": "Lokiz Studios measured Lokizen 4.0 Stark through the live API in November 2026 and published the results in the app under Updates, Benchmarks.",
+  "he": "מבחני ביצועים של לוקיזן 4.0 סטארק.",
+  "sections": [
+   {
+    "h": "Results from our tests",
+    "p": [],
+    "ul": [
+     "Coding (HumanEval): 97 of 100 problems solved, with code actually run against hidden tests",
+     "Math (MATH-500): 95 of 100; GSM8K word problems: 93%",
+     "Reasoning (ARC-Easy): 100 of 100",
+     "Speed: median 0.72 seconds to first text over 1,500 live calls, about 137 tokens per second",
+     "Hebrew reading (Belebele): 86% on a 100-question sample"
+    ]
+   },
+   {
+    "h": "How to read them",
+    "p": [
+     "These are Stark scores measured by Lokiz Studios on 100-question samples. Scores for other companies are their published numbers and are labeled that way. Stark is not first overall in that comparison."
+    ],
+    "ul": []
+   }
+  ],
+  "faq": [
+   [
+    "How fast is Lokizen 4.0 Stark?",
+    "About 0.72 seconds to the first text in our measurement."
+   ]
+  ],
+  "hash": "",
+  "img": "",
+  "appcat": "WebApplication",
+  "cta": "See benchmarks"
+ }
+]

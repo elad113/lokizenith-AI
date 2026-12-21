@@ -16,3 +16,7 @@ store-export.json
 src/**/*.test.ts
 src/**/*.test.tsx
 
+.env
+
+.env.live
+.env.local

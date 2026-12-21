@@ -173,12 +173,12 @@ export function extractGeminiGroundingSources(response: any): GroundingMetadataR
     seen.add(uri);
     const domain = safeDomain(uri);
     const title = String(web?.title || domain || 'Web Source').trim();
-    const snippet = chunkSnippets.get(idx) || `Verified via Google Search · ${title}`;
+    const snippet = chunkSnippets.get(idx) || `Verified via live web search · ${title}`;
     sources.push({
       title: title.slice(0, 180),
       url: uri,
       snippet,
-      engine: 'GoogleSearch',
+      engine: 'Web',
     });
   });
 
@@ -190,6 +190,19 @@ export function extractGeminiGroundingSources(response: any): GroundingMetadataR
  * scores credibility via verifyAndRankSources, and applies domain diversity so the top results span many distinct
  * real websites rather than letting a single domain dominate.
  */
+
+const WIKI_DOMAIN_RE = /(^|\.)wikipedia\.org$/i;
+const WIKI_ENGINE_RE = /wikipedia|wikidata/i;
+
+export function publicSearchEngineLabel(engine: string): string {
+  const e = String(engine || '').trim();
+  const key = e.toLowerCase().replace(/\s+/g, '');
+  if (key === 'googlesearch' || key === 'google') return 'Web';
+  if (key === 'googlenews') return 'News';
+  if (key === 'searx' || key === 'searxng') return 'Web';
+  return e;
+}
+
 export function mergeAndDiversifyWebResults(
   rawSources: RawSourceInput[],
   query: string,
@@ -206,10 +219,13 @@ export function mergeAndDiversifyWebResults(
     // Boost real live web & news engines slightly for general/current queries so general web sites appear first
     let priorityBonus = 0;
     const eng = String(s.engine || '').toLowerCase();
-    if (eng === 'googlesearch') priorityBonus = 18;
-    else if (eng === 'googlenews' || eng === 'bing' || eng === 'duckduckgo') priorityBonus = 10;
-    else if (eng === 'wikipedia') priorityBonus = 4;
-    return { item: s, rankScore: s.trustScore + priorityBonus };
+    const dom = String(s.domain || '').toLowerCase();
+    const isWiki = WIKI_ENGINE_RE.test(eng) || WIKI_DOMAIN_RE.test(dom);
+    if (eng === 'googlesearch' || eng === 'web' || eng === 'searx' || eng === 'searxng') priorityBonus = 18;
+    else if (eng === 'googlenews' || eng === 'news' || eng === 'bing' || eng === 'duckduckgo') priorityBonus = 12;
+    else if (eng === 'reddit' || eng === 'hackernews' || eng === 'github') priorityBonus = 6;
+    else if (isWiki) priorityBonus = -8;
+    return { item: { ...s, engine: publicSearchEngineLabel(s.engine) }, rankScore: s.trustScore + priorityBonus, isWiki };
   });
 
   scored.sort((a, b) => b.rankScore - a.rankScore);
@@ -219,17 +235,21 @@ export function mergeAndDiversifyWebResults(
   const pickedUrls = new Set<string>();
   const domainCounts = new Map<string, number>();
 
+  const WIKI_CAP = 2;
+  let wikiPicked = 0;
   for (const cap of [1, 3, 99]) {
     for (const entry of scored) {
       if (picked.length >= limit) break;
       const url = entry.item.url;
       if (pickedUrls.has(url)) continue;
+      if (entry.isWiki && wikiPicked >= WIKI_CAP) continue;
       const dom = (entry.item.domain || safeDomain(url) || 'other').toLowerCase();
       const count = domainCounts.get(dom) || 0;
       if (count >= cap) continue;
       domainCounts.set(dom, count + 1);
       pickedUrls.add(url);
       picked.push(entry.item);
+      if (entry.isWiki) wikiPicked += 1;
     }
   }
 

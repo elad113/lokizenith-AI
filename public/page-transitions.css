@@ -1,0 +1,29 @@
+/* BUI-38 page transitions. One source for every page: the SPA (index.html), the static pages and the server-rendered SEO pages.
+   Cross-document: @view-transition (Chrome/Edge 126+, Safari 18.2+). Same-document: app.js showView() adds html.lz-vt.
+   Browsers without the API get the plain fade-in below. ~340ms, transform/opacity/filter only, no layout shift. */
+:root{--lz-pt-ease:cubic-bezier(.22,1,.36,1);--lz-pt-dur:.34s}
+@keyframes lzPtOut{to{opacity:0;transform:translateY(-8px) scale(.985);filter:blur(5px)}}
+@keyframes lzPtIn{from{opacity:0;transform:translateY(18px) scale(1.006);filter:blur(7px)}}
+@keyframes lzPtFade{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:no-preference){
+  @view-transition{navigation:auto}
+  ::view-transition{background:#030806}
+  ::view-transition-group(*){animation-duration:var(--lz-pt-dur);animation-timing-function:var(--lz-pt-ease)}
+  ::view-transition-old(*),::view-transition-new(*){mix-blend-mode:normal;animation-duration:var(--lz-pt-dur);animation-timing-function:var(--lz-pt-ease)}
+  ::view-transition-old(root),::view-transition-old(lz-view){animation-name:lzPtOut;animation-duration:.2s;animation-timing-function:cubic-bezier(.4,0,1,1);animation-fill-mode:both}
+  ::view-transition-new(root),::view-transition-new(lz-view){animation-name:lzPtIn;animation-delay:.05s;animation-fill-mode:both}
+  /* the SEO header stays put and morphs in place */
+  body>header.top{view-transition-name:lz-top}
+  ::view-transition-old(lz-top),::view-transition-new(lz-top){mix-blend-mode:plus-lighter}
+  /* same-document (SPA): only the active view animates; sidebar, top bar and overlays stay live */
+  html.lz-vt::view-transition-old(root){display:none}
+  html.lz-vt::view-transition-new(root){animation:none}
+  html.lz-vt .main>.view.active{view-transition-name:lz-view}
+  html.lz-vt .view,html.lz-vt .view.view-entering,html.lz-vt .main>.view.active.view-entering{transition:none!important;animation:none!important}
+}
+/* no View Transitions API: SEO pages fade their content in; the SPA keeps its own .view-entering animation (wave2.css / ui-v4-redesign.css) */
+@supports not (view-transition-name:none){
+  @media (prefers-reduced-motion:no-preference){
+    body>header.top~main{animation:lzPtFade .3s var(--lz-pt-ease) both}
+  }
+}

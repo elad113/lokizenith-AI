@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { chainGenAI } from './geminiChain.ts';
 import type express from 'express';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
@@ -13,7 +14,6 @@ import { analyzeAndFixMatlabScript } from '../utils/matlabSpecialist.ts';
 import { transpileTypeScriptToJs } from '../utils/lokiCodeEngine.ts';
 import { registerPluginRoutes } from './pluginsEngine.ts';
 import { fetchPageTextSafe, registerDeepSearchRoutes } from './deepSearchEngine.ts';
-import { registerLokiBotRoutes } from './lokiBotRoutes.ts';
 import { buildSmartFallbackFollowups, detectTextLang } from '../utils/aiUpgrades.ts';
 import { generateGameChatReply, type GameId } from '../utils/gameEngine.ts';
 import { buildGameChatMessages, type GameChatHistoryItem } from '../utils/webSearchAndAiUpgrades.ts';
@@ -24,7 +24,11 @@ import {
   streamKeyedAiChain,
   transcribeWithGroqWhisper,
 } from './aiKeyChain.ts';
+import { hedgedStream, candidatesFor } from './fileAnalysis.ts';
+import { VISION_ROUTES, shrinkVisionMessages } from './visionFast.ts';
 import { buildLokiCodeSkillSystemPrompt } from './lokicodeSkill.ts';
+import { verifyAndGateCode } from './lokicodeTurbo.ts';
+import { runPoolWithHardTimeout, type HardTimeoutPoolOpts } from '../utils/hardTimeout.ts';
 
 export interface BackgroundGenRecord {
   id: string;
@@ -49,28 +53,29 @@ export function getGuestIdentityKey(req: express.Request): string {
   return `ip:${ip}:${ua}`;
 }
 
-function makeGenClient(apiKey: string): GoogleGenAI {
-  return new GoogleGenAI({
+function makeGenClient(apiKey: string, signal?: AbortSignal, timeoutMs?: number): GoogleGenAI {
+  // BUI-11: Gemini chain (Neon -> Hydrogen -> Argon -> Flash 3.8) with the shared cooldown registry.
+  return chainGenAI(new GoogleGenAI({
     apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
+    httpOptions: {
+      headers: { 'User-Agent': 'aistudio-build' },
+      ...(timeoutMs ? { timeout: timeoutMs } : {}),
+      ...(signal ? { abortSignal: signal } : {}),
+    },
+  }), apiKey, 'tools-gemini');
 }
 
 async function runWithGeminiPool<T>(
-  fn: (ai: GoogleGenAI, apiKey: string, slotId: string) => Promise<T | null>
+  fn: (ai: GoogleGenAI, apiKey: string, slotId: string) => Promise<T | null>,
+  opts?: HardTimeoutPoolOpts,
 ): Promise<T | null> {
-  const slots = getHotProviderSlots('gemini');
-  for (const slot of slots) {
-    try {
-      const result = await fn(makeGenClient(slot.apiKey), slot.apiKey, slot.slotId);
-      if (result !== null && result !== undefined && result !== '') {
-        return result;
-      }
-    } catch {
-      chainCooldowns.coolForHttpStatus(slot.slotId, 429);
-    }
-  }
-  return null;
+  // BUI-42: each key had no hard timeout, so a hung generateContent held follow-ups for 40-90s.
+  const perSlot = Math.max(800, Number(opts?.firstTokenTimeoutMs) || 4000);
+  return runPoolWithHardTimeout(
+    getHotProviderSlots('gemini'),
+    (slot, signal) => fn(makeGenClient(slot.apiKey, signal, perSlot), slot.apiKey, slot.slotId),
+    { firstTokenTimeoutMs: perSlot, overallBudgetMs: opts?.overallBudgetMs ?? 8000 },
+  );
 }
 
 function extractReadableTextFromDataUrl(name: string, mime: string, dataUrl: string): { text: string; pages?: number } {
@@ -262,7 +267,7 @@ Assistant answered: ${answer.slice(0, 1500)}`;
           } catch (_e) {}
         }
         return null;
-      });
+      }, { firstTokenTimeoutMs: 2000, overallBudgetMs: 5000 });
       if (gemItems) {
         return res.json({ items: gemItems.items, lang: detectedLang, provider: gemItems.model });
       }
@@ -330,7 +335,7 @@ Assistant answered: ${answer.slice(0, 1500)}`;
           } catch (_e) {}
         }
         return null;
-      });
+      }, { firstTokenTimeoutMs: 2500, overallBudgetMs: 5000 });
       if (gemImproved) return res.json({ ok: true, enhanced: gemImproved });
 
       const chainEnhanced = await callKeyedAiChain({
@@ -414,67 +419,54 @@ Assistant answered: ${answer.slice(0, 1500)}`;
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
     const writeDelta = (delta: string) => {
       if (!delta || res.writableEnded) return;
       res.write(`data: ${JSON.stringify({ delta })}\n\n`);
     };
+    const abort = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) abort.abort(); });
 
     try {
       const { messages = [], answerLength } = req.body || {};
-      const contents: any[] = [];
       let sysText = buildAnswerLengthInstruction(answerLength);
-      for (const m of Array.isArray(messages) ? messages : []) {
-        if (m.role === 'system') {
-          sysText += '\n' + String(m.content || '');
-          continue;
-        }
-        const parts: any[] = [];
-        if (Array.isArray(m.content)) {
-          for (const p of m.content) {
-            if (p.type === 'text') parts.push({ text: String(p.text || '') });
-            else if (p.type === 'image_url' && p.image_url?.url) {
-              const mt = String(p.image_url.url).match(/^data:(image\/[\w+.-]+);base64,(.+)$/);
-              if (mt) parts.push({ inlineData: { mimeType: mt[1], data: mt[2] } });
-            }
-          }
-        } else {
-          parts.push({ text: String(m.content || '') });
-        }
-        if (parts.length) contents.push({ role: m.role === 'assistant' ? 'model' : 'user', parts });
+      const rawMsgs = Array.isArray(messages) ? messages : [];
+      for (const m of rawMsgs) {
+        if (m?.role === 'system') sysText += '\n' + String(m.content || '');
       }
-      if (!contents.length) contents.push({ role: 'user', parts: [{ text: 'Describe the attached image.' }] });
+      const shrunk = await shrinkVisionMessages(rawMsgs);
+      const visionMsgs = shrunk.filter((m: any) => m?.role !== 'system');
+      if (!visionMsgs.length) {
+        visionMsgs.push({ role: 'user', content: 'Describe the attached image.' });
+      }
 
       let streamedAny = false;
-      const geminiSlots = getHotProviderSlots('gemini');
-      for (const slot of geminiSlots) {
-        try {
-          const ai = makeGenClient(slot.apiKey);
-          const stream = await ai.models.generateContentStream({
-            model: 'gemini-3.1-flash-lite-preview',
-            contents,
-            config: { systemInstruction: sysText, maxOutputTokens: 2048 },
-          });
-          for await (const chunk of stream) {
-            if (chunk.text) {
-              streamedAny = true;
-              writeDelta(chunk.text);
-            }
-          }
-          if (streamedAny) break;
-        } catch {
-          chainCooldowns.coolForHttpStatus(slot.slotId, 429);
-        }
-      }
-
-      if (!streamedAny) {
+      const raced = await hedgedStream({
+        candidates: candidatesFor(VISION_ROUTES),
+        messages: visionMsgs,
+        systemInstruction: sysText,
+        maxTokens: 2048,
+        promptTokens: 1800,
+        hedgeMs: 0,
+        maxParallel: 2,
+        firstTokenTimeoutMs: 2500,
+        totalTimeoutMs: 25_000,
+        onDelta: (d) => {
+          streamedAny = true;
+          writeDelta(d);
+        },
+        signal: abort.signal,
+      });
+      if (!raced.ok && !streamedAny) {
         const visionRes = await streamKeyedAiChain({
-          messages: Array.isArray(messages) ? messages : [],
+          messages: visionMsgs,
           systemInstruction: sysText,
           maxTokens: 2048,
           purpose: 'vision',
-          firstTokenTimeoutMs: 6500,
+          firstTokenTimeoutMs: 2500,
+          hedgeAfterMs: 0,
           onDelta: (d) => {
             streamedAny = true;
             writeDelta(d);
@@ -601,142 +593,55 @@ Assistant answered: ${answer.slice(0, 1500)}`;
 
     try {
       const lang = String(req.body?.lang || 'javascript').toLowerCase().trim();
-      let code = String(req.body?.code || '');
+      const code = String(req.body?.code || '');
       const prompt = String(req.body?.prompt || '');
-      const maxRounds = 3;
-
-      const checkCode = (src: string): { ok: boolean; code: string; issues: string[]; compiler: string } => {
-        if (lang === 'lsl') {
-          const r = analyzeAndFixLslScript(src);
-          return { ok: r.valid, code: r.code, issues: r.errors, compiler: 'OpenSim / LSL2 Static Verifier' };
-        }
-        if (lang === 'matlab') {
-          const r = analyzeAndFixMatlabScript(src);
-          return { ok: r.valid, code: r.code, issues: r.errors, compiler: 'MATLAB R2024b Static Verifier' };
-        }
-        if (lang === 'typescript' || lang === 'javascript') {
-          try {
-            const js = lang === 'typescript' ? transpileTypeScriptToJs(src) : src;
-            new Function(js);
-            return { ok: true, code: src, issues: [], compiler: 'V8 / ES2024 Syntax Verifier' };
-          } catch (e: any) {
-            return { ok: false, code: src, issues: [e?.message || 'Syntax error'], compiler: 'V8 / ES2024 Syntax Verifier' };
-          }
-        }
-        if (lang === 'json') {
-          try {
-            JSON.parse(src);
-            return { ok: true, code: src, issues: [], compiler: 'JSON Strict Parser' };
-          } catch (e: any) {
-            return { ok: false, code: src, issues: [e?.message || 'Invalid JSON'], compiler: 'JSON Strict Parser' };
-          }
-        }
-        return { ok: true, code: src, issues: [], compiler: `${lang.toUpperCase()} Verifier` };
-      };
-
+      const ac = new AbortController();
+      req.on('close', () => ac.abort());
       const t0 = Date.now();
-      let lastCheck = checkCode(code);
-      let roundsDone = 0;
-      let finishReason = 'ok';
-      const fixSkillSys = buildLokiCodeSkillSystemPrompt({ langId: lang, mode: 'edit', comments: true });
-
-      for (let round = 1; round <= maxRounds; round++) {
-        roundsDone = round;
-        const resCheck = checkCode(code);
-        lastCheck = resCheck;
-        code = resCheck.code;
-        send({
-          round,
-          maxRounds,
-          code,
-          ok: resCheck.ok,
-          issues: resCheck.issues,
-          issueCount: resCheck.issues.length,
-          compiler: resCheck.compiler,
-          done: resCheck.ok,
-          rounds: round,
-          verifyMs: Math.max(1, Date.now() - t0),
-          status: resCheck.ok
-            ? `Round ${round}/${maxRounds} · 0 errors (${resCheck.compiler})`
-            : `Round ${round}/${maxRounds} · ${resCheck.issues.length} error(s) — auto-fixing…`,
-        });
-        if (resCheck.ok) {
-          finishReason = 'ok';
-          break;
-        }
-
-        try {
-          const fixPrompt = `Fix all ${lang.toUpperCase()} errors below. Return ONLY a single complete \`\`\`${lang} ... \`\`\` fenced block.\nTask: ${prompt}\nErrors:\n${resCheck.issues.join('\n')}\nCode:\n\`\`\`${lang}\n${code}\n\`\`\``;
-          let fixedRaw = '';
-          const chainFix = await callKeyedAiChain({
-            messages: [
-              { role: 'system', content: fixSkillSys },
-              { role: 'user', content: fixPrompt },
-            ],
-            purpose: 'code',
-            maxTokens: 3200,
-            temperature: 0.15,
-            timeoutMs: 5500,
-          });
-          if (chainFix.ok && chainFix.text) fixedRaw = chainFix.text;
-
-          if (!fixedRaw) {
-            const gemFix = await runWithGeminiPool(async (ai) => {
-              const fixedRes = await ai.models.generateContent({
-                model: 'gemini-3.1-flash-lite',
-                contents: [{ role: 'user', parts: [{ text: fixPrompt }] }],
-                config: {
-                  maxOutputTokens: 3200,
-                  systemInstruction: fixSkillSys,
-                  thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-                },
-              });
-              return String(fixedRes.text || '').trim() || null;
-            });
-            if (gemFix) fixedRaw = gemFix;
-          }
-
-          const cleaned = String(fixedRaw || '')
-            .trim()
-            .replace(/<think>[\s\S]*?<\/think>/gi, '')
-            .trim()
-            .replace(/^```[\w+-]*\s*\n?/, '')
-            .replace(/\n?```$/, '')
-            .trim();
-          if (cleaned && cleaned !== code) {
-            code = cleaned;
-          } else {
-            finishReason = 'no-progress';
-            break;
-          }
-          if (round === maxRounds) {
-            lastCheck = checkCode(code);
-            code = lastCheck.code;
-            finishReason = lastCheck.ok ? 'ok' : 'max-rounds';
-          }
-        } catch {
-          finishReason = 'error';
-          break;
-        }
-      }
-
-      if (!lastCheck.ok) {
+      send({ status: 'Verifying with the real compiler…', round: 1, maxRounds: 4 });
+      const gated = await verifyAndGateCode({
+        lang,
+        code,
+        prompt,
+        comments: true,
+        signal: ac.signal,
+        maxRounds: 4,
+        events: { onDelta: () => {}, onStatus: (st) => send({ status: st, round: 1, maxRounds: 4 }) },
+      });
+      const verifyMs = Math.max(1, Date.now() - t0);
+      if (gated.ok) {
         send({
           done: true,
-          round: roundsDone,
-          rounds: roundsDone,
-          maxRounds,
-          code,
+          ok: true,
+          code: gated.code,
+          issues: [],
+          issueCount: 0,
+          compiler: gated.verify.compiler,
+          rounds: Math.max(1, gated.verify.fixPasses),
+          maxRounds: 4,
+          verifyMs,
+          fixes: gated.verify.fixes,
+          status: `0 errors (${gated.verify.compiler})`,
+        });
+      } else {
+        send({
+          done: true,
           ok: false,
-          issues: lastCheck.issues,
-          issueCount: lastCheck.issues.length,
-          compiler: lastCheck.compiler,
-          verifyMs: Math.max(1, Date.now() - t0),
-          reason: finishReason,
+          // Do not replace the editor with broken code or dump compiler errors
+          issues: [],
+          issueCount: 0,
+          compiler: gated.verify.compiler,
+          rounds: Math.max(1, gated.verify.fixPasses),
+          maxRounds: 4,
+          verifyMs,
+          fixes: gated.verify.fixes,
+          withheld: true,
+          reason: 'no-progress',
+          message: 'Could not produce a compiler-clean script. Please try again or simplify the request.',
         });
       }
     } catch (e: any) {
-      send({ done: true, ok: false, error: e?.message || 'Fix failed', issues: [e?.message || 'Fix failed'] });
+      send({ done: true, ok: false, error: e?.message || 'Fix failed', issues: [], withheld: true });
     } finally {
       if (!res.writableEnded) {
         res.write('data: [DONE]\n\n');
@@ -745,8 +650,11 @@ Assistant answered: ${answer.slice(0, 1500)}`;
     }
   });
 
-  // 10. 3D Model Procedural Generator
-  app.post('/api/model3d/generate', (req, res) => {
+  // 10. 3D Model Procedural Generator — retired.
+  // POST /api/model3d/generate is owned by registerModel3dAiRoutes (realistic chain, then
+  // Lokizen Craft with a GLB for the orbit viewer). The old red/green cube + mislabeled .obj
+  // handler is no longer registered so a Craft miss cannot fall through to it.
+  if (false) app.post('/api/model3d/generate', (req, res) => {
     const prompt = String(req.body?.prompt || '3D Model').trim();
     const title = prompt.slice(0, 60) || 'Procedural 3D Asset';
     const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'model';
@@ -1001,32 +909,7 @@ Return ONLY valid JSON in English:
     }
   });
 
-  // 12. Plugins, Deep Search, Reader, and LokiBot
+  // 12. Plugins, Deep Search, Reader
   registerPluginRoutes(app, getAuthUser);
   registerDeepSearchRoutes(app);
-  registerLokiBotRoutes(app, getAuthUser, async (systemPrompt, history) => {
-    const gemReply = await runWithGeminiPool(async (ai) => {
-      const contents = history.map((m) => ({
-        role: m.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: m.content }],
-      }));
-      const out = await ai.models.generateContent({
-        model: 'gemini-3.1-flash-lite-preview',
-        contents,
-        config: { systemInstruction: systemPrompt, maxOutputTokens: 1200 },
-      });
-      return out.text && out.text.trim() ? out.text.trim() : null;
-    });
-    if (gemReply) return gemReply;
-
-    const chainOut = await callKeyedAiChain({
-      messages: history.map((m) => ({ role: m.role, content: m.content })),
-      systemInstruction: systemPrompt,
-      purpose: 'fast',
-      maxTokens: 1200,
-      timeoutMs: 6500,
-    });
-    if (chainOut.ok && chainOut.text) return chainOut.text;
-    return 'LokiBot is online. Configure an API key (Gemini, Groq, Cerebras, OpenRouter, etc.) in server environment variables to enable live bot responses.';
-  });
 }

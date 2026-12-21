@@ -1,0 +1,54 @@
+/* rd41 voice messages */
+form.rdv-on #prompt,form.rdv-on .tool-btn,form.rdv-on #sendBtn,form.rdv-on .plus-btn,form.rdv-on [class*="plus"]{visibility:hidden!important}
+form.rdv-on{position:relative}
+.rdv-ui{position:absolute;inset:6px 8px;display:flex;align-items:center;gap:10px;z-index:5;color:#fff}
+.rdv-btn{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;border:0;cursor:pointer;background:transparent;color:#fff}
+.rdv-cancel:hover{background:rgba(255,255,255,.1)}
+.rdv-stop,.rdv-send{background:#fff;color:#000}
+.rdv-stop:hover,.rdv-send:hover{transform:scale(1.05)}
+.rdv-dot{flex:none;width:9px;height:9px;border-radius:50%;background:#fff;animation:rdvBlink 1.2s infinite}
+@keyframes rdvBlink{50%{opacity:.25}}
+.rdv-live{flex:1;min-width:0;height:40px;display:flex;align-items:center;justify-content:space-between;gap:2px;overflow:hidden}
+.rdv-live i{flex:1;max-width:3px;min-width:2px;height:6px;border-radius:2px;background:#fff;transition:height .08s linear}
+.rdv-time{flex:none;font-variant-numeric:tabular-nums;font-size:14px;min-width:38px;text-align:end}
+.rdv-clip{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:40px;padding:0 12px 0 4px;border-radius:999px;background:transparent}
+.rdv-clip.busy{justify-content:center;gap:10px;font-size:14px;color:#fff}
+.rdv-spin{width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;animation:rdvSpin .8s linear infinite}
+@keyframes rdvSpin{to{transform:rotate(360deg)}}
+.rdv-play{flex:none;width:34px;height:34px;border-radius:50%;border:0;display:grid;place-items:center;background:#fff;color:#000;cursor:pointer}
+.rdv-play:disabled{opacity:.4;cursor:default}
+.rdv-wave{flex:1;min-width:0;height:30px;display:flex;align-items:center;gap:2px;cursor:pointer}
+.rdv-wave i{flex:1;min-width:2px;max-width:4px;border-radius:2px;background:rgba(255,255,255,.38);transition:background .12s}
+.rdv-wave i.on{background:#fff}
+.rdv-dur{flex:none;font-size:12.5px;font-variant-numeric:tabular-nums;color:#fff;opacity:.85}
+/* sent bubble */
+.msg.user .bubble.rdv-bubble{padding:10px 12px!important;min-width:240px;max-width:min(360px,80vw)}
+.rdv-msg{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:center}
+.rdv-body{min-width:0}
+.rdv-msg .rdv-wave{height:34px}
+.rdv-meta{display:flex;justify-content:space-between;align-items:center;margin-top:2px;font-size:12px}
+.rdv-tag{display:inline-flex;align-items:center;gap:4px;opacity:.75}
+.rdv-tag svg{width:12px;height:12px}
+.rdv-tr{grid-column:1/-1;font-size:13px;margin-top:4px}
+.rdv-tr summary{cursor:pointer;opacity:.75;list-style:none;font-size:12px}
+.rdv-tr summary::-webkit-details-marker{display:none}
+.rdv-tr div{margin-top:4px;line-height:1.45}
+html.lz-phone .rdv-ui{gap:6px;inset:5px 6px}
+html.lz-phone .rdv-btn{width:34px;height:34px}
+html.lz-phone .msg.user .bubble.rdv-bubble{min-width:220px}
+
+/* v2: keep play button and progress readable inside the gray user bubble */
+html.rd41 .msg .rdv-msg .rdv-play,html.rd41 .rdv-ui .rdv-play{background:#fff!important;color:#000!important;border:0!important;width:36px;height:36px}
+html.rd41 .msg .rdv-msg .rdv-wave i{background:rgba(255,255,255,.35)!important}
+html.rd41 .msg .rdv-msg .rdv-wave i.on{background:#fff!important}
+html.rd41 .msg.user .bubble.rdv-bubble{min-width:280px!important}
+.rdv-meta{gap:10px;white-space:nowrap}
+/* follow-ups use the full answer width */
+html.rd41 .msg.bot .followup-wrap,html.rd41 .msg.bot .followup-chips{width:100%!important;min-width:min(100%,640px)!important;max-width:100%!important;align-self:stretch!important}
+html.rd41 .msg.bot .followup-chips{display:flex!important;flex-direction:column!important;width:100%!important}
+html.rd41 .msg.bot .followup-chips>*{width:100%!important;max-width:100%!important;flex:none!important}
+html.rd41 .msg.bot .followup-chips>*{justify-content:flex-start!important;text-align:start!important}
+html.rd41 .msg.bot .followup-chips>*>svg,html.rd41 .msg.bot .followup-chips>*::after{margin-inline-start:auto!important}
+html.rd41 .msg.bot .followup-chips>.followup-chip>.rdi-w{display:none!important}
+html.rd41 .msg.bot .followup-chips>.followup-chip::after{margin-inline-start:auto!important}
+html.rd41 .msg.bot .followup-chips>.followup-chip>:not(.rdi-w){flex:1 1 auto!important;text-align:start!important;max-width:none!important}

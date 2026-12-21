@@ -29,7 +29,7 @@
     'loki-progress', 'bars', 'progress',
     'loki-tree', 'mindmap', 'tree',
     'loki-verdict', 'rating', 'review', 'scorecard',
-    'mermaid', 'svg', 'loki-html', 'html-widget'
+    'mermaid', 'svg', 'loki-html', 'html-widget', 'loki-diagram', 'diagram'
   ]);
 
   const UI_META = {
@@ -84,7 +84,9 @@
     'loki-html': { icon: '✨', label: 'Interactive UI App' },
     'html-widget': { icon: '✨', label: 'Interactive UI App' },
     'svg': { icon: '✏️', label: 'Vector Graphic' },
-    'mermaid': { icon: '🔗', label: 'Interactive Diagram' }
+    'mermaid': { icon: '🔗', label: 'Interactive Diagram' },
+    'loki-diagram': { icon: '📐', label: 'Diagram' },
+    'diagram': { icon: '📐', label: 'Diagram' }
   };
 
   function repairPartialJson(raw){

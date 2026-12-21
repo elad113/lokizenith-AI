@@ -1,0 +1,9 @@
+/* BUI-32 math formulas */
+.lz-math{direction:ltr;unicode-bidi:isolate;color:inherit}
+.lz-math-i{display:inline-block;max-width:100%;vertical-align:middle}
+.lz-math-d{display:block;margin:.6em 0;padding:.55em .8em;overflow-x:auto;overflow-y:hidden;text-align:center;border-radius:12px;background:color-mix(in srgb,currentColor 5%,transparent);-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.lz-math-d .katex-display{margin:0}
+.lz-math .katex{font-size:1.12em;color:inherit}
+.lz-math-pending{font-family:'JetBrains Mono',monospace;opacity:.55;font-size:.9em}
+.lz-math-d.lz-math-pending{text-align:start;white-space:pre-wrap}
+[dir=rtl] .lz-math,.lz-math[dir=ltr]{direction:ltr}

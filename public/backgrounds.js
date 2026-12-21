@@ -350,5 +350,84 @@ A.registerBackground('zenith-rings', {name: 'Zenith Rings',
     }
     ctx.globalCompositeOperation = 'source-over';
   }});
-})();
 
+A.registerBackground('jade-rain', {name: 'Jade Rain',
+  init(e){ e.state.drops = Array.from({length: e.perf ? 40 : 90}, () => ({x: Math.random(), y: Math.random(), l: .15+Math.random()*.45, sp: .12+Math.random()*.35, w: .6+Math.random()*1.4})); },
+  draw(e){
+    const {ctx,W,H,t,state:s} = e;
+    ctx.fillStyle = 'rgba(2,10,8,0.28)'; ctx.fillRect(0,0,W,H);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const d of s.drops){
+      const y = ((d.y + t*d.sp) % 1.2) - 0.1;
+      const x = d.x * W + Math.sin(t*0.4 + d.x*8)*8;
+      ctx.strokeStyle = `rgba(80,255,190,${(0.18*Math.min(1.3,e.k)).toFixed(3)})`;
+      ctx.lineWidth = d.w; ctx.beginPath(); ctx.moveTo(x, y*H); ctx.lineTo(x, y*H + d.l*90); ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }});
+
+A.registerBackground('dusk-bloom', {name: 'Dusk Bloom',
+  init(e){ e.state.orbs = Array.from({length: e.perf ? 5 : 9}, (_,i) => ({x:.2+Math.random()*.6,y:.2+Math.random()*.6,r:80+Math.random()*160,ph:Math.random()*6.28,sp:.15+i*.03,hue:i%2})); },
+  draw(e){
+    const {ctx,W,H,t,state:s} = e;
+    ctx.fillStyle = 'rgba(10,6,14,0.32)'; ctx.fillRect(0,0,W,H);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const o of s.orbs){
+      const x = (o.x + Math.sin(t*o.sp+o.ph)*.08)*W, y=(o.y+Math.cos(t*o.sp*.8+o.ph)*.06)*H;
+      const g = ctx.createRadialGradient(x,y,0,x,y,o.r);
+      g.addColorStop(0, o.hue ? 'rgba(255,140,110,0.22)' : 'rgba(120,80,255,0.22)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle=g; ctx.beginPath(); ctx.arc(x,y,o.r,0,6.283); ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }});
+
+A.registerBackground('comet-trail', {name: 'Comet Trail',
+  init(e){ e.state.comets = Array.from({length: e.perf ? 4 : 8}, () => ({x:Math.random(), y:Math.random(), a:-.6-Math.random()*.4, sp:.08+Math.random()*.18, len:80+Math.random()*140})); },
+  draw(e){
+    const {ctx,W,H,t,state:s} = e;
+    ctx.fillStyle='rgba(3,6,14,0.3)'; ctx.fillRect(0,0,W,H);
+    ctx.globalCompositeOperation='lighter';
+    for (const c of s.comets){
+      const x=((c.x + t*c.sp)%1.3-.15)*W, y=((c.y + t*c.sp*0.45)%1.3-.15)*H;
+      const g=ctx.createLinearGradient(x,y,x+Math.cos(c.a)*c.len,y+Math.sin(c.a)*c.len);
+      g.addColorStop(0,'rgba(180,230,255,0.9)'); g.addColorStop(1,'rgba(80,120,255,0)');
+      ctx.strokeStyle=g; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x+Math.cos(c.a)*c.len,y+Math.sin(c.a)*c.len); ctx.stroke();
+      ctx.fillStyle='rgba(230,250,255,0.95)'; ctx.beginPath(); ctx.arc(x,y,2.2,0,6.28); ctx.fill();
+    }
+    ctx.globalCompositeOperation='source-over';
+  }});
+
+A.registerBackground('mosaic-tide', {name: 'Mosaic Tide',
+  init(e){ const n=e.perf?8:14; e.state.tiles=Array.from({length:n*n},(_,i)=>({i,ph:Math.random()*6.28})); e.state.n=n; },
+  draw(e){
+    const {ctx,W,H,t,state:s}=e; const n=s.n, cw=W/n, ch=H/n;
+    ctx.fillStyle='rgba(4,12,10,0.25)'; ctx.fillRect(0,0,W,H);
+    for (const tile of s.tiles){
+      const x=tile.i%n, y=(tile.i/n)|0;
+      const k=(Math.sin(t*.5+tile.ph+x*.4+y*.3)*.5+.5);
+      ctx.fillStyle=`rgba(20,180,140,${(0.05+k*0.12*Math.min(1.2,e.k)).toFixed(3)})`;
+      ctx.fillRect(x*cw+2,y*ch+2,cw-4,ch-4);
+    }
+  }});
+
+A.registerBackground('aurora-veil', {name: 'Aurora Veil',
+  init(e){ e.state.bands=Array.from({length:e.perf?3:5},(_,i)=>({ph:i*1.2,sp:.2+i*.05,y:.25+i*.12})); },
+  draw(e){
+    const {ctx,W,H,t,state:s}=e;
+    ctx.fillStyle='rgba(3,8,16,0.28)'; ctx.fillRect(0,0,W,H);
+    ctx.globalCompositeOperation='lighter';
+    for (const b of s.bands){
+      ctx.beginPath();
+      ctx.moveTo(0,H*b.y);
+      for (let x=0;x<=W;x+=16){
+        const yy=H*b.y + Math.sin(x*0.008 + t*b.sp + b.ph)*42 + Math.sin(x*0.02 - t*b.sp)*16;
+        ctx.lineTo(x,yy);
+      }
+      ctx.strokeStyle=`rgba(${b.ph<2?'80,255,200':'140,180,255'},${(0.22*Math.min(1.3,e.k)).toFixed(3)})`;
+      ctx.lineWidth=18; ctx.stroke();
+    }
+    ctx.globalCompositeOperation='source-over';
+  }});
+
+})();

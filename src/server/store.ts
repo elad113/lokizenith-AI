@@ -84,7 +84,6 @@ import {
 } from './firestoreCodec.ts';
 import {
   firestoreRequestAsync,
-  firestoreRequestSync,
   setFirestoreRemoteHandler,
   startFirestoreWorker,
   stopFirestoreWorker,
@@ -264,6 +263,8 @@ export interface PlatformConfig {
   maintenanceUpdatedBy?: string;
   globalAiDirective?: string;
   globalStarkUnlocked?: boolean;
+  eurekaRedeemCount?: number;
+  eurekaRedeemers?: string[];
 }
 
 export interface UserSyncedData {
@@ -271,10 +272,30 @@ export interface UserSyncedData {
   deletedConvIds?: Record<string, number>;
   settings: Record<string, any>;
   settingsUpdatedAt?: number;
+  routines?: any[];
   lokicode?: any;
   codeHistory?: any[];
+  rd41Memory?: any[];
+  rd41ChatLog?: any[];
+  rd41Topics?: any[];
+  lokiCodeEnvs?: any[];
   updatedAt: number;
 }
+
+export interface SessionRecord {
+  token: string;
+  userId: string;
+  createdAt: number;
+  /** Sliding-renewal bookkeeping. Legacy sessions have neither field and are
+      migrated (granted a fresh window) on first use instead of being expired. */
+  lastSeenAt?: number;
+  expiresAt?: number;
+}
+
+/** Sessions live 180 days and slide forward on use, so an active user is
+    never signed out by age; only ~6 months of total inactivity ends one. */
+export const SESSION_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+const SESSION_TOUCH_MS = 6 * 60 * 60 * 1000;
 
 interface StoreShape {
   schemaVersion: number;
@@ -283,7 +304,7 @@ interface StoreShape {
   lastMigratedAt?: number;
   migratedFromVersion?: number;
   users: Record<string, AccountRecord>;
-  sessions: Record<string, { token: string; userId: string; createdAt: number }>;
+  sessions: Record<string, SessionRecord>;
   userData: Record<string, UserSyncedData>;
   teamChats: Record<string, TeamChatRoom>;
   lokiTeams: Record<string, LokiTeamRoom>;
@@ -321,6 +342,9 @@ let lastAutoSnapshotAt = 0;
 let walSeq = 0;
 let walPendingCount = 0;
 let storeDirty = false;
+const pendingUserDeletes = new Set<string>();
+let fullStoreLoaded = false;
+
 
 export function defaultPlatformConfig(): PlatformConfig {
   return {
@@ -344,6 +368,8 @@ export function defaultPlatformConfig(): PlatformConfig {
     maintenanceUpdatedBy: 'EladBenczel',
     globalAiDirective: '',
     globalStarkUnlocked: false,
+    eurekaRedeemCount: 0,
+    eurekaRedeemers: [],
   };
 }
 
@@ -491,9 +517,12 @@ function ensureRootAdminAccount(loaded: StoreShape): void {
     tokensRemaining: 25000,
     tokenLimitBase: 25000,
     bonusTokens: 0,
-    plan: 'free',
+    plan: 'ultimate',
     planStatus: 'active',
-    planSource: 'free',
+    planSource: 'admin',
+    planPermanent: true,
+    planDurationLabel: 'Permanent',
+    planExpiresAt: null,
     totalTokensUsed: 0,
     usedGiftCodes: [],
     createdAt: now,
@@ -540,7 +569,24 @@ function listCandidateFilesInBackupDir(dirPath: string, prefix: string): StoreCa
   return out;
 }
 
+// Cloud Run's disk lives in RAM. In Firestore mode the remote database is the
+// durable copy, so a local WAL only grows the container's memory (each chat sync
+// appended the full multi-MB payload twice and was never truncated → 3 GiB OOM).
+const WAL_MAX_BYTES = 64 * 1024 * 1024;
+function walFileTooBig(filePath: string): boolean {
+  try {
+    return fs.existsSync(filePath) && fs.statSync(filePath).size > WAL_MAX_BYTES;
+  } catch {
+    return false;
+  }
+}
+
 function appendWalRecord(kind: StoreWalKind, key?: string, payload?: any): void {
+  if (STORAGE_MODE === 'firestore') {
+    walPendingCount++;
+    storeDirty = true;
+    return;
+  }
   try {
     const entry = {
       seq: ++walSeq,
@@ -552,11 +598,11 @@ function appendWalRecord(kind: StoreWalKind, key?: string, payload?: any): void 
     const line = JSON.stringify(entry) + '\n';
     try {
       if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.appendFileSync(WAL_FILE, line, 'utf8');
+      if (!walFileTooBig(WAL_FILE)) fs.appendFileSync(WAL_FILE, line, 'utf8');
     } catch (_e) {}
     try {
       if (!fs.existsSync(VAULT_DIR)) fs.mkdirSync(VAULT_DIR, { recursive: true });
-      fs.appendFileSync(VAULT_WAL_FILE, line, 'utf8');
+      if (!walFileTooBig(VAULT_WAL_FILE)) fs.appendFileSync(VAULT_WAL_FILE, line, 'utf8');
     } catch (_e) {}
     walPendingCount++;
     storeDirty = true;
@@ -760,12 +806,34 @@ function collectFirestoreDiff(): {
   const users = diffStringMap(baselines.users, store.users);
   const sessions = diffStringMap(baselines.sessions, store.sessions);
   const userData = diffStringMap(baselines.userData, store.userData);
+  // Never delete a user from Firestore unless an admin (or the wipe script)
+  // explicitly queued that id. A partial in-memory store used to emit deletes
+  // and drop accounts from the admin list.
+  const implicitUserDeletes = users.deletes.filter((id) => !pendingUserDeletes.has(id));
+  if (implicitUserDeletes.length) {
+    console.error(
+      `[Store] Refusing implicit delete of ${implicitUserDeletes.length} account(s). Only an explicit admin delete can remove a user.`
+    );
+    // Keep missing users out of the next baseline so we do not "confirm" the loss.
+    for (const id of implicitUserDeletes) {
+      const prev = baselines.users.get(id);
+      if (prev !== undefined) users.next.set(id, prev);
+    }
+  }
+  users.deletes = users.deletes.filter((id) => pendingUserDeletes.has(id));
   const wipe = suppressAccidentalUserWipe(users, baselines.users.size);
+  wipe.deletes = wipe.deletes.filter((id) => pendingUserDeletes.has(id));
+  if (!fullStoreLoaded) {
+    wipe.deletes = [];
+    users.deletes = [];
+  }
   if (wipe.blocked) {
     console.error(
       '[Store] Refusing to delete every loaded Firestore user. Memory no longer has those accounts, and this process did not write replacements.'
     );
     userData.deletes = [];
+    wipe.deletes = [];
+    users.deletes = [];
   }
   const sections: { id: string; json: string }[] = [];
   const nextSections = new Map<string, string>();
@@ -811,67 +879,148 @@ function collectFirestoreDiff(): {
 }
 
 let firestoreQuotaBackoffUntil = 0;
+let firestoreFailBackoffUntil = 0;
+let flushInFlight: Promise<void> | null = null;
+const persistStats = { flushOk: 0, flushFail: 0, docsWritten: 0, docsToday: 0, dayKey: '', lastFlushAt: 0, lastFailAt: 0, lastError: '' };
 
-function flushFirestoreNow(snapshotReason?: string): void {
-  clearFirestoreDebounce();
-  if (Date.now() < firestoreQuotaBackoffUntil) {
-    storeDirty = true;
+/** Admin System tab: read-only persistence health (no secrets). */
+export function getPersistenceStatus() {
+  const now = Date.now();
+  return {
+    mode: STORAGE_MODE,
+    ready: durableReady,
+    fullStoreLoaded,
+    dirty: storeDirty,
+    flushing: !!flushInFlight,
+    writesPausedUntil: Math.max(firestoreQuotaBackoffUntil, firestoreFailBackoffUntil) > now ? Math.max(firestoreQuotaBackoffUntil, firestoreFailBackoffUntil) : 0,
+    ...persistStats,
+    docsToday: persistStats.dayKey === new Date(now).toISOString().slice(0, 10) ? persistStats.docsToday : 0,
+  };
+}
+
+/** Admin System tab: write pending changes to the database now. */
+export async function forceFlushStoreNow(): Promise<{ ok: boolean; error?: string }> {
+  if (STORAGE_MODE !== 'firestore') {
+    flushStoreToDiskSync();
+    return { ok: true };
+  }
+  if (!durableReady) return { ok: false, error: 'The database is not ready yet.' };
+  if (firestoreWritePaused()) return { ok: false, error: 'Database writes are paused for a moment after an error. Try again in a minute.' };
+  storeDirty = true;
+  const before = persistStats.flushFail;
+  await flushFirestoreAsync();
+  if (flushInFlight) await flushInFlight;
+  return persistStats.flushFail > before ? { ok: false, error: persistStats.lastError || 'Flush failed.' } : { ok: true };
+}
+const hydrateInFlight = new Set<string>();
+
+function firestoreWritePaused(): boolean {
+  const now = Date.now();
+  return now < firestoreQuotaBackoffUntil || now < firestoreFailBackoffUntil;
+}
+
+function noteFirestoreFlushError(err: unknown): void {
+  if (isFirestoreQuotaError(err)) {
+    firestoreQuotaBackoffUntil = Date.now() + 5 * 60_000;
+    let upgradeUrl = 'https://firebase.google.com/pricing#cloud-firestore';
+    try {
+      const ids = resolveFirebaseTarget();
+      upgradeUrl = buildFirestoreUpgradeUrl(ids.projectId, ids.databaseId);
+    } catch {}
+    console.warn(
+      `[Store] Firestore quota exhausted during flush; pausing cloud writes for 5m without overwriting remote data. Upgrade or wait for daily quota reset: ${upgradeUrl}`
+    );
     return;
   }
-  const taken = collectFirestoreDiff();
-  if (taken) {
+  // Timeouts and network errors must not retry immediately — a tight retry loop
+  // used to call Atomics.wait(45s) on the main thread and freeze the whole site.
+  firestoreFailBackoffUntil = Date.now() + 20_000;
+  console.error('[Store] Firestore flush failed:', err instanceof Error ? err.message : err);
+}
+
+function maybeLocalSnapshot(snapshotReason?: string): void {
+  if (!snapshotReason) return;
+  try {
+    const fileName = writeSnapshotFile(snapshotReason, JSON.stringify(store));
+    if (fileName) lastAutoSnapshotAt = Date.now();
+  } catch (err) {
+    console.warn('[Store] Local snapshot copy failed:', err instanceof Error ? err.message : err);
+  }
+}
+
+async function flushFirestoreAsync(snapshotReason?: string): Promise<void> {
+  clearFirestoreDebounce();
+  if (firestoreWritePaused()) {
+    storeDirty = true;
+    maybeLocalSnapshot(snapshotReason);
+    return;
+  }
+  if (flushInFlight) {
+    maybeLocalSnapshot(snapshotReason);
+    return flushInFlight;
+  }
+  flushInFlight = (async () => {
+    const taken = collectFirestoreDiff();
+    if (!taken) {
+      storeDirty = false;
+      maybeLocalSnapshot(snapshotReason);
+      return;
+    }
+    const docCount =
+      taken.payload.users.upserts.length + taken.payload.users.deletes.length +
+      taken.payload.sessions.upserts.length + taken.payload.sessions.deletes.length +
+      taken.payload.userData.upserts.length + taken.payload.userData.deletes.length +
+      taken.payload.sections.length;
     try {
-      firestoreRequestSync('flush', taken.payload, 45_000);
+      await firestoreRequestAsync('flush', taken.payload, 45_000);
+      storeDirty = false;
+      walPendingCount = 0;
+      persistStats.flushOk += 1;
+      persistStats.docsWritten += docCount;
+      persistStats.lastFlushAt = Date.now();
+      const dk = new Date().toISOString().slice(0, 10);
+      if (persistStats.dayKey !== dk) { persistStats.dayKey = dk; persistStats.docsToday = 0; }
+      persistStats.docsToday += docCount;
+      maybeLocalSnapshot(snapshotReason);
     } catch (err) {
       taken.rollback();
       storeDirty = true;
-      if (isFirestoreQuotaError(err)) {
-        firestoreQuotaBackoffUntil = Date.now() + 5 * 60_000;
-        let upgradeUrl = 'https://firebase.google.com/pricing#cloud-firestore';
-        try {
-          const ids = resolveFirebaseTarget();
-          upgradeUrl = buildFirestoreUpgradeUrl(ids.projectId, ids.databaseId);
-        } catch {}
-        console.warn(
-          `[Store] Firestore quota exhausted during flush; pausing cloud writes for 5m without overwriting remote data. Upgrade or wait for daily quota reset: ${upgradeUrl}`
-        );
-        return;
-      }
-      console.error('[Store] Firestore flush failed:', err instanceof Error ? err.message : err);
-      throw err;
+      persistStats.flushFail += 1;
+      persistStats.lastFailAt = Date.now();
+      persistStats.lastError = String(err instanceof Error ? err.message : err).slice(0, 200);
+      noteFirestoreFlushError(err);
+      maybeLocalSnapshot(snapshotReason);
     }
-  }
-  storeDirty = false;
-  walPendingCount = 0;
-  if (snapshotReason) {
-    try {
-      const fileName = writeSnapshotFile(snapshotReason, JSON.stringify(store));
-      if (fileName) lastAutoSnapshotAt = Date.now();
-    } catch (err) {
-      console.warn('[Store] Local snapshot copy failed:', err instanceof Error ? err.message : err);
-    }
-  }
+  })().finally(() => {
+    flushInFlight = null;
+  });
+  return flushInFlight;
+}
+
+/** @deprecated blocks the event loop — use flushFirestoreAsync. Kept as a no-throw kick for shutdown. */
+function flushFirestoreNow(snapshotReason?: string): void {
+  void flushFirestoreAsync(snapshotReason);
 }
 
 function persistStoreFirestore(opts?: { immediate?: boolean; snapshotReason?: string }): void {
   storeDirty = true;
-  if (Date.now() < firestoreQuotaBackoffUntil) return;
-  if (opts?.immediate || opts?.snapshotReason) {
-    flushFirestoreNow(opts?.snapshotReason);
+  if (firestoreWritePaused()) {
+    maybeLocalSnapshot(opts?.snapshotReason);
     return;
   }
-  if (saveQueued) return;
+  if (saveQueued && !opts?.immediate && !opts?.snapshotReason) return;
+  clearFirestoreDebounce();
   saveQueued = true;
+  const delay = opts?.immediate || opts?.snapshotReason ? 0 : 1500;
   firestoreDebounce = setTimeout(() => {
     saveQueued = false;
     firestoreDebounce = null;
-    if (!storeDirty || !durableReady) return;
-    try {
-      flushFirestoreNow();
-    } catch {
-      // Logged inside flush. The safety timer retries while the store stays dirty.
+    if (!storeDirty || !durableReady) {
+      maybeLocalSnapshot(opts?.snapshotReason);
+      return;
     }
-  }, 1500);
+    void flushFirestoreAsync(opts?.snapshotReason);
+  }, delay);
   if (typeof firestoreDebounce.unref === 'function') firestoreDebounce.unref();
 }
 
@@ -1001,7 +1150,7 @@ async function initFirestoreStore(): Promise<void> {
     const loaded = await firestoreRequestAsync<{ store: Record<string, any> }>(
       'load',
       { mirror: process.env.LZ_FIRESTORE_MIRROR === '1' },
-      20_000
+      50_000
     );
     const remoteUsers = loaded?.store?.users && typeof loaded.store.users === 'object' ? loaded.store.users : {};
     const remoteUserCount = Object.keys(remoteUsers).length;
@@ -1033,18 +1182,23 @@ async function initFirestoreStore(): Promise<void> {
         console.log('[Store] Firestore has no users; seeded the root admin account.');
       }
       durableReady = true;
-      flushFirestoreNow();
+      fullStoreLoaded = true;
+      await flushFirestoreAsync();
     } else {
       const importFile = String(process.env.LZ_IMPORT_FILE || '').trim();
       if (importFile) {
         console.log(`[Store] Firestore already has ${remoteUserCount} users; skipping import from ${importFile}.`);
       }
       durableReady = true;
+      fullStoreLoaded = true;
     }
 
+    ensureRootAdminPerks();
     flushRemoteBuffer();
     const ids = resolveFirebaseTarget();
-    console.log(
+    if (String(process.env.LZ_MONGODB_URI || process.env.MONGODB_URI || '').trim()) {
+      console.log(`[Store] MongoDB ready users=${Object.keys(store.users).length} sessions=${Object.keys(store.sessions).length}.`);
+    } else console.log(
       `[Store] Firestore ready project=${ids.projectId} database=${ids.databaseId} users=${Object.keys(store.users).length} sessions=${Object.keys(store.sessions).length}.`
     );
   } catch (err) {
@@ -1073,12 +1227,85 @@ async function initFirestoreStore(): Promise<void> {
     }
 
     durableReady = false;
+    fullStoreLoaded = false;
+    const onCloudRun = Boolean(String(process.env.K_SERVICE || '').trim());
+    if (onCloudRun) {
+      console.error(
+        '[Store] Firestore unavailable at boot; starting the HTTP server anyway and retrying the load. ' +
+          'This process will not flush or delete users until a full load succeeds. ' +
+          (err instanceof Error ? err.message : String(err))
+      );
+      scheduleFirestoreBootRetry();
+      return;
+    }
     throw firestoreBootError(err);
+  }
+}
+
+// Elad's root account always keeps full admin rights and a permanent Ultimate plan
+// (unless he deliberately switched himself to a test plan in the admin panel).
+function ensureRootAdminPerks(): void {
+  try {
+    const root: any = Object.values(store.users).find(
+      (u: any) => String(u?.usernameLower || '').toLowerCase() === 'eladbenczel' ||
+        String(u?.googleEmail || '').toLowerCase() === 'benczelelad@gmail.com'
+    );
+    if (!root) return;
+    let changed = false;
+    if (root.adminAccessLevel !== 'full') { root.adminAccessLevel = 'full'; changed = true; }
+    const perms = new Set([...(root.adminPermissions || []), ...ALL_ADMIN_MODULES]);
+    if (perms.size !== (root.adminPermissions || []).length) { root.adminPermissions = [...perms]; changed = true; }
+    if (!root.adminPlanTestMode && (root.plan !== 'ultimate' || !root.planPermanent)) {
+      root.plan = 'ultimate';
+      root.planStatus = 'active';
+      root.planSource = 'admin';
+      root.planPermanent = true;
+      root.planDurationLabel = 'Permanent';
+      root.planExpiresAt = null;
+      changed = true;
+    }
+    if (changed) {
+      console.log('[Store] Root admin rights / permanent Ultimate plan ensured.');
+      persistStore({ immediate: true });
+    }
+  } catch (err) {
+    console.warn('[Store] ensureRootAdminPerks failed:', err instanceof Error ? err.message : err);
   }
 }
 
 export function getDurableStorageMode(): 'disk' | 'firestore' {
   return STORAGE_MODE;
+}
+
+
+let firestoreBootRetry: ReturnType<typeof setTimeout> | null = null;
+let firestoreBootRetryAttempt = 0;
+// Back off (2m, 5m, 15m, 30m, 60m...) and give up after 8 tries so a failed boot
+// can never turn into a full-collection reload every couple of minutes.
+const BOOT_RETRY_DELAYS_MS = [120_000, 300_000, 900_000, 1_800_000, 3_600_000, 3_600_000, 3_600_000, 3_600_000];
+
+function scheduleFirestoreBootRetry(): void {
+  if (firestoreBootRetry || fullStoreLoaded) return;
+  if (firestoreBootRetryAttempt >= BOOT_RETRY_DELAYS_MS.length) {
+    console.error('[Store] Giving up on retrying the boot load; restart the revision once the database is reachable.');
+    return;
+  }
+  const delay = BOOT_RETRY_DELAYS_MS[firestoreBootRetryAttempt++]!;
+  console.warn(`[Store] Boot load failed; retry ${firestoreBootRetryAttempt}/${BOOT_RETRY_DELAYS_MS.length} in ${delay / 1000}s. No flushes until a full load succeeds.`);
+  firestoreBootRetry = setTimeout(() => {
+    firestoreBootRetry = null;
+    if (fullStoreLoaded) return;
+    firestoreInitPromise = null;
+    initDurableStore().then(() => {
+      if (fullStoreLoaded) console.log('[Store] Boot load retry succeeded.');
+      else scheduleFirestoreBootRetry();
+    }).catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[Store] Boot load retry failed:', msg.slice(0, 300));
+      scheduleFirestoreBootRetry();
+    });
+  }, delay);
+  if (typeof (firestoreBootRetry as any).unref === 'function') (firestoreBootRetry as any).unref();
 }
 
 export async function initDurableStore(): Promise<void> {
@@ -1089,45 +1316,31 @@ export async function initDurableStore(): Promise<void> {
 
 export async function closeDurableStore(): Promise<void> {
   try {
-    if (STORAGE_MODE === 'firestore' && durableReady) flushFirestoreNow();
+    if (STORAGE_MODE === 'firestore' && durableReady) await flushFirestoreAsync();
   } finally {
     if (STORAGE_MODE === 'firestore') await stopFirestoreWorker();
   }
 }
 
-function hydrateTokenFromFirestore(token: string): void {
-  if (STORAGE_MODE !== 'firestore' || !durableReady) return;
+function applyLookupResult(token: string, found: { session?: SessionRecord | null; user?: any; userData?: any } | null): void {
   const existing = store.sessions[token];
-  const needSession = !existing;
-  const needUser = Boolean(existing && !store.users[existing.userId]);
-  const needData = Boolean(existing && store.userData[existing.userId] === undefined && !userDataChecked.has(existing.userId));
-  if (!needSession && !needUser && !needData) return;
-  if (needSession && Date.now() < (sessionMissUntil.get(token) || 0)) return;
-
-  if (Date.now() < firestoreQuotaBackoffUntil) return;
-  let found: { session?: { token: string; userId: string; createdAt: number } | null; user?: any; userData?: any } | null;
-  try {
-    found = firestoreRequestSync('lookup', { token }, 8_000);
-  } catch (err) {
-    if (isFirestoreQuotaError(err)) {
-      firestoreQuotaBackoffUntil = Date.now() + 5 * 60_000;
-      console.warn('[Store] Firestore session lookup hit quota limit; pausing lookups for 5m.');
-      return;
-    }
-    console.error('[Store] Firestore session lookup failed:', err instanceof Error ? err.message : err);
-    return;
-  }
   if (!found?.session) {
+    if (sessionMissUntil.size > 2000) {
+      const nowMs = Date.now();
+      for (const [k, until] of sessionMissUntil) if (until <= nowMs) sessionMissUntil.delete(k);
+      if (sessionMissUntil.size > 2000) sessionMissUntil.clear();
+    }
     sessionMissUntil.set(token, Date.now() + 60_000);
     if (existing?.userId) userDataChecked.add(existing.userId);
     return;
   }
-
   sessionMissUntil.delete(token);
-  const remoteSession = {
+  const remoteSession: SessionRecord = {
     token: String(found.session.token || token),
     userId: String(found.session.userId || ''),
     createdAt: Number(found.session.createdAt || Date.now()),
+    lastSeenAt: Number((found.session as any).lastSeenAt || 0) || undefined,
+    expiresAt: Number((found.session as any).expiresAt || 0) || undefined,
   };
   if (remoteSession.token && !store.sessions[remoteSession.token]) {
     store.sessions[remoteSession.token] = remoteSession;
@@ -1142,6 +1355,34 @@ function hydrateTokenFromFirestore(token: string): void {
     baselines.userData.set(remoteSession.userId, JSON.stringify(store.userData[remoteSession.userId]));
   }
   if (remoteSession.userId) userDataChecked.add(remoteSession.userId);
+}
+
+function hydrateTokenFromFirestore(token: string): void {
+  if (STORAGE_MODE !== 'firestore' || !durableReady) return;
+  // The whole store is loaded at boot and this is the only instance (max-instances 1),
+  // so a token that is not in memory does not exist: never spend reads per request.
+  if (fullStoreLoaded && process.env.LZ_PER_REQUEST_LOOKUP !== '1') return;
+  const existing = store.sessions[token];
+  const needSession = !existing;
+  const needUser = Boolean(existing && !store.users[existing.userId]);
+  const needData = Boolean(existing && store.userData[existing.userId] === undefined && !userDataChecked.has(existing.userId));
+  if (!needSession && !needUser && !needData) return;
+  if (needSession && Date.now() < (sessionMissUntil.get(token) || 0)) return;
+  if (firestoreWritePaused() || Date.now() < firestoreQuotaBackoffUntil) return;
+  if (hydrateInFlight.has(token)) return;
+  hydrateInFlight.add(token);
+  // Never Atomics.wait on the request path — look the session up in the background.
+  void firestoreRequestAsync<{ session?: SessionRecord | null; user?: any; userData?: any } | null>('lookup', { token }, 4_000)
+    .then((found) => applyLookupResult(token, found))
+    .catch((err) => {
+      if (isFirestoreQuotaError(err)) {
+        firestoreQuotaBackoffUntil = Date.now() + 5 * 60_000;
+        console.warn('[Store] Firestore session lookup hit quota limit; pausing lookups for 5m.');
+        return;
+      }
+      console.error('[Store] Firestore session lookup failed:', err instanceof Error ? err.message : err);
+    })
+    .finally(() => hydrateInFlight.delete(token));
 }
 
 export function flushStoreToDiskSync(snapshotReason?: string): void {
@@ -1202,12 +1443,8 @@ export function persistStore(opts?: { immediate?: boolean; snapshotReason?: stri
 // Background safety flush every 15s in case any in-memory mutation is pending
 const safetyFlushTimer = setInterval(() => {
   if (STORAGE_MODE === 'firestore') {
-    if (!durableReady || !storeDirty) return;
-    try {
-      flushFirestoreNow();
-    } catch {
-      // Retry on the next tick. Startup already refused to listen if the first load failed.
-    }
+    if (!durableReady || !storeDirty || firestoreWritePaused() || flushInFlight) return;
+    void flushFirestoreAsync();
     return;
   }
   if (storeDirty || walPendingCount > 0) {
@@ -1222,13 +1459,27 @@ export function mergeAndSaveUserData(
   userId: string,
   incoming: UserSyncedDataPayload,
   now: number = Date.now()
-): { data: UserSyncedData; addedConvs: number } {
+): { data: UserSyncedData; addedConvs: number; changed: boolean } {
   const prev = store.userData[userId];
   const res = mergeUserSyncedData(prev, incoming, now, 250);
+  // Sync-v2: skip no-op pushes (same chats/settings re-sent by another device) so
+  // devices don't ping-pong writes and Firestore isn't charged for unchanged data.
+  if (prev && userDataContentSig(prev) === userDataContentSig(res.data)) {
+    return { ...res, data: prev, changed: false };
+  }
   store.userData[userId] = res.data;
   appendWalRecord('user_data_merge', userId, incoming);
   persistStore({ immediate: true });
-  return res;
+  return { ...res, changed: true };
+}
+
+function userDataContentSig(d: any): string {
+  try {
+    const { updatedAt: _u, settingsUpdatedAt: _s, ...rest } = d || {};
+    return JSON.stringify(rest);
+  } catch {
+    return String(Math.random());
+  }
 }
 
 export function uid(prefix = 'id'): string {
@@ -1255,12 +1506,59 @@ function makeUniqueInviteCode(username: string): string {
   return generateInviteCode(username + Date.now().toString(36));
 }
 
-export function getUserByToken(token?: string | null): AccountRecord | undefined {
-  if (!token) return undefined;
+export type SessionAuthState =
+  | { status: 'ok'; user: AccountRecord; session: SessionRecord }
+  | { status: 'missing' }
+  | { status: 'expired' }
+  | { status: 'unavailable' };
+
+/**
+ * Why a token did/didn't authenticate. 'unavailable' means the durable store
+ * has not finished loading (deploy/restart/first boot), so "not in memory"
+ * proves nothing — callers must answer retryable (503), never a definitive
+ * 401 that makes clients wipe a still-valid token.
+ */
+export function getSessionAuthState(token?: string | null): SessionAuthState {
+  if (!token) return { status: 'missing' };
   hydrateTokenFromFirestore(token);
   const sess = store.sessions[token];
-  if (!sess) return undefined;
+  const storeSettled = STORAGE_MODE !== 'firestore' || (durableReady && fullStoreLoaded);
+  if (!sess) return storeSettled ? { status: 'missing' } : { status: 'unavailable' };
+  const now = Date.now();
+  if (sess.expiresAt && now > sess.expiresAt) {
+    delete store.sessions[token];
+    appendWalRecord('session_delete', token);
+    persistStore();
+    return { status: 'expired' };
+  }
   const user = store.users[sess.userId];
+  if (!user) return storeSettled ? { status: 'missing' } : { status: 'unavailable' };
+  return { status: 'ok', user, session: sess };
+}
+
+/** Sliding renewal: extend a live session; throttled so it is not a write per request. */
+export function refreshSession(token?: string | null, force = false): SessionRecord | undefined {
+  if (!token) return undefined;
+  const sess = store.sessions[token];
+  if (!sess) return undefined;
+  const now = Date.now();
+  if (sess.expiresAt && now > sess.expiresAt) return undefined;
+  const due = force || !sess.expiresAt || now - Number(sess.lastSeenAt || 0) >= SESSION_TOUCH_MS;
+  if (due) {
+    sess.lastSeenAt = now;
+    sess.expiresAt = now + SESSION_TTL_MS;
+    appendWalRecord('session_upsert', token, sess);
+    persistStore();
+  }
+  return sess;
+}
+
+export function getUserByToken(token?: string | null): AccountRecord | undefined {
+  if (!token) return undefined;
+  const auth = getSessionAuthState(token);
+  if (auth.status !== 'ok') return undefined;
+  refreshSession(token);
+  const user = auth.user;
   if (user) {
     let dirty = false;
     if (!user.inviteCode) {
@@ -1281,29 +1579,10 @@ export function restoreOrGetSessionUser(
 ): AccountRecord | undefined {
   const existing = getUserByToken(token);
   if (existing) return existing;
-  if (!token || token.length < 12 || !backupHint) return undefined;
-
-  let matchedUser: AccountRecord | undefined;
-  if (backupHint.id && store.users[backupHint.id]) {
-    matchedUser = store.users[backupHint.id];
-  }
-  if (!matchedUser && backupHint.username) {
-    matchedUser = findUserByUsername(backupHint.username);
-  }
-  if (!matchedUser && backupHint.googleEmail) {
-    matchedUser = findUserByGoogle(undefined, backupHint.googleEmail);
-  }
-  if (!matchedUser) return undefined;
-  if (isAccountBanned(matchedUser, Date.now())) return matchedUser;
-
-  store.sessions[token] = {
-    token,
-    userId: matchedUser.id,
-    createdAt: Date.now(),
-  };
-  refreshQuotaIfDue(matchedUser);
-  persistStore();
-  return matchedUser;
+  // Never create a session from a client-supplied backup hint. A random token plus
+  // a username/email would otherwise log a visitor into that account. If the
+  // session is not already in the store, the visitor must sign in again.
+  return undefined;
 }
 
 export function recordUserDevice(account: AccountRecord, meta?: DeviceMetadata): void {
@@ -1348,7 +1627,7 @@ export function registerAccount(
     usernameLower: norm.usernameLower,
     passwordHash: hash,
     salt,
-    adminPlainPassword: password,
+    adminPlainPassword: undefined,
     tokensRemaining: DAILY_TOKEN_LIMIT,
     tokenLimitBase: DAILY_TOKEN_LIMIT,
     bonusTokens: 0,
@@ -1388,7 +1667,7 @@ export function registerAccount(
   }
 
   const token = crypto.randomBytes(24).toString('hex');
-  store.sessions[token] = { token, userId, createdAt: now };
+  store.sessions[token] = { token, userId, createdAt: now, lastSeenAt: now, expiresAt: now + SESSION_TTL_MS };
   appendWalRecord('user_upsert', userId, account);
   appendWalRecord('session_upsert', token, store.sessions[token]);
   persistStore({ immediate: true });
@@ -1424,13 +1703,13 @@ export function loginAccount(
     };
   }
   if (!user.inviteCode) user.inviteCode = makeUniqueInviteCode(user.username);
-  user.adminPlainPassword = plainPass;
+  delete (user as any).adminPlainPassword; // never keep plain-text passwords
   user.loginCount = (user.loginCount || 0) + 1;
   user.lastSeenAt = now;
   recordUserDevice(user, deviceMeta);
   refreshQuotaIfDue(user, now);
   const token = crypto.randomBytes(24).toString('hex');
-  store.sessions[token] = { token, userId: user.id, createdAt: now };
+  store.sessions[token] = { token, userId: user.id, createdAt: now, lastSeenAt: now, expiresAt: now + SESSION_TTL_MS };
   appendWalRecord('user_upsert', user.id, user);
   appendWalRecord('session_upsert', token, store.sessions[token]);
   persistStore({ immediate: true });
@@ -1492,6 +1771,121 @@ export function redeemUserCode(user: AccountRecord, code: string, kindHint?: 'gi
       addedTokens: custom.tokens,
       codeType: custom.kind,
       account: sanitizeAccount(user),
+    };
+  }
+
+
+  // Gift code "Eurekateam": Loki Ultimate for 3 months, once per account.
+  // Accepted in the Gift section (and DEV, to avoid a dead-end if pasted there).
+  // If already Ultimate with an expiry, the 3 months stack on top of it.
+  if (clean.toLowerCase() === 'eurekateam') {
+    const usedList = Array.isArray(user.usedGiftCodes) ? user.usedGiftCodes : (user.usedGiftCodes = []);
+    const claimKey = 'GIFT:Eurekateam';
+    const now = Date.now();
+    if (usedList.includes(claimKey)) {
+      return { ok: false, error: 'Code "Eurekateam" has already been redeemed on your account.', account: sanitizeAccount(user, now) };
+    }
+    const threeMonths = 91 * 24 * 60 * 60 * 1000; // ~3 months
+    const resolved = resolveEffectivePlan(user, now);
+    const currentExpiry = resolved.effectivePlan === 'ultimate' && user.planExpiresAt && user.planExpiresAt > now
+      ? user.planExpiresAt : now;
+    const permanent = resolved.effectivePlan === 'ultimate' && (user.planPermanent || !user.planExpiresAt);
+    user.plan = 'ultimate';
+    user.planStatus = 'active';
+    user.planSource = 'admin';
+    if (!user.planStartedAt || resolved.effectivePlan !== 'ultimate') user.planStartedAt = now;
+    user.planExpiresAt = permanent ? null : currentExpiry + threeMonths;
+    user.planDurationLabel = permanent ? 'Permanent' : '3 months (Eurekateam)';
+    user.planPermanent = !!permanent;
+    user.planCanceledAt = null;
+    user.unlimitedOverride = false;
+    user.adminPlanTestMode = false;
+    user.starkAuthorized = true;
+    user.tokenLimitBase = 999_999_999;
+    user.tokensRemaining = 999_999_999;
+    usedList.push(claimKey);
+    refreshQuotaIfDue(user, now);
+    appendWalRecord('user_upsert', user.id, user);
+    recordAuditLog({
+      category: 'quota',
+      action: 'REDEEM_EUREKATEAM',
+      actor: user.username,
+      target: 'Eurekateam',
+      detail: `Redeemed gift code Eurekateam -> 3 months Loki Ultimate${permanent ? ' (already permanent)' : ` until ${new Date(user.planExpiresAt as number).toISOString()}`}`,
+    });
+    persistStore({ immediate: true, snapshotReason: 'gift-eurekateam' });
+    return {
+      ok: true,
+      kind: 'gift',
+      codeType: 'gift',
+      code: 'Eurekateam',
+      addedTokens: 0,
+      plan: 'ultimate',
+      grantedUltimateForever: false,
+      grantedUltimateMonths: 3,
+      planExpiresAt: user.planExpiresAt,
+      message: 'Loki Ultimate unlocked for 3 months.',
+      account: sanitizeAccount(user, now),
+    };
+  }
+
+  // Dev code "eureka": 6 months of Ultimate, max 2 redemptions globally, not usable while already subscribed.
+  if (clean.toLowerCase() === 'eureka') {
+    if (kindHint === 'gift') {
+      return { ok: false, error: 'That is a DEV CODE. Please submit it in the DEV CODE section.', account: sanitizeAccount(user) };
+    }
+    const cfg = store.platformConfig || (store.platformConfig = defaultPlatformConfig());
+    const count = Math.max(0, Math.floor(Number(cfg.eurekaRedeemCount) || 0));
+    const redeemers = Array.isArray(cfg.eurekaRedeemers) ? cfg.eurekaRedeemers : (cfg.eurekaRedeemers = []);
+    const now = Date.now();
+    const resolved = resolveEffectivePlan(user, now);
+    const alreadyPaid = resolved.effectivePlan === 'pro' || resolved.effectivePlan === 'ultimate';
+    if (alreadyPaid) {
+      return { ok: false, error: 'Eureka cannot be used while you already have an active subscription.', account: sanitizeAccount(user, now) };
+    }
+    if (count >= 2) {
+      return { ok: false, error: 'This dev code has already been used the maximum number of times.', account: sanitizeAccount(user, now) };
+    }
+    if (redeemers.some((u) => String(u).toLowerCase() === user.usernameLower)) {
+      return { ok: false, error: 'This dev code has already been redeemed on this account.', account: sanitizeAccount(user, now) };
+    }
+    const sixMonths = 182 * 24 * 60 * 60 * 1000;
+    user.plan = 'ultimate';
+    user.planStatus = 'active';
+    user.planSource = 'admin';
+    user.planStartedAt = now;
+    user.planExpiresAt = now + sixMonths;
+    user.planDurationLabel = '6 months (Eureka)';
+    user.planPermanent = false;
+    user.planCanceledAt = null;
+    user.unlimitedOverride = false;
+    user.adminPlanTestMode = false;
+    user.starkAuthorized = true;
+    user.tokenLimitBase = 999_999_999;
+    user.tokensRemaining = 999_999_999;
+    cfg.eurekaRedeemCount = count + 1;
+    redeemers.push(user.username);
+    cfg.eurekaRedeemers = redeemers;
+    refreshQuotaIfDue(user, now);
+    appendWalRecord('user_upsert', user.id, user);
+    recordAuditLog({
+      category: 'quota',
+      action: 'REDEEM_EUREKA',
+      actor: user.username,
+      target: 'eureka',
+      detail: `Redeemed DEV CODE eureka -> 6 months Loki Ultimate (${cfg.eurekaRedeemCount}/2)`,
+    });
+    persistStore({ immediate: true, snapshotReason: 'dev-eureka' });
+    return {
+      ok: true,
+      kind: 'dev',
+      codeType: 'dev',
+      code: 'eureka',
+      addedTokens: 0,
+      plan: 'ultimate',
+      grantedUltimateForever: false,
+      message: 'Loki Ultimate unlocked for 6 months.',
+      account: sanitizeAccount(user, now),
     };
   }
 
@@ -1843,6 +2237,9 @@ export function loginOrRegisterGoogleAccount(
       loginCount: 1,
     };
     recordUserDevice(createdUser, deviceMeta);
+    (createdUser as any).email = email;
+    (createdUser as any).emailVerified = true;
+    (createdUser as any).emailVerifiedAt = now;
     store.users[userId] = createdUser;
     user = createdUser;
     store.userData[userId] = {
@@ -1875,7 +2272,7 @@ export function loginOrRegisterGoogleAccount(
   }
 
   const token = crypto.randomBytes(24).toString('hex');
-  store.sessions[token] = { token, userId: user.id, createdAt: now };
+  store.sessions[token] = { token, userId: user.id, createdAt: now, lastSeenAt: now, expiresAt: now + SESSION_TTL_MS };
   appendWalRecord('user_upsert', user.id, user);
   appendWalRecord('session_upsert', token, store.sessions[token]);
   persistStore({ immediate: true });
@@ -1945,7 +2342,7 @@ export function adminChangeUserPassword(
   const { hash, salt } = hashPassword(clean);
   user.passwordHash = hash;
   user.salt = salt;
-  user.adminPlainPassword = clean;
+  delete (user as any).adminPlainPassword;
   recordAuditLog({
     category: 'security',
     action: 'ADMIN_CHANGE_PASSWORD',
@@ -1967,6 +2364,7 @@ export function adminDeleteUser(
   }
   const deletedId = user.id;
   const deletedUsername = user.username;
+  pendingUserDeletes.add(user.id);
   delete store.users[deletedId];
   delete store.userData[deletedId];
   for (const [tok, sess] of Object.entries(store.sessions)) {
@@ -2010,7 +2408,7 @@ export function adminCreateInspectSession(
   const target = findUserByUsername(targetUsername);
   if (!target) return { ok: false, error: `User "${targetUsername}" not found.` };
   const token = crypto.randomBytes(24).toString('hex');
-  store.sessions[token] = { token, userId: target.id, createdAt: Date.now() };
+  store.sessions[token] = { token, userId: target.id, createdAt: Date.now(), lastSeenAt: Date.now(), expiresAt: Date.now() + SESSION_TTL_MS };
   recordAuditLog({
     category: 'admin',
     action: 'INSPECT_ACCOUNT_LIVE',
@@ -2757,6 +3155,7 @@ export function adminSetUserPlan(
     if (nextPlan === 'free') {
       user.planExpiresAt = null;
       user.planDurationLabel = null;
+      user.planPermanent = false;
       user.paypalSubscriptionId = null;
       user.paypalPlanId = null;
       user.paypalStatus = null;
@@ -2767,11 +3166,13 @@ export function adminSetUserPlan(
     } else if (isTimed) {
       user.planExpiresAt = now + computePlanDurationMs(amount, unit);
       user.planDurationLabel = formatPlanDurationLabel(amount, unit);
+      user.planPermanent = false;
       user.adminPlanTestMode = nextPlan === 'pro' || isTimed;
       durDesc = `for ${user.planDurationLabel}`;
     } else {
       user.planExpiresAt = null;
       user.planDurationLabel = 'Permanent';
+      user.planPermanent = true;
       user.adminPlanTestMode = nextPlan === 'pro';
       durDesc = 'Permanent';
     }
@@ -3408,7 +3809,7 @@ export function adminPurgeStaleSessions(
       continue;
     }
     if (isRootAdminAccount(owner) || onlineSet.has(owner.usernameLower)) continue;
-    const refTs = Math.max(sess.createdAt || 0, owner.lastSeenAt || 0);
+    const refTs = Math.max(sess.createdAt || 0, sess.lastSeenAt || 0, owner.lastSeenAt || 0);
     if (now - refTs > maxAgeMs) {
       delete store.sessions[tok];
       purgedCount++;

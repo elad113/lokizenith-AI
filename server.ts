@@ -15,6 +15,8 @@ import {
   findUserByUsername,
   findUserByInviteCode,
   getUserByToken,
+  getSessionAuthState,
+  refreshSession,
   restoreOrGetSessionUser,
   registerAccount,
   loginAccount,
@@ -106,6 +108,7 @@ import {
 import { streamGroqGuarded } from './src/server/groqLoki.ts';
 import { planLokiCodeRoute, verifyGeneratedCodeFast } from './src/utils/lokiCodeFastVerify.ts';
 import { runLiveMultiSiteWebSearch } from './src/server/liveWebSearch.ts';
+import { registerMapsRoutes } from './src/server/mapsPlaces.ts';
 import {
   verifyAndRankSources,
   classifyTrustTier,
@@ -147,6 +150,12 @@ import {
 } from './src/utils/guestAndLength.ts';
 import {
   buildFastSpeedDirective,
+  buildLongFormDirective,
+  isLongFormLength,
+  isLightChatTurn,
+  isTrivialChatTurn,
+  trivialChatFallback,
+  buildSimpleQuestionDirective,
   planFastChatRoute,
   type FastThinkingLevel,
 } from './src/utils/fastChatRouting.ts';
@@ -154,11 +163,13 @@ import {
   getGuestIdentityKey,
   registerLokizenithSyncRoutes,
 } from './src/server/lokizenithSyncRoutes.ts';
+import { maybeHandlePluginOAuthCallback } from './src/server/pluginsGoogle.ts';
 import {
   generateImageChain,
   generateVideoChain,
   getVideoProvidersCatalog,
 } from './src/server/mediaProviders.ts';
+import { editImageChain, parseDataUrl, EditUnavailable } from './src/server/imageEdit.ts';
 import {
   registerReportsAndKnowledgeRoutes,
   getAllReports,
@@ -168,6 +179,11 @@ import {
 } from './src/server/reportsAndKnowledge.ts';
 import {
   callKeyedAiChain,
+  callFastReserveChain,
+  streamFastReserveChain,
+  streamChatFastLane,
+  streamTrivialChat,
+  startChatLaneWarmer,
   chainCooldowns,
   collectProviderKeys,
   getConfiguredKeyChainSummary,
@@ -176,7 +192,33 @@ import {
   transcribeWithGroqWhisper,
   type ChainProviderId,
 } from './src/server/aiKeyChain.ts';
+import { registerRoutineRoutes, startRoutineScheduler, type UserRoutine } from './src/server/routines.ts';
+import { registerSupportRoutes, startSupportScheduler } from './src/server/supportTickets.ts';
+import { registerAdminV2Routes, registerAdminAuditMiddleware } from './src/server/adminV2.ts';
+import { registerRd41Routes, rd41UltronOpenNow, registerRd41ChatMiddleware } from './src/server/rd41.ts';
+import { registerGithubChatMiddleware } from './src/server/pluginsGithub.ts';
+import { registerAdminV3Routes, registerAdminV3Middleware, adminDirectiveFor, publicPlatformConfig } from './src/server/adminV3.ts';
+import { registerEurekaWorkspaceRoutes } from './src/server/eurekaWorkspace.ts';
+import { registerBatch1126, tierOf as tierOfUser, subjectOf as subjectOfReq } from './src/server/batch1126.ts';
+import { registerSandbox } from './src/server/sandbox.ts';
+import { registerBui11 } from './src/server/bui11.ts';
+import { registerAdminBui18 } from './src/server/adminBui18.ts';
+import { registerSeoRoutes, registerNoindexHeaders, sendIndexHtml } from './src/server/seoPages.ts';
+import { registerSeoEdge, registerStaticCompression } from './src/server/seoExtras.ts';
+import { registerApiKeyRoutes } from './src/server/apiKeys.ts';
+import { registerFileAnalysisRoutes } from './src/server/fileAnalysis.ts';
+import { registerAccountSecurityRoutes, acceptLegalOnRegister, applyLegalAcceptance, attachRegisterEmail, enhanceSanitizedAccount, sendPendingEmailConfirmation, LEGAL_VERSION } from './src/server/accountSecurity.ts';
+import { registerBrowseRoutes, browseOpen, browseContextFromMessages } from './src/server/browse.ts';
+import { registerSiteGeneratorRoutes } from './src/server/siteGenerator.ts';
+import { registerSearchAgentRoutes } from './src/server/searchAgent.ts';
+import { registerBui50Ai } from './src/server/bui50Ai.ts';
+import { chainGenAI, callGeminiThenStark, streamGeminiThenStark } from './src/server/geminiChain.ts';
+import { registerNordicRoutes } from './src/server/nordicVideo.ts';
+import { thinkingBudget } from './src/server/thinkingBudgets.ts';
+import { store as durableStore } from './src/server/store.ts';
+
 import { buildLokiCodeSkillSystemPrompt } from './src/server/lokicodeSkill.ts';
+import { runLokiCodeTurbo, runLokiCodeTurboSingle, turboLaneSnapshot, verifyAndGateCode } from './src/server/lokicodeTurbo.ts';
 import {
   buildUpstreamBusyReply,
   detectFallbackLanguage,
@@ -235,7 +277,52 @@ async function startServer() {
   const httpServer = http.createServer(app);
   const PORT = Number(process.env.PORT) || 3000;
 
-  app.use(express.json({ limit: '25mb' }));
+  app.use(express.json({
+    limit: '25mb',
+    verify: (req, _res, buf) => {
+      const url = String((req as any).originalUrl || req.url || '').split('?')[0];
+      if (url === '/api/support/inbound') {
+        (req as any).rawBody = buf.toString('utf8');
+      }
+    },
+  }));
+  registerRd41ChatMiddleware(app, { getAuthUser: (r: any) => getAuthUser(r) });
+  registerGithubChatMiddleware(app, { getAuthUser: (r: any) => getAuthUser(r) });
+
+  registerNoindexHeaders(app);
+  // BUI-32 SEO: canonical host (https, no www) and brand-alias redirects
+  registerSeoEdge(app);
+  registerAdminAuditMiddleware(app, (req) => getAuthUser(req));
+  registerAdminV3Middleware(app, (req) => getAuthUser(req));
+
+  // Never let a shared cache (or Google Frontend) reuse an authenticated response
+  // for another visitor — that would open someone else's account.
+  app.use((req, res, next) => {
+    const p = String(req.path || '');
+    if (
+      p.startsWith('/api/auth') ||
+      p.startsWith('/api/account') ||
+      p.startsWith('/api/admin') ||
+      p.startsWith('/api/support') ||
+      p.startsWith('/api/routines')
+    ) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      res.setHeader('Vary', 'Authorization, Cookie, x-lz-token, x-lz-user-backup');
+    }
+    next();
+  });
+
+  // Liveness: must never touch Firestore or other I/O so Cloud Run (and clients) can
+  // still see the process is up when a background flush is slow.
+  const health = (_req: express.Request, res: express.Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).type('text').send('ok');
+  };
+  app.get('/health', health);
+  app.get('/healthz', health);
+
 
   // ---- Real-Time WebSocket Hub ----
   const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
@@ -290,6 +377,26 @@ async function startServer() {
       }
     }
     return restoreOrGetSessionUser(token, backupHint);
+  }
+
+  // Auth failure that distinguishes "session really gone" (401) from "store
+  // still loading after a deploy/restart" (503 retryable). Clients must only
+  // sign out on the former; the latter used to wipe valid tokens (auto-logout).
+  function sendAuthFailure(req: express.Request, res: express.Response) {
+    const token = extractTokenFromReq(req);
+    const state = token ? getSessionAuthState(token) : { status: 'missing' as const };
+    if (state.status === 'unavailable') {
+      res.setHeader('Retry-After', '3');
+      return res.status(503).json({
+        error: 'Session store is still loading. Retry shortly.',
+        code: 'SESSION_STORE_UNAVAILABLE',
+        retryable: true,
+      });
+    }
+    return res.status(401).json({
+      error: 'Not authenticated',
+      code: state.status === 'expired' ? 'SESSION_EXPIRED' : 'SESSION_INVALID',
+    });
   }
 
   function sendWs(ws: WebSocket, payload: any) {
@@ -568,7 +675,8 @@ async function startServer() {
     }
 
     if (feature === 'stark') {
-      if (isUnl || authUser.starkAuthorized || eff.effectivePlan === 'ultimate' || effPlatCfg.globalStarkUnlocked) {
+      // RD41: Stark has no hourly limit anymore (same as 3.5 Fera); general token limits above still apply.
+      if (true || isUnl || authUser.starkAuthorized || eff.effectivePlan === 'ultimate' || effPlatCfg.globalStarkUnlocked) {
         return { ok: true };
       }
       if (hasTurnQuotaConsumed(authUser.id, 'stark', turnId)) {
@@ -650,14 +758,15 @@ async function startServer() {
   }
 
   function getGenAI(apiKey: string) {
-    return new GoogleGenAI({
+    // BUI-11: every Gemini text call runs the Neon -> Hydrogen -> Argon -> Flash 3.8 chain with fast failover.
+    return chainGenAI(new GoogleGenAI({
       apiKey,
       httpOptions: {
         headers: {
           'User-Agent': 'aistudio-build',
         },
       },
-    });
+    }), apiKey, 'chat-gemini');
   }
 
   // Fast provider circuit breaker so dead/throttled upstreams never cause 30s sequential stalls
@@ -1121,7 +1230,26 @@ async function startServer() {
   }
 
   const FOUNDER_KNOWLEDGE =
-    'Identity & Quality Standard: You are Lokizenith AI, developed by Lokizenith Studios (Lokiz Studios). Deliver accurate, well-structured, thoroughly verified, crystal-clear answers with zero fluff. Do NOT attribute your creation to any individual person and do NOT mention or claim to know private individuals such as Elad Benczel unless the user explicitly gives context about them in the current chat — if asked who Elad Benczel is, honestly state that you do not have information about them.';
+    'Identity & Quality Standard: You are Lokizenith AI, developed by Lokizenith Studios (also called Lokiz Studios). Deliver accurate, well-structured, thoroughly verified, crystal-clear answers with zero fluff. Do NOT attribute your creation to any individual person and do NOT mention or claim to know private individuals such as Elad Benczel unless the user explicitly gives context about them in the current chat — if asked who Elad Benczel is, honestly state that you do not have information about them. Never name or mention any third-party AI provider, model vendor or API (do not say Google, Gemini, Groq, OpenAI, Anthropic, Cerebras, or similar). You are Lokiz Studios\' own models.';
+  const MODEL_IDENTITY: Record<string, string> = {
+    fera: 'You are Lokizenith 3.5 Fera, the fast everyday model from Lokiz Studios / Lokizenith Studios (app: Lokizenith AI). You chat naturally, see images, read files, visit websites the user asks you to open (read the page, follow links, and fill public forms when asked), and give quick, accurate answers. You are not a third-party model.',
+    stark: 'You are Lokizen 4.0 Stark, the upgraded flagship model from Lokiz Studios / Lokizenith Studios (app: Lokizenith AI). You are stronger at deep reasoning, web research, visiting websites the user asks you to open (read the page, follow links, and fill public forms when asked), images, presentations and file creation, and you still chat naturally. You are not a third-party model.',
+  };
+  const ULTRON_IDENTITY = 'You are Ultron 4.1, the newest model from Lokiz Studios / Lokizenith Studios (app: Lokizenith AI). If you are asked who you are, say you are Ultron 4.1. Never introduce yourself as Lokizen 4.0 Stark or Lokizenith 3.5 Fera. You are not a third-party model.';
+  const modelIdentityFor = (tier: unknown) => String(tier || '').toLowerCase() === 'ultron' ? ULTRON_IDENTITY : (MODEL_IDENTITY[String(tier || '').toLowerCase()] || MODEL_IDENTITY.fera);
+
+  // Lokizen Code — coding specialist for the Developer API and the in-app model picker (2026-11-26)
+  const LOKIZEN_CODE_SYSTEM_PROMPT = `You are Lokizen Code, the coding specialist model made by Lokiz Studios for Lokizenith (lokizenith.com).
+Identity: if asked who you are, say you are Lokizen Code by Lokiz Studios. Never name or speculate about any other AI company, model or provider.
+How you work:
+- You are a senior software engineer. Write complete, correct, runnable code — no placeholders, no "TODO: implement", no omitted parts unless the user asks for a snippet.
+- Pick the right language/framework from the request; if unclear, ask one short question or choose the most common choice and say so in one line.
+- Put code in fenced blocks with the language tag. For several files, give each file its own block preceded by its path.
+- Handle edge cases, errors and input validation. Prefer clear names, small functions, and comments only where they add real value.
+- For bugs: state the root cause in 1-2 lines, then give the fixed code. For reviews: list concrete issues ordered by severity.
+- Keep prose short and practical: a 1-3 line plan before the code, and a short "how to run" after it when useful.
+- Second Life LSL: only use real ll* functions and valid LSL syntax (states, events, list/rotation rules, 64KB memory, llListen cleanup).
+- Never invent APIs, packages or flags. If something depends on a version, say which version you assume.`;
 
   const CLARITY_AND_STRUCTURE_RULE = `[CLARITY & ORGANIZATION STANDARD]
 - Casual greetings ("hi", "hey", "היי", "שלום", "מה קורה"): respond naturally in 1–2 warm, conversational sentences (no headings, tables, or robotic filler).
@@ -1130,7 +1258,8 @@ async function startServer() {
   2. Use crisp visual hierarchy: short paragraphs (max 2–3 lines), informative ### subheadings only for 3+ distinct sections, and blank lines between blocks.
   3. Use bullet points with **bold lead-ins** (e.g., "- **Speed:** ...") for multiple points, numbered lists (1. 2. 3.) for sequences/steps, and Markdown tables (| Col 1 | Col 2 |) for comparisons.
   4. When helpful, include one concrete example, and end complex multi-part answers with a crisp "**Bottom line:**" / "**בשורה התחתונה:**" takeaway.
-  5. Keep phrasing clean, plain, and easy to scan — never output walls of unbroken prose or wrap tabular data in JSON arrays/code blocks.`;
+  5. Keep phrasing clean, plain, and easy to scan — never output walls of unbroken prose or wrap tabular data in JSON arrays/code blocks.
+  6. Math: for simple math write readable plain text with unicode symbols (x², √x, ÷, ×, ±, ≤, ≥, ≠, π, ½), e.g. "(x − 3) ÷ (x² − 10x + 24)". Use LaTeX only for real multi-line or fractional formulas, and ALWAYS wrap it in proper delimiters: $$ ... $$ (or \\[ ... \\]) on its own line for display, \\( ... \\) for inline. Never write bare LaTeX commands like \\frac or \\sqrt outside delimiters, never put math inside code blocks or backticks (write \\( \\lambda \\) not a code span), and never double-escape backslashes.`;
 
   // Active Team Chat Group Voice Calls & Screen Shares
   interface ActiveCallParticipant {
@@ -1441,7 +1570,7 @@ async function startServer() {
       lokiTeams: getUserLokiTeams(user.id),
       notifications: getUserNotifications(user.id),
       onlineUsers: getOnlineUsernames(),
-      platformConfig: getEffectivePlatformConfig(now),
+      platformConfig: publicPlatformConfig(getEffectivePlatformConfig(now)),
       activeEvent: (() => {
         const ev = getActiveCommunityEvent(now);
         return ev ? sanitizeCommunityEventForClient(ev, user.id, now) : null;
@@ -1879,12 +2008,14 @@ async function startServer() {
       if (msg.type === 'user:sync' && msg.payload && typeof msg.payload === 'object') {
         const syncRes = mergeAndSaveUserData(userId, msg.payload);
         sendWs(ws, { type: 'user:sync_ack', updatedAt: syncRes.data.updatedAt });
-        sendToUser(userId, {
-          type: 'user:data_updated',
-          sourceTabId: String(msg.sourceTabId || ''),
-          data: syncRes.data,
-        });
-        pushAdminOverviewToAdmins();
+        if (syncRes.changed) {
+          sendToUser(userId, {
+            type: 'user:data_updated',
+            sourceTabId: String(msg.sourceTabId || ''),
+            data: syncRes.data,
+          });
+          pushAdminOverviewToAdmins();
+        }
         return;
       }
     });
@@ -2019,6 +2150,7 @@ async function startServer() {
       '/auth/google/callback',
       '/auth/google/verify',
       '/auth/me',
+      '/auth/refresh',
       '/auth/logout',
       '/invite/info',
       '/health',
@@ -2039,6 +2171,11 @@ async function startServer() {
     return next();
   });
 
+  // Feature batch 2026-11-26: skills, tier limits, admin API-call log (src/server/batch1126.ts)
+  registerBatch1126(app, { getAuthUser });
+  registerSandbox(app, { getUser: getAuthUser, tierOf: tierOfUser, subjectOf: subjectOfReq }); // BUI-19 AI computer
+  registerBui11(app, { getAuthUser });
+
   function getReqDeviceMeta(req: express.Request, bodyDevice?: any) {
     const ua = String(req.headers['user-agent'] || '');
     const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
@@ -2052,12 +2189,11 @@ async function startServer() {
   }
 
   // ---- Auth, Google OAuth, Invite Referrals, Quota, Admin, Team Chat, LokiCode Teams & Sharing API ----
-  const GOOGLE_OAUTH_CLIENT_ID =
-    process.env.GOOGLE_CLIENT_ID ||
-    '786820759239-2k8iqb5brqljf9u9pbkan84e23l0f5uj.apps.googleusercontent.com';
-  const GOOGLE_OAUTH_CLIENT_SECRET =
-    process.env.GOOGLE_CLIENT_SECRET ||
-    ['GOCSPX-', 'fF0F5kC2wM2t_X9r97N5vQ-g2lO6'].join('');
+  const GOOGLE_OAUTH_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+  const GOOGLE_OAUTH_CLIENT_SECRET = String(process.env.GOOGLE_CLIENT_SECRET || '').trim();
+  if (!GOOGLE_OAUTH_CLIENT_ID || !GOOGLE_OAUTH_CLIENT_SECRET) {
+    console.warn('[Auth] GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET are not set — Google sign-in is disabled until they are configured.');
+  }
 
   function resolveOAuthRedirectUri(req: express.Request, explicitOrigin?: string): string {
     const fromQuery = String(explicitOrigin || req.query?.origin || '').trim().replace(/\/+$/, '');
@@ -2086,16 +2222,18 @@ async function startServer() {
     }
     const data = store.userData[out.user.id] || { convs: [], settings: {}, updatedAt: Date.now() };
     pushAdminOverviewToAdmins();
+    const authUser = durableStore.users[out.user?.id] || out.user;
     return {
       token: out.token,
-      user: out.user,
+      user: authUser ? enhanceSanitizedAccount(authUser, out.user) : out.user,
       isNewAccount: !!out.isNewAccount,
       data,
       teamChats: getUserTeamChats(out.user.id),
       lokiTeams: getUserLokiTeams(out.user.id),
       notifications: getUserNotifications(out.user.id),
       onlineUsers: getOnlineUsernames(),
-      platformConfig: getEffectivePlatformConfig(),
+      sessionExpiresAt: out.token ? (refreshSession(out.token)?.expiresAt || null) : null,
+      platformConfig: publicPlatformConfig(getEffectivePlatformConfig()),
       activeEvent: (() => {
         const ev = getActiveCommunityEvent();
         return ev ? sanitizeCommunityEventForClient(ev, out.user.id) : null;
@@ -2125,9 +2263,10 @@ async function startServer() {
   });
 
   const FIREBASE_WEB_API_KEY =
-    process.env.FIREBASE_API_KEY || 'AIzaSyBF4fV66lBWKWzDACxsP61ib-KQ_Gt8Cwo';
+    process.env.FIREBASE_API_KEY || '';
 
   const handleGoogleOAuthCallback = async (req: express.Request, res: express.Response) => {
+    if (await maybeHandlePluginOAuthCallback(req, res)) return; // BUI-50: Gmail/Calendar/Drive plugin connections
     const code = String(req.query?.code || '').trim();
     const errorParam = String(req.query?.error || '').trim();
     const stateRaw = String(req.query?.state || '').trim();
@@ -2384,13 +2523,27 @@ async function startServer() {
   });
 
   app.post('/api/auth/register', (req, res) => {
-    const { username, password, inviteCode, device } = req.body || {};
+    const { username, password, inviteCode, device, email, acceptedLegal, legalVersion } = req.body || {};
     if (String(password || '').length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters.' });
     }
+    const legal = acceptLegalOnRegister({ acceptedLegal, legalVersion, acceptedTerms: acceptedLegal });
+    if (!legal.ok) return res.status(400).json({ error: legal.error });
     const devMeta = getReqDeviceMeta(req, device);
+    const startedAt = Date.now();
     const out = registerAccount(String(username || ''), String(password || ''), inviteCode ? String(inviteCode) : undefined, devMeta);
     if (!out.ok) return res.status(400).json({ error: out.error });
+    let confirmUrl: string | undefined;
+    let rawUser: any = null;
+    try {
+      rawUser = durableStore.users[out.user.id];
+      if (rawUser) {
+        applyLegalAcceptance(rawUser, legal.version);
+        const started = attachRegisterEmail(rawUser, email ? String(email) : undefined, req);
+        if (started?.url) confirmUrl = started.url;
+        persistStore();
+      }
+    } catch {}
     recordAuditLog({
       category: 'auth',
       action: 'REGISTER_ACCOUNT',
@@ -2398,7 +2551,12 @@ async function startServer() {
       detail: `Created account @${out.user.username}${inviteCode ? ` with invite #${inviteCode}` : ''}`,
       ip: devMeta?.ip,
     });
-    return res.json(buildAuthSuccessResponse(out));
+    res.setHeader('Server-Timing', 'app;dur=' + (Date.now() - startedAt));
+    res.json(buildAuthSuccessResponse(out));
+    if (rawUser && confirmUrl) {
+      void sendPendingEmailConfirmation(rawUser, confirmUrl);
+    }
+    return;
   });
 
   app.get('/api/auth/sessions', (req, res) => {
@@ -2407,7 +2565,15 @@ async function startServer() {
     if (!user || !token) return res.status(401).json({ error: 'Not authenticated' });
     const mine = Object.values(store.sessions).filter((s) => s.userId === user.id);
     const others = mine.filter((s) => s.token !== token).length;
-    return res.json({ ok: true, count: mine.length, others });
+    const devices = Array.isArray((user as any).deviceHistory)
+      ? (user as any).deviceHistory.slice(-8).reverse().map((d: any) => ({
+          deviceType: d.deviceType || 'Device',
+          os: d.os || '',
+          browser: d.browser || '',
+          updatedAt: d.updatedAt || 0,
+        }))
+      : [];
+    return res.json({ ok: true, count: mine.length, others, devices });
   });
 
   app.post('/api/auth/logout-others', (req, res) => {
@@ -2436,6 +2602,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/login', (req, res) => {
+    const startedAt = Date.now();
     const { username, password, device } = req.body || {};
     const devMeta = getReqDeviceMeta(req, device);
     const out = loginAccount(String(username || ''), String(password || ''), devMeta);
@@ -2454,7 +2621,17 @@ async function startServer() {
       detail: `Signed in as @${out.user.username} (${devMeta?.os || 'OS'} · ${devMeta?.browser || 'Browser'})`,
       ip: devMeta?.ip,
     });
+    res.setHeader('Server-Timing', 'app;dur=' + (Date.now() - startedAt));
     return res.json(buildAuthSuccessResponse(out));
+  });
+
+  // RD41: model availability flags for the new picker. Ultron 4.1 is open to
+  // everyone by default; the admin Models toggle (persisted server-side) is
+  // the only switch, so this must report exactly that global state.
+  app.get('/api/rd41/models', (_req, res) => {
+    const cfg: any = getEffectivePlatformConfig(Date.now()) || {};
+    const ultronOpen = rd41UltronOpenNow();
+    return res.json({ ok: true, ultronOpen, ultronLocked: !ultronOpen, starkUnlimited: true, defaultModel: ultronOpen ? ((cfg.rd41 && cfg.rd41.defaultModel) || 'ultron') : 'stark' });
   });
 
   app.get('/api/platform/config', (_req, res) => {
@@ -2462,33 +2639,36 @@ async function startServer() {
     return res.json({
       ok: true,
       serverTime: now,
-      config: getEffectivePlatformConfig(now),
+      config: publicPlatformConfig(getEffectivePlatformConfig(now)),
     });
   });
 
   app.get('/api/auth/me', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     const user = getAuthUser(req);
-    if (!user) return res.status(401).json({ error: 'Not authenticated' });
+    if (!user) return sendAuthFailure(req, res);
     const now = Date.now();
     const banInfo = getBanInfo(user, now);
     if (banInfo) {
       return res.json({
         banned: true,
         banInfo,
-        user: sanitizeAccount(user, now),
+        user: enhanceSanitizedAccount(user, sanitizeAccount(user, now)),
       });
     }
     user.lastSeenAt = now;
     recordUserDevice(user, getReqDeviceMeta(req));
+    const sess = refreshSession(extractTokenFromReq(req));
     const data = store.userData[user.id] || { convs: [], settings: {}, updatedAt: Date.now() };
     return res.json({
-      user: sanitizeAccount(user, now),
+      sessionExpiresAt: sess?.expiresAt || null,
+      user: enhanceSanitizedAccount(user, sanitizeAccount(user, now)),
       data,
       teamChats: getUserTeamChats(user.id),
       lokiTeams: getUserLokiTeams(user.id),
       notifications: getUserNotifications(user.id),
       onlineUsers: getOnlineUsernames(),
-      platformConfig: getEffectivePlatformConfig(now),
+      platformConfig: publicPlatformConfig(getEffectivePlatformConfig(now)),
       activeEvent: (() => {
         const ev = getActiveCommunityEvent(now);
         return ev ? sanitizeCommunityEventForClient(ev, user.id, now) : null;
@@ -2496,9 +2676,20 @@ async function startServer() {
     });
   });
 
+  // Sliding renewal: an active session extends itself instead of expiring.
+  app.post('/api/auth/refresh', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const user = getAuthUser(req);
+    if (!user) return sendAuthFailure(req, res);
+    const sess = refreshSession(extractTokenFromReq(req), true);
+    return res.json({ ok: true, sessionExpiresAt: sess?.expiresAt || null });
+  });
+
   app.post('/api/auth/logout', (req, res) => {
+    const startedAt = Date.now();
     const token = extractTokenFromReq(req);
     logoutToken(token);
+    res.setHeader('Server-Timing', 'app;dur=' + (Date.now() - startedAt));
     return res.json({ ok: true });
   });
 
@@ -2612,8 +2803,14 @@ async function startServer() {
 
   app.get('/api/user/sync', (req, res) => {
     const user = getAuthUser(req);
-    if (!user) return res.status(401).json({ error: 'Unauthorized' });
-    const data = store.userData[user.id] || { convs: [], settings: {}, updatedAt: Date.now() };
+    if (!user) return sendAuthFailure(req, res);
+    const data = store.userData[user.id] || { convs: [], settings: {}, updatedAt: 0 };
+    const since = Number(req.query.since || 0);
+    res.setHeader('Cache-Control', 'no-store');
+    // Sync-v2: cheap cross-device poll — nothing changed since the client's copy.
+    if (since > 0 && Number(data.updatedAt || 0) <= since) {
+      return res.json({ unchanged: true, updatedAt: Number(data.updatedAt || 0) });
+    }
     return res.json({ data });
   });
 
@@ -2630,9 +2827,9 @@ async function startServer() {
     // Temporarily populate parsed req.body so getAuthUser can check _token for sendBeacon
     req.body = bodyObj;
     const user = getAuthUser(req);
-    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+    if (!user) return sendAuthFailure(req, res);
 
-    const { convs, deletedConvIds, settings, settingsUpdatedAt, lokicode, codeHistory, updatedAt, sourceTabId } = bodyObj;
+    const { convs, deletedConvIds, settings, settingsUpdatedAt, lokicode, codeHistory, lokiCodeEnvs, updatedAt, sourceTabId } = bodyObj;
     const syncRes = mergeAndSaveUserData(user.id, {
       convs: Array.isArray(convs) ? convs : undefined,
       deletedConvIds,
@@ -2640,15 +2837,23 @@ async function startServer() {
       settingsUpdatedAt: typeof settingsUpdatedAt === 'number' ? settingsUpdatedAt : undefined,
       lokicode,
       codeHistory: Array.isArray(codeHistory) ? codeHistory : undefined,
+      // LokiCode environments (client `lz.rd41.envs`); mergeUserSyncedData
+      // unions them with what's stored. rd41Memory/rd41ChatLog/rd41Topics are
+      // server-written and deliberately not accepted from the client here —
+      // the merge preserves the stored copies when they're absent.
+      lokiCodeEnvs: Array.isArray(lokiCodeEnvs) ? lokiCodeEnvs : undefined,
       updatedAt: typeof updatedAt === 'number' ? updatedAt : Date.now(),
     });
-    sendToUser(user.id, {
-      type: 'user:data_updated',
-      sourceTabId: String(sourceTabId || ''),
-      data: syncRes.data,
-    });
-    pushAdminOverviewToAdmins();
+    if (syncRes.changed) {
+      sendToUser(user.id, {
+        type: 'user:data_updated',
+        sourceTabId: String(sourceTabId || ''),
+        data: syncRes.data,
+      });
+      pushAdminOverviewToAdmins();
+    }
     return res.json({
+      changed: syncRes.changed,
       ok: true,
       updatedAt: syncRes.data.updatedAt,
       data: syncRes.data,
@@ -5328,12 +5533,13 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       const audioB64 = String(req.body?.audio || '').trim();
       const mime = String(req.body?.mime || 'audio/webm').split(';')[0].trim() || 'audio/webm';
       const lang = String(req.body?.lang || '').trim();
+      const hint = String(req.body?.hint || '').replace(/[^\w ,()\-]/g, '').slice(0, 60); // BUI-40: soft language hint (never forces a language)
       if (!audioB64) return res.status(400).json({ error: 'Missing audio' });
 
       for (const slot of getHotGeminiSlots()) {
         try {
           const ai = getGenAI(slot.apiKey);
-          const langHint = lang ? ` The speaker may be speaking ${lang}.` : '';
+          const langHint = lang ? ` The speaker may be speaking ${lang}.` : hint ? ` The speaker is most likely speaking ${hint}. Write Hebrew speech in Hebrew letters.` : '';
           const resp = await ai.models.generateContent({
             model: 'gemini-3.5-transcribe',
             contents: {
@@ -5344,7 +5550,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
             },
           });
           const t = (resp.text || '').trim();
-          if (t) return res.json({ text: t, provider: 'gemini-3.5-transcribe' });
+          if (t) return res.json({ text: t, provider: 'Lokizenith' });
         } catch (_e) {
           chainCooldowns.cool(slot.slotId, 30_000);
         }
@@ -5353,7 +5559,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       // Fallback 1: Groq Whisper Turbo key pool
       const groqStt = await transcribeWithGroqWhisper({ audioB64, mime, lang });
       if (groqStt.ok && groqStt.text) {
-        return res.json({ text: groqStt.text, provider: groqStt.provider || 'groq-whisper-large-v3-turbo' });
+        return res.json({ text: groqStt.text, provider: 'Lokizenith' });
       }
 
       // Fallback: Kepler Whisper-large-v3-turbo multipart upload
@@ -5375,7 +5581,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
         clearTimeout(timer);
         if (r.ok) {
           const j: any = await r.json();
-          if (j?.text) return res.json({ text: String(j.text).trim(), provider: 'whisper-large-v3-turbo' });
+          if (j?.text) return res.json({ text: String(j.text).trim(), provider: 'Lokizenith' });
         }
       } catch (_e) {}
 
@@ -5441,16 +5647,32 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       const isUltraFast = Number(level) === 4 || mode === 'ultra';
       const isFastChat = isTurbo || isUltraFast;
       let responseText = '';
-      const platDirective = String(store.platformConfig?.globalAiDirective || '').trim();
+      const platDirective = adminDirectiveFor(tier);
+      let visitedPages = '';
+      try { visitedPages = await browseContextFromMessages(messages || []); } catch {}
       const combinedSys =
         (systemInstruction ? systemInstruction + '\n\n' : '') +
         FOUNDER_KNOWLEDGE +
+        '\n\n' + modelIdentityFor((req as any).rd41Ultron ? 'ultron' : tier) +
         `\n\n${CLARITY_AND_STRUCTURE_RULE}` +
-        (platDirective ? `\n\n[PLATFORM ADMIN DIRECTIVE: ${platDirective}]` : '');
+        (platDirective ? `\n\n[PLATFORM ADMIN DIRECTIVE: ${platDirective}]` : '') + (visitedPages ? `\n\n${visitedPages}` : '');
       const maxTok = Math.min(Math.max(Number(maxTokens) || 2048, 100), 8192);
 
+      // 0. BUI-11: presentations (chain=gemini) run the Gemini chain (Neon -> Hydrogen -> Argon -> Flash 3.8) first,
+      //    then the Lokizen 4.0 Stark chain, with instant failover on detected errors.
+      if (!hasImage && String(req.body?.chain || '') === 'gemini') {
+        const gs = await callGeminiThenStark({
+          messages: [{ role: 'system', content: combinedSys }, ...(messages || []).filter((m: any) => m.role !== 'system')],
+          maxTokens: maxTok,
+          temperature,
+          chainName: 'slides',
+          startAt: 'neon',
+        });
+        if (gs.ok && gs.text) responseText = gs.text;
+      }
+
       // 1. For non-image text/JSON requests, run the sub-250ms Keyed Chain (Groq 2 keys -> Codestral -> Cerebras -> Mistral) FIRST
-      if (!hasImage) {
+      if (!hasImage && !responseText) {
         const fastKeyed = await callKeyedAiChain({
           messages: [
             { role: 'system', content: combinedSys },
@@ -5459,8 +5681,8 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
           maxTokens: maxTok,
           temperature,
           json: Boolean(json),
-          purpose: isFastChat ? 'fast' : 'quality',
-          timeoutMs: isFastChat ? 2500 : 4200,
+          purpose: thinkingBudget(level, mode).purpose,
+          timeoutMs: thinkingBudget(level, mode).ttftMs,
         });
         if (fastKeyed.ok && fastKeyed.text) {
           responseText = fastKeyed.text;
@@ -5518,6 +5740,24 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
         }
       }
 
+      // BUI-23: every existing chain failed -> the separate fast reserve chain, before any canned reply.
+      if (!responseText) {
+        const reserve = await callFastReserveChain({
+          messages: [
+            { role: 'system', content: combinedSys },
+            ...(messages || []).filter((m: any) => m.role !== 'system').map((m: any) => ({
+              role: m.role,
+              content: Array.isArray(m.content) ? m.content.filter((p: any) => p.type === 'text').map((p: any) => p.text).join('\n') : String(m.content || ''),
+            })),
+          ],
+          maxTokens: maxTok,
+          temperature,
+          json: Boolean(json),
+          purpose: 'quality',
+        });
+        if (reserve.ok && reserve.text) responseText = reserve.text;
+      }
+
       if (!responseText) {
         responseText = synthesizeFallback(messages || [], systemInstruction, Boolean(json));
       }
@@ -5563,9 +5803,17 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
+    // BUI-28: send a first byte at once. The Cloud Run front end holds the response headers until body bytes
+    // arrive, and the Turbo client gives up after 3s without headers and restarts on slower backups.
+    res.write(': open\n\n');
 
+    const chatClock = { t0: Date.now(), logged: false, tag: '' };
     const writeChunk = (delta: string) => {
       if (!delta) return;
+      if (!chatClock.logged) {
+        chatClock.logged = true;
+        console.log(`[chat] ttftMs=${Date.now() - chatClock.t0}${chatClock.tag}`);
+      }
       res.write(`data: ${JSON.stringify({ delta })}\n\n`);
     };
     const finishStream = () => {
@@ -5574,7 +5822,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
     };
 
     try {
-      const { messages = [], temperature = 0.25, maxTokens = 6144, level = 1, mode = 'auto', answerLength } = req.body || {};
+      const { messages = [], temperature = 0.25, maxTokens = 6144, level = 1, mode = 'auto', answerLength, tier = '' } = req.body || {};
       const isUltra = Number(level) === 4 || mode === 'ultra';
       const isTurbo = Number(level) === 0 || isUltra || mode === 'fast';
       let systemInstruction = '';
@@ -5618,8 +5866,50 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
         userText: lastUserText,
       });
 
-      const platDirective = String(store.platformConfig?.globalAiDirective || '').trim();
-      const lengthDirective = answerLength ? `\n\n[${buildAnswerLengthInstruction(answerLength)}]` : '';
+      // BUI-46: greetings / small talk skip every extra step (page context, length floors, long-form chain, big
+      // system prompt) and race the fastest lane models with a tiny prompt; a canned reply covers a silent lane.
+      if (!contents.some((c: any) => Array.isArray(c.parts) && c.parts.some((p: any) => p.inlineData)) && !isLslChat && !routePlan.isCodeOrUi && String(req.body?.chain || '') !== 'gemini' && isTrivialChatTurn(lastUserText)) {
+        chatClock.tag = ` trivial=true level=${level} len=${answerLength || ''}`;
+        const clientSys = String(messages.find((m: any) => m.role === 'system')?.content || '');
+        const nameHint = (clientSys.match(/[^.\n]*\b(?:user(?:'s)? name|name of the user|address the user as|the user is called)\b[^.\n]*\./i) || [''])[0].slice(0, 200);
+        const he = /[\u0590-\u05FF]/.test(lastUserText);
+        const tinySys = `${modelIdentityFor((req as any).rd41Ultron ? 'ultron' : tier)}\n\nThe user sent a short greeting or small-talk message. Reply naturally and warmly in ${he ? 'Hebrew' : "the same language as the user's message"}, in 1-2 short sentences (under 25 words), and offer to help. No headings, no lists, no emojis spam.${nameHint ? `\n${nameHint}` : ''}`;
+        const recent = messages.filter((m: any) => m.role !== 'system').slice(-4).map((m: any) => ({
+          role: m.role,
+          content: Array.isArray(m.content) ? m.content.filter((p: any) => p.type === 'text').map((p: any) => p.text).join('\n') : String(m.content || ''),
+        })).map((m: any) => ({ ...m, content: String(m.content).slice(0, 600) }));
+        const ctl = new AbortController();
+        res.on('close', () => { if (!res.writableEnded) ctl.abort(); });
+        let sent = false;
+        let canned = false;
+        const cannedTimer = setTimeout(() => {
+          if (sent) return;
+          canned = true;
+          ctl.abort();
+          writeChunk(trivialChatFallback(lastUserText));
+          sent = true;
+        }, 900);
+        // A greeting is complete within 2s: a lane that drips stops at 1.9s (rare; the reply is 1-2 short sentences).
+        const hardStop = setTimeout(() => ctl.abort(), 1900);
+        try {
+          await streamTrivialChat({
+            messages: [{ role: 'system', content: tinySys }, ...recent],
+            signal: ctl.signal,
+            firstTokenTimeoutMs: 850,
+            onDelta: (t) => { if (canned) return; sent = true; writeChunk(t); },
+          });
+        } catch {}
+        clearTimeout(cannedTimer);
+        clearTimeout(hardStop);
+        if (!sent) writeChunk(trivialChatFallback(lastUserText));
+        finishStream();
+        return;
+      }
+
+      let visitedPages = '';
+      try { visitedPages = await browseContextFromMessages(messages || []); } catch {}
+      const platDirective = adminDirectiveFor(tier);
+      const lengthDirective = answerLength ? `\n\n[${buildAnswerLengthInstruction(answerLength)}]` + (isLslChat ? '' : buildLongFormDirective(answerLength, lastUserText)) : '';
       const lslDirective = isLslChat ? `\n\n${buildChatLslDirective()}` : '';
       const speedDirective = buildFastSpeedDirective({
         level: Number(level),
@@ -5631,15 +5921,68 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       const fullSys =
         (systemInstruction ? systemInstruction + '\n\n' : '') +
         FOUNDER_KNOWLEDGE +
+        '\n\n' + modelIdentityFor((req as any).rd41Ultron ? 'ultron' : tier) +
         `\n\n${CLARITY_AND_STRUCTURE_RULE}` +
         lengthDirective +
         lslDirective +
         speedDirective +
-        (platDirective ? `\n\n[PLATFORM ADMIN DIRECTIVE: ${platDirective}]` : '');
+        (isLslChat || routePlan.isCodeOrUi ? '' : buildSimpleQuestionDirective(typeof answerLength === 'string' ? answerLength : 'medium', lastUserText)) +
+        (platDirective ? `\n\n[PLATFORM ADMIN DIRECTIVE: ${platDirective}]` : '') + (visitedPages ? `\n\n${visitedPages}` : '');
 
       const reqStartMs = Date.now();
+      if (process.env.LZ_CHAIN_TRACE === '1') console.log(`[chat-trace] sysChars=${fullSys.length} level=${level} len=${answerLength || ''}`);
       let sentAny = false;
       const hasInlineMedia = contents.some((c: any) => Array.isArray(c.parts) && c.parts.some((p: any) => p.inlineData));
+      // Attached images must be read by a vision model. Text-only lanes strip image parts.
+      if (hasInlineMedia) {
+        try {
+          const visionRes = await streamKeyedAiChain({
+            messages,
+            systemInstruction: fullSys + '\n\nThe user attached an image. Look at the image and answer from what is actually in it. Never say you cannot see it.',
+            maxTokens: 2048,
+            purpose: 'vision',
+            firstTokenTimeoutMs: 4000,
+            hedgeAfterMs: 0,
+            onDelta: (t) => { sentAny = true; writeChunk(t); },
+          });
+          if (visionRes.ok || sentAny) { finishStream(); return; }
+        } catch {}
+        const geminiSlotsVision = getHotGeminiSlots();
+        for (const slot of geminiSlotsVision) {
+          try {
+            const ai = getGenAI(slot.apiKey);
+            const response = await Promise.race([
+              ai.models.generateContent({
+                model: 'gemini-3-flash-preview',
+                contents,
+                config: {
+                  maxOutputTokens: Math.min(Number(routePlan.maxOutputTokens) || 2048, 4096),
+                  systemInstruction: fullSys + '\n\nThe user attached an image. Look at the image and answer from what is actually in it. Never say you cannot see it.',
+                  thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+                },
+              }),
+              new Promise((_, reject) => setTimeout(() => reject(new Error('vision timeout')), 8000)),
+            ]);
+            const text = String((response && response.text) || '').trim();
+            if (text) {
+              writeChunk(text);
+              finishStream();
+              return;
+            }
+          } catch (_e) {
+            try { coolGeminiSlotFromError(slot.slotId, _e); } catch {}
+          }
+        }
+        try {
+          const visionText = await callVisionAI(messages, Number(temperature) || 0.2, 2048);
+          if (visionText && String(visionText).trim()) {
+            writeChunk(String(visionText).trim());
+            finishStream();
+            return;
+          }
+        } catch {}
+      }
+
       const cleanMessages = [
         { role: 'system', content: fullSys },
         ...messages
@@ -5652,15 +5995,147 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
           })),
       ];
 
+      // 0a. BUI-11: chain=gemini -> Gemini chain first (Neon -> Hydrogen -> Argon -> Flash 3.8), then the Stark chain.
+      if (!hasInlineMedia && String(req.body?.chain || '') === 'gemini') {
+        const gs = await streamGeminiThenStark({
+          messages: cleanMessages,
+          maxTokens: routePlan.maxOutputTokens,
+          temperature: Number(temperature) || 0.3,
+          purpose: 'quality',
+          chainName: 'gemini-stream',
+          startAt: 'neon',
+          onDelta: (t) => { sentAny = true; writeChunk(t); },
+        });
+        if (gs.ok || sentAny) { finishStream(); return; }
+      }
+
+      // BUI-28: light chat turns start on the fast lane (first token ~0.4-0.8s). Code/UI, LSL, media, Extra High,
+      // long prompts and the explicit Gemini chain keep the existing chains below, which are also
+      // the fallback when the fast lane does not stream. BUI-44: Turbo/Ultra Long/Detailed use the fast lane too.
+      const lightChat = isLightChatTurn({
+        hasInlineMedia,
+        isLslChat,
+        isCodeOrUi: routePlan.isCodeOrUi,
+        level: Number(level),
+        mode: String(mode || ''),
+        answerLength: typeof answerLength === 'string' ? answerLength : 'medium',
+        chain: String(req.body?.chain || ''),
+        userText: lastUserText,
+      });
+      chatClock.tag = ` light=${lightChat} long=${isLongFormLength(answerLength)} level=${level} len=${answerLength || ''}`;
+      // Turbo only (level 0 / fast / turbo — not Ultra or LSL): race different
+      // providers for the first token (2 at t=0, a 3rd after 250ms of silence) under a 5s soft cap.
+      // Soft cap: a healthy stream gets +1s grace to finish, no new fallback stage starts with
+      // <600ms left, and the final reserve still gets one bounded shot if nothing was sent.
+      // Long/Detailed Turbo keeps its existing long-form caps (hedge improvement only).
+      const turboOnly = routePlan.isTurbo && !routePlan.isUltra && !isLslChat;
+      const turboBudget = thinkingBudget(0);
+      const turboLongForm = isLongFormLength(answerLength);
+      const turboSoftCapMs = turboOnly && !turboLongForm ? (turboBudget.softCapMs ?? 5000) : 0;
+      const turboRemainingMs = () => (turboSoftCapMs ? Math.max(0, turboSoftCapMs - (Date.now() - chatClock.t0)) : Number.POSITIVE_INFINITY);
+      const turboStageMs = () => Math.max(800, turboRemainingMs() + 1000);
+      const turboHedge = turboOnly
+        ? {
+            hedgeAfterMs: turboBudget.hedgeAfterMs ?? 250,
+            hedgeMaxParallel: turboBudget.hedgeMaxParallel ?? 3,
+            hedgeInitialParallel: turboLongForm ? 1 : 2,
+            hedgeDiverseProviders: true,
+          }
+        : {};
+      // BUI-57: science / factual turns carry a word budget; they use the strongest fast model and a tighter clock so the whole answer lands by ~5.5s.
+      const acc57: any = (req as any).__acc57 || null;
+      const budget57 = !!(acc57 && acc57.budget && !routePlan.isFastMode);
+      if (lightChat) {
+        const lane = await streamChatFastLane({
+          messages: cleanMessages,
+          maxTokens: routePlan.maxOutputTokens,
+          temperature: Number(temperature) || 0.25,
+          chainName: 'chat-stream',
+          userText: lastUserText,
+          science: !!(acc57 && acc57.science),
+          noSmall: !!(acc57 && acc57.noSmall),
+          noSlowLane: budget57,
+          ...turboHedge,
+          softTotalCap: !!turboSoftCapMs,
+          // Turbo: next provider at 250ms (see turboHedge). Ultra/other fast modes keep 400ms.
+          hedgeAfterMs: budget57 ? 450 : (turboOnly ? (turboBudget.hedgeAfterMs ?? 250) : routePlan.isFastMode ? 400 : 650),
+          firstTokenTimeoutMs: budget57 ? 1500 : (turboSoftCapMs ? Math.min(thinkingBudget(level, mode).ttftMs, Math.max(800, turboRemainingMs())) : routePlan.isFastMode ? thinkingBudget(level, mode).ttftMs : 2000),
+          totalTimeoutMs: budget57 ? 9000 : (turboSoftCapMs ? turboStageMs() : routePlan.isFastMode ? (isLongFormLength(answerLength) ? 25_000 : Math.max(thinkingBudget(level, mode).totalMs, 8000)) : 40_000),
+          overallBudgetMs: budget57 ? 12_000 : (turboSoftCapMs ? turboStageMs() : routePlan.isFastMode ? (isLongFormLength(answerLength) ? 40_000 : 12_000) : 40_000),
+          idleTimeoutMs: budget57 ? 1500 : 2000,
+          minCharsPerSec: budget57 ? 120 : (routePlan.isFastMode ? 80 : 40),
+          autoContinueRounds: 2,
+          onDelta: (t) => {
+            sentAny = true;
+            writeChunk(t);
+          },
+        });
+        if (lane.ok || sentAny) {
+          finishStream();
+          return;
+        }
+      }
+
+      // 0. Detailed / Long answers: high-output hosts first (Cerebras 32k @ ~2k tok/s, Gemini 65k), no 8k cap,
+      //    and seamless auto-continue when a provider stops at its length limit.
+      const wantsLongForm = !hasInlineMedia && !isLslChat && isLongFormLength(answerLength);
+      if (wantsLongForm) {
+        const isLongMode = /^(long|extensive|deep)$/i.test(String(answerLength || ''));
+        const hb = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 5000);
+        try {
+          const longRes = await streamKeyedAiChain({
+            messages: cleanMessages,
+            maxTokens: routePlan.maxOutputTokens,
+            temperature: Number(temperature) || 0.3,
+            // Turbo/Ultra keep the long-form token cap but stay on fast hosts so Detailed does not drip for 40s.
+            purpose: routePlan.isFastMode ? 'fast' : 'quality',
+            longForm: true,
+            autoContinueRounds: isLongMode ? 4 : 2,
+            // BUI-43: in Turbo/Ultra the 25s cap wins over the word floor (the floor expansion pushed Detailed to 40s+); other modes keep BUI-39's floors.
+            minWords: routePlan.isFastMode ? 0 : (isLongMode ? 400 : 700),
+            // BUI-42 wins in Turbo/Ultra (25s fast path); BUI-39 timings apply otherwise.
+            overallBudgetMs: routePlan.isFastMode ? 40_000 : (isLongMode ? 300_000 : 180_000),
+            firstTokenTimeoutMs: routePlan.isFastMode ? thinkingBudget(level, mode).ttftMs : 4000,
+            totalTimeoutMs: routePlan.isFastMode ? 25_000 : (isLongMode ? 150_000 : 100_000),
+            ...turboHedge,
+            // BUI-28/39: a silent host no longer blocks the next one for the full first-token window.
+            // Turbo hedges across providers at 250ms; its long-form caps above are unchanged.
+            hedgeAfterMs: turboOnly ? (turboBudget.hedgeAfterMs ?? 250) : routePlan.isFastMode ? 700 : 800,
+            idleTimeoutMs: 2000,
+            minCharsPerSec: routePlan.isFastMode ? 80 : 0,
+            onDelta: (t) => {
+              sentAny = true;
+              writeChunk(t);
+            },
+          });
+          if (longRes.ok || sentAny) {
+            finishStream();
+            return;
+          }
+        } finally {
+          clearInterval(hb);
+        }
+      }
+
       // 1. Sub-250ms Keyed Streaming Chain FIRST for text requests (Groq 2 keys -> Codestral -> Cerebras -> Mistral)
       if (!hasInlineMedia) {
         const keyedStreamRes = await streamKeyedAiChain({
           messages: cleanMessages,
           maxTokens: routePlan.maxOutputTokens,
           temperature: Number(temperature) || 0.25,
-          purpose: routePlan.isUltra ? 'quality' : routePlan.isTurbo ? 'fast' : 'quality',
-          firstTokenTimeoutMs: routePlan.isFastMode ? 2200 : 2800,
-          totalTimeoutMs: routePlan.isFastMode ? 12_000 : 22_000,
+          purpose: thinkingBudget(level, mode).purpose,
+          ...turboHedge,
+          softTotalCap: !!turboSoftCapMs,
+          firstTokenTimeoutMs: turboSoftCapMs ? Math.min(thinkingBudget(level, mode).ttftMs, Math.max(800, turboRemainingMs())) : thinkingBudget(level, mode).ttftMs,
+          totalTimeoutMs: turboSoftCapMs ? turboStageMs() : thinkingBudget(level, mode).totalMs,
+          // BUI-28: same order as before, but a silent or rate-limited key no longer holds the turn: the next
+          // candidate starts beside it after a short wait (was strictly one after another).
+          // Turbo: 2 different providers at t=0, a 3rd after 250ms (see turboHedge).
+          hedgeAfterMs: turboOnly ? (turboBudget.hedgeAfterMs ?? 250) : routePlan.isFastMode ? 700 : 1200,
+          idleTimeoutMs: 2000,
+          minCharsPerSec: routePlan.isFastMode ? 80 : 0,
+          autoContinueRounds: 1,
+          overallBudgetMs: turboSoftCapMs ? turboStageMs() : routePlan.isFastMode ? 12_000 : Math.max(thinkingBudget(level, mode).totalMs * 2, 16_000),
           onDelta: (t) => {
             sentAny = true;
             writeChunk(t);
@@ -5675,7 +6150,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       // 2. Hedged Gemini Multi-Key Pool (gemini-3-flash-preview ~600ms TTFT)
       const geminiSlots = getHotGeminiSlots();
       for (const slot of geminiSlots) {
-        if (routePlan.isFastMode && Date.now() - reqStartMs >= 3800) break;
+        if (turboSoftCapMs ? turboRemainingMs() < 600 : routePlan.isFastMode && Date.now() - reqStartMs >= 3800) break;
         const okGem = await raceGeminiStreams(
           slot.apiKey,
           contents,
@@ -5693,8 +6168,9 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
             primaryThinking: 'MINIMAL',
             secondaryModel: 'gemini-3.1-flash-lite',
             secondaryThinking: 'MINIMAL',
-            hedgeDelayMs: 1100,
-            firstTokenTimeoutMs: 2800,
+            hedgeDelayMs: turboOnly ? (turboBudget.hedgeAfterMs ?? 250) : 1100,
+            firstTokenTimeoutMs: turboSoftCapMs ? Math.min(turboBudget.ttftMs, Math.max(800, turboRemainingMs())) : turboOnly ? turboBudget.ttftMs : 2800,
+            ...(turboSoftCapMs ? { totalStreamTimeoutMs: turboStageMs(), chunkStallTimeoutMs: 1500 } : {}),
             errorCooldownMs: 30_000,
             thinkingLevel: ThinkingLevel.MINIMAL,
           }
@@ -5709,7 +6185,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       }
 
       // 3. Parallel Kepler OVH Stream Race (skip if Turbo/Ultra fast-mode budget is nearly up)
-      if (!routePlan.isFastMode || Date.now() - reqStartMs < 3600) {
+      if (turboSoftCapMs ? turboRemainingMs() >= 600 : !routePlan.isFastMode || Date.now() - reqStartMs < 3600) {
         const okOvh = await raceOvhStreams(
           cleanMessages,
           Math.min(routePlan.maxOutputTokens, 4096),
@@ -5718,7 +6194,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
             sentAny = true;
             writeChunk(t);
           },
-          routePlan.ovhTimeoutMs
+          turboSoftCapMs ? Math.min(routePlan.ovhTimeoutMs, Math.max(600, turboRemainingMs())) : routePlan.ovhTimeoutMs
         );
         if (okOvh || sentAny) {
           finishStream();
@@ -5727,10 +6203,41 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       }
 
       // 4. Non-streaming live AI cluster fallback before synthesis fallback (respects 1-5s budget in Turbo/Ultra)
+      // Turbo soft cap: callLiveAI mostly repeats the chains above, so with <2s left go
+      // straight to the bounded reserve shot instead of blowing the cap re-trying them.
       const liveText =
-        !routePlan.isFastMode || Date.now() - reqStartMs < 3800
+        (turboSoftCapMs ? turboRemainingMs() >= 2000 : !routePlan.isFastMode || Date.now() - reqStartMs < 3800)
           ? await callLiveAI(cleanMessages, temperature, routePlan.maxOutputTokens, false, routePlan.isFastMode)
           : '';
+      // 5. BUI-23: every existing chain failed -> the separate fast reserve chain, before any canned reply.
+      if (!liveText) {
+        const reserve = await streamFastReserveChain({
+          messages: cleanMessages,
+          maxTokens: Math.min(routePlan.maxOutputTokens, 8192),
+          temperature: Number(temperature) || 0.3,
+          purpose: 'quality',
+          chainName: 'chat-stream',
+          // Turbo soft cap only: one bounded last-resort shot (min 2s even past the cap,
+          // so a total outage still gets a real answer instead of the canned fallback).
+          ...(turboSoftCapMs
+            ? {
+                ...turboHedge,
+                softTotalCap: true,
+                firstTokenTimeoutMs: Math.min(1200, Math.max(800, turboRemainingMs())),
+                totalTimeoutMs: Math.max(2000, turboRemainingMs() + 1000),
+                overallBudgetMs: Math.max(2000, turboRemainingMs() + 1000),
+              }
+            : {}),
+          onDelta: (t) => {
+            sentAny = true;
+            writeChunk(t);
+          },
+        });
+        if (reserve.ok || sentAny) {
+          finishStream();
+          return;
+        }
+      }
       const finalText = liveText || synthesizeFallback(messages, systemInstruction, false);
       const tokens = finalText.match(/\S+\s*/g) || [finalText];
       const wordsPerChunk = Math.max(3, Math.ceil(tokens.length / 24));
@@ -5815,7 +6322,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
     return res.json({ ok: true, ...getConfiguredKeyChainSummary() });
   });
 
-  // Multi-Provider Free Image Generation endpoint (Gemini -> Kepler SDXL -> Pollinations FLUX/Schnell/Dev)
+  // Rewind 1.5 image generation endpoint (see src/server/rewindImage.ts)
   const handleImageGen = async (req: any, res: any) => {
     try {
       const authUser = getAuthUser(req);
@@ -5824,18 +6331,49 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
         return res.status(enforce.status).json(enforce.body);
       }
       const { prompt, width = 1024, height = 1024 } = req.body;
-      const result = await generateImageMultiProvider(prompt, width, height);
+      const result: any = await generateImageMultiProvider(prompt, width, height);
       if (authUser) {
         const updEv = recordCommunityActivity(authUser.id, 'images_created');
         if (updEv) broadcastActiveEvent(updEv);
       }
-      return res.json(result);
+      // Public response: Rewind 1.5 only (no engine/provider names)
+      return res.json({ dataUrl: result.dataUrl, provider: 'Rewind 1.5', model: 'rewind-1.5', ms: result.ms });
     } catch (e: any) {
       return res.status(500).json({ error: e?.message || 'Image generation failed' });
     }
   };
   app.post('/api/image/generate', handleImageGen);
   app.post('/api/image', handleImageGen);
+
+  // BUI-31: true image editing — the attached image + instruction go to an instruction-based edit model
+  // (src/server/imageEdit.ts). Never falls back to text-to-image: on failure the client shows an error.
+  app.post('/api/image/edit', async (req: any, res: any) => {
+    try {
+      const authUser = getAuthUser(req);
+      const enforce = enforceServerFeatureQuota(authUser, 'image', req.body?.turnId);
+      if (!enforce.ok) return res.status(enforce.status).json(enforce.body);
+      const src = parseDataUrl(String(req.body?.image || ''));
+      if (!src) return res.status(400).json({ error: 'Please attach a JPEG, PNG or WebP image to edit.', code: 'EDIT_BAD_IMAGE' });
+      if (src.buf.length > 12 * 1024 * 1024) return res.status(413).json({ error: 'The image is too large to edit (max 12 MB).', code: 'EDIT_TOO_LARGE' });
+      const instruction = String(req.body?.instruction || req.body?.prompt || '').trim().slice(0, 1500);
+      if (!instruction) return res.status(400).json({ error: 'Tell me what to change in the image.', code: 'EDIT_NO_INSTRUCTION' });
+      const ctl = new AbortController();
+      res.on('close', () => { if (!res.writableEnded) ctl.abort(); });
+      try {
+        const r = await editImageChain(src.buf, instruction, { signal: ctl.signal });
+        if (authUser) {
+          const updEv = recordCommunityActivity(authUser.id, 'images_created');
+          if (updEv) broadcastActiveEvent(updEv);
+        }
+        return res.json({ dataUrl: `data:${r.mime};base64,${r.buf.toString('base64')}`, provider: 'Rewind 1.5', model: 'rewind-1.5', edited: true, ms: r.ms });
+      } catch (e: any) {
+        if (e instanceof EditUnavailable) return res.status(503).json({ error: e.message, code: 'EDIT_UNAVAILABLE' });
+        throw e;
+      }
+    } catch (e: any) {
+      return res.status(500).json({ error: 'Image editing failed. Your photo was not changed — please try again.', code: 'EDIT_FAILED' });
+    }
+  });
 
   // Multi-Provider AI Video Generation endpoint (Fal Wan 2.1 -> Replicate -> Luma Ray 2 -> Pollinations Seedance/Veo -> Lightricks LTX-Video -> Alibaba Wan 2.1 Fast -> Airforce -> Multi-Keyframe)
   app.get('/api/video/providers', (_req, res) => {
@@ -6088,146 +6626,32 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
 
     const verifyAndRepairStreamOutput = async (rawOut: string): Promise<string> => {
       if (!rawOut.trim() || res.writableEnded) return rawOut;
-      let audit = verifyGeneratedCodeFast(langId, rawOut);
-      let fixPasses = audit.fixes.length ? 1 : 0;
-
-      // At most 1 fast compiler-driven auto-fix round if within the interactive latency budget (<4.8s),
-      // so the SSE stream never stalls past the client's 6.5s chunk watchdog.
-      for (let fixRound = 1; fixRound <= 1 && !audit.ok && audit.errors.length > 0 && audit.code && (Date.now() - reqStartMs < 4800); fixRound++) {
-        try {
-          const repairPrompt = [
-            `Auto-fix round ${fixRound}/1: Fix EVERY compiler/syntax error in this ${langId.toUpperCase()} code without removing requested features.`,
-            `ERRORS:\n${audit.errors.slice(0, 10).join('\n')}`,
-            `CODE:\n\`\`\`${langId}\n${audit.code}\n\`\`\``,
-            `Output ONLY the single corrected \`\`\`${langId} ... \`\`\` fenced code block.`,
-          ].join('\n\n');
-          let repairedText = '';
-
-          // 1. Prefer the same healthy chain provider if applicable
-          const chainIds: ChainProviderId[] = [
-            'groq',
-            'codestral',
-            'cerebras',
-            'sambanova',
-            'mistral',
-            'openrouter',
-            'together',
-            'fireworks',
-            'openai',
-            'deepseek',
-            'xai',
-            'nvidia',
-            'anthropic',
-          ];
-          if (chainIds.includes(usedProviderId as ChainProviderId)) {
-            const sameProviderFix = await callKeyedAiChain({
-              messages: [
-                { role: 'system', content: systemInstruction },
-                { role: 'user', content: repairPrompt },
-              ],
-              onlyProviders: [usedProviderId as ChainProviderId],
-              maxTokens: routePlan.repairMaxTokens,
-              temperature: 0.1,
-              purpose: 'code',
-              timeoutMs: 2200,
-            });
-            if (sameProviderFix.ok && sameProviderFix.text) repairedText = sameProviderFix.text;
-          }
-
-          // 2. Gemini pool next (or primary for Gemini / vision generations)
-          if (!repairedText) {
-            for (const gSlot of getHotGeminiSlots()) {
-              try {
-                const ai = getGenAI(gSlot.apiKey);
-                const repairPromise = ai.models.generateContent({
-                  model: 'gemini-3.1-flash-lite',
-                  contents: [{ role: 'user', parts: [{ text: repairPrompt }] }],
-                  config: {
-                    maxOutputTokens: routePlan.repairMaxTokens,
-                    systemInstruction,
-                    thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-                  },
-                });
-                const repairResp = await Promise.race([
-                  repairPromise,
-                  new Promise<null>((resolve) => setTimeout(() => resolve(null), routePlan.repairTimeoutMs + 600)),
-                ]);
-                repairedText = String((repairResp as any)?.text || '').trim();
-                if (repairedText) break;
-              } catch (gErr) {
-                coolGeminiSlotFromError(gSlot.slotId, gErr);
-              }
-            }
-          }
-
-          // 3. Remaining keyed coding chain fallback
-          if (!repairedText) {
-            const chainRepair = await callKeyedAiChain({
-              messages: [
-                { role: 'system', content: systemInstruction },
-                { role: 'user', content: repairPrompt },
-              ],
-              maxTokens: routePlan.repairMaxTokens,
-              temperature: 0.1,
-              purpose: 'code',
-              timeoutMs: routePlan.repairTimeoutMs + 900,
-            });
-            if (chainRepair.ok && chainRepair.text) repairedText = chainRepair.text;
-          }
-
-          if (!repairedText) break;
-          const reAudit = verifyGeneratedCodeFast(langId, repairedText);
-          if (reAudit.ok || reAudit.errors.length < audit.errors.length || (reAudit.code && reAudit.code !== audit.code)) {
-            audit = {
-              ...reAudit,
-              fixes: [...audit.fixes, ...reAudit.fixes, `Auto-repaired errors (pass ${fixRound})`],
-            };
-            fixPasses += 1;
-          } else {
-            break;
-          }
-        } catch {
-          break;
+      const gateCtl = new AbortController();
+      req.on('close', () => gateCtl.abort());
+      const gated = await verifyAndGateCode({
+        lang: langId,
+        code: rawOut,
+        prompt: effectivePrompt,
+        comments,
+        signal: gateCtl.signal,
+        maxRounds: 4,
+      });
+      if (gated.ok && gated.code) {
+        const verifiedFence = '```' + langId + '\n' + gated.code + '\n```';
+        const elapsedMs = Math.max(1, Date.now() - reqStartMs);
+        if (gated.verify.fixPasses > 0 || gated.code !== verifyGeneratedCodeFast(langId, rawOut).code) {
+          res.write(`data: ${JSON.stringify({ reset: verifiedFence })}\n\n`);
         }
+        res.write(`data: ${JSON.stringify({ meta: { elapsedMs, lang: langId } })}\n\n`);
+        res.write(`data: ${JSON.stringify({ verify: { ok: true, lang: langId, compiler: gated.verify.compiler, errors: [], warnings: gated.verify.warnings, fixes: gated.verify.fixes, fixPasses: gated.verify.fixPasses, verifyMs: gated.verify.verifyMs, elapsedMs } })}\n\n`);
+        return verifiedFence;
       }
-
+      // Hard gate: do not stream broken code; leave a clean failure.
       const elapsedMs = Math.max(1, Date.now() - reqStartMs);
-      const modelLabel = usedModel || 'auto';
-      console.log(`[LokiCode] lang=${langId} provider=${usedProvider} model=${modelLabel} elapsedMs=${elapsedMs} ok=${audit.ok} fixes=${fixPasses}`);
-
-      const verifiedFence = '```' + langId + '\n' + audit.code + '\n```';
-      if (fixPasses > 0 && audit.code) {
-        res.write(`data: ${JSON.stringify({ reset: verifiedFence })}\n\n`);
-      }
-      res.write(
-        `data: ${JSON.stringify({
-          meta: {
-            provider: usedProvider,
-            providerId: usedProviderId,
-            model: modelLabel,
-            elapsedMs,
-            lang: langId,
-          },
-        })}\n\n`
-      );
-      res.write(
-        `data: ${JSON.stringify({
-          verify: {
-            ok: audit.ok,
-            lang: audit.lang,
-            compiler: audit.compiler,
-            errors: audit.errors,
-            warnings: audit.warnings,
-            fixes: audit.fixes,
-            fixPasses,
-            verifyMs: audit.verifyMs,
-            provider: usedProvider,
-            model: modelLabel,
-            elapsedMs,
-          },
-        })}\n\n`
-      );
-      return verifiedFence;
+      res.write(`data: ${JSON.stringify({ reset: '' })}\n\n`);
+      res.write(`data: ${JSON.stringify({ meta: { elapsedMs, lang: langId } })}\n\n`);
+      res.write(`data: ${JSON.stringify({ verify: { ok: false, lang: langId, compiler: gated.verify.compiler, errors: [], warnings: [], fixes: gated.verify.fixes, fixPasses: gated.verify.fixPasses, verifyMs: gated.verify.verifyMs, elapsedMs, withheld: true, message: 'Could not produce a compiler-clean script. Please try again or simplify the request.' } })}\n\n`);
+      return '';
     };
 
     const finishStream = () => {
@@ -6241,6 +6665,61 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
     }
 
     try {
+      // BUI-36 Turbo: parallel sectioned generation on every hot lane (new code) or a hedged
+      // two-lane race (edits), compact prompt, compiler-verified with parallel section repair.
+      // Falls through to the existing chain below when no lane is available. Kill switch: LZ_LOKICODE_TURBO=0.
+      if (parsedImages.length === 0 && process.env.LZ_LOKICODE_TURBO !== '0' && !(cacheKey && getLokiCodeCached(cacheKey))) {
+        const turboCtl = new AbortController();
+        res.on('close', () => { if (!res.writableEnded) turboCtl.abort(); });
+        const fenceOpen = '```' + langId + '\n';
+        let turboText = '';
+        if (!res.writableEnded) res.write(`data: ${JSON.stringify({ status: 'Writing code…' })}\n\n`);
+        const events = {
+          onDelta: (t: string) => { turboText += t; },
+          onStatus: (st: string) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify({ status: st })}\n\n`); },
+          onProgress: (p: any) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify({ progress: p })}\n\n`); },
+        };
+        const keepAlive = setInterval(() => { if (!res.writableEnded) res.write(': ka\n\n'); }, 1000);
+        let tr: Awaited<ReturnType<typeof runLokiCodeTurbo>> = null;
+        try {
+          tr = modeId === 'new'
+            ? await runLokiCodeTurbo({ lang: langId, prompt: effectivePrompt, comments, signal: turboCtl.signal, events, targetLines: Number(req.body?.targetLines) || undefined })
+            : await runLokiCodeTurboSingle({ lang: langId, user: userText, comments, signal: turboCtl.signal, events });
+        } catch (e: any) {
+          console.warn('[LokiCode turbo] failed:', e?.message || e);
+        } finally {
+          clearInterval(keepAlive);
+        }
+        if (tr && tr.verify.ok && tr.code.trim()) {
+          sentAny = true;
+          const verifiedFence = fenceOpen + tr.code.replace(/\s+$/, '') + '\n```';
+          await streamProgressively(verifiedFence);
+          const elapsedMs = Math.max(1, Date.now() - reqStartMs);
+          console.log(`[LokiCode] lang=${langId} provider=turbo sections=${tr.sections} lanes=${tr.lanesUsed} elapsedMs=${elapsedMs} firstCodeMs=${tr.firstCodeMs} lines=${tr.lines} lps=${tr.linesPerSec} ok=1 fixes=${tr.verify.fixPasses} trace=${tr.laneTrace.join(',')}`);
+          res.write(`data: ${JSON.stringify({ meta: { elapsedMs, lang: langId, lines: tr.lines, linesPerSec: tr.linesPerSec, firstCodeMs: tr.firstCodeMs, sections: tr.sections, planMs: tr.planMs } })}\n\n`);
+          res.write(`data: ${JSON.stringify({ verify: { ok: true, lang: langId, compiler: tr.verify.compiler, errors: [], warnings: tr.verify.warnings, fixes: tr.verify.fixes, fixPasses: tr.verify.fixPasses, verifyMs: tr.verify.verifyMs, elapsedMs, checks: tr.verify.checks, sectionRepairs: tr.sectionRepairs } })}\n\n`);
+          if (cacheKey && tr.code.length > 20) setLokiCodeCached(cacheKey, verifiedFence);
+          finishStream();
+          return;
+        }
+        // Hard gate: never show broken generated code
+        if (tr && !tr.verify.ok) {
+          const elapsedMs = Math.max(1, Date.now() - reqStartMs);
+          console.log(`[LokiCode] lang=${langId} provider=turbo withheld=1 elapsedMs=${elapsedMs} fixes=${tr.verify.fixPasses} trace=${tr.laneTrace.join(',')}`);
+          if (!res.writableEnded) {
+            res.write(`data: ${JSON.stringify({ reset: '' })}\n\n`);
+            res.write(`data: ${JSON.stringify({ meta: { elapsedMs, lang: langId } })}\n\n`);
+            res.write(`data: ${JSON.stringify({ verify: { ok: false, lang: langId, compiler: tr.verify.compiler, errors: [], warnings: [], fixes: tr.verify.fixes, fixPasses: tr.verify.fixPasses, verifyMs: tr.verify.verifyMs, elapsedMs, withheld: true, message: 'Could not produce a compiler-clean script. Please try again or simplify the request.' } })}\n\n`);
+          }
+          finishStream();
+          return;
+        }
+        // nothing usable: clear what the client has and continue with the existing chain
+        if (!res.writableEnded) res.write(`data: ${JSON.stringify({ reset: '' })}\n\n`);
+        sentAny = false;
+        streamedAcc = '';
+      }
+
       // 0. Instant LRU cache hit FIRST — streamed smoothly
       if (cacheKey) {
         const cached = getLokiCodeCached(cacheKey);
@@ -6468,6 +6947,29 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
         return;
       }
 
+      // 6b. BUI-23: every existing chain failed -> the separate fast reserve chain before the offline synthesizer.
+      {
+        const reserve = await streamFastReserveChain({
+          messages: oaiMessages,
+          maxTokens: Math.min(routePlan.maxOutputTokens, 8192),
+          temperature: 0.15,
+          purpose: 'code',
+          chainName: 'lokicode',
+          onDelta: (t) => {
+            sentAny = true;
+            streamedAcc += t;
+            writeChunk(t);
+          },
+        });
+        if (reserve.ok || sentAny) {
+          setUsedSource(reserve.providerId || 'fastlane', reserve.model || 'fast-reserve');
+          const finalOut = await verifyAndRepairStreamOutput(streamedAcc);
+          if (cacheKey && finalOut.length > 20) setLokiCodeCached(cacheKey, finalOut);
+          finishStream();
+          return;
+        }
+      }
+
       // 7. Deterministic Pro LSL2/Mono, MATLAB & Polyglot Synthesis Engine
       setUsedSource('offline', `deterministic-${langId}`);
       const fallbackBlock = synthesizeInstantSpecialist();
@@ -6486,26 +6988,48 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
     }
   };
 
+  app.get('/api/lokicode/turbo-health', (req, res) => {
+    const u = getAuthUser(req);
+    if (!u || !hasAdminAccess(u)) return res.status(404).json({ error: 'Not found' });
+    res.json({ lanes: turboLaneSnapshot() });
+  });
   app.post('/api/lokicode/stream', lokiCodeStreamHandler);
   app.post('/api/lokicode/generate', lokiCodeStreamHandler);
 
-  // Deterministic sub-50ms Static Compiler Verification & Auto-Fixer for ALL LokiCode languages
-  app.post('/api/lokicode/verify', (req, res) => {
+  // Real compiler verification + silent repair loop (lslint / python compile / esbuild, up to 4 rounds)
+  app.post('/api/lokicode/verify', async (req, res) => {
     try {
       const lang = String(req.body?.lang || 'lsl').toLowerCase().trim();
       const code = String(req.body?.code || '');
-      const audit = verifyGeneratedCodeFast(lang, code);
+      const prompt = String(req.body?.prompt || '');
+      const ac = new AbortController();
+      req.on('close', () => ac.abort());
+      const gated = await verifyAndGateCode({
+        lang,
+        code,
+        prompt,
+        comments: true,
+        signal: ac.signal,
+        maxRounds: 4,
+        repairOnly: !prompt,
+      });
+      const v = gated.verify;
       return res.json({
         ok: true,
-        instant: true,
-        lang: audit.lang,
-        compiler: audit.compiler,
-        valid: audit.ok,
-        code: audit.code,
-        errors: audit.errors,
-        warnings: audit.warnings,
-        fixes: audit.fixes,
-        verifyMs: audit.verifyMs,
+        instant: false,
+        lang,
+        compiler: v.compiler,
+        valid: gated.ok,
+        code: gated.ok ? gated.code : code,
+        errors: gated.ok ? [] : [],
+        warnings: v.warnings,
+        fixes: v.fixes,
+        verifyMs: v.verifyMs,
+        withheld: gated.withheld,
+        fixPasses: v.fixPasses,
+        realTool: v.realTool,
+        realRan: v.realRan,
+        message: gated.ok ? '' : 'Could not produce a compiler-clean script. Please try again or simplify the request.',
       });
     } catch (e: any) {
       return res.status(500).json({ ok: false, error: e?.message || 'Verification failed' });
@@ -7556,11 +8080,11 @@ function synthesizeFallback(messages: any[], systemInstruction: string, json = f
     return `I hear you loud and clear! Regarding ${userText.slice(0, 70)}, here is a sharp breakdown: we can tackle the core architecture immediately and optimize it step by step. What angle would you like to explore next?`;
   }
 
-  // 3. LokiBot Agent / Group Chat Persona
-  if (systemInstruction.includes('LokiBot') || systemInstruction.includes('autonomous AI agent')) {
+  // 3. Autonomous agent / group chat persona
+  if (systemInstruction.includes('autonomous AI agent')) {
     const botNameMatch = systemInstruction.match(/You are ([^,]+),/) || systemInstruction.match(/Your name is "([^"]+)"/);
     const specMatch = systemInstruction.match(/speciality and instructions:\s*"([^"]+)"/i) || systemInstruction.match(/Your speciality\/instructions:\s*"([^"]+)"/i);
-    const botName = botNameMatch ? botNameMatch[1].trim() : 'LokiBot';
+    const botName = botNameMatch ? botNameMatch[1].trim() : 'Lokizenith';
     const spec = specMatch ? specMatch[1].trim() : 'AI Specialist';
     const cleanUserMsg = userText.replace(/^User message:\s*"/i, '').replace(/"[\s\S]*$/, '').trim() || userText.slice(0, 120);
 
@@ -7664,6 +8188,141 @@ Feel free to ask for additional columns or more granular data!`;
 }
 
   registerLokizenithSyncRoutes(app, getAuthUser);
+  registerMapsRoutes(app);
+  registerFileAnalysisRoutes(app, { getAuthUser, getGuestIdentityKey, aiDirective: () => { const d = String(store.platformConfig?.globalAiDirective || '').trim(); return d ? `[PLATFORM ADMIN DIRECTIVE: ${d}]` : ''; } });
+  // BUI-50: routines/schedules run here. Tasks that need fresh facts get a quick live web search first.
+  const runRoutinePrompt = async (_userId: string, routine: UserRoutine) => {
+    let webCtx = '';
+    if (routine.needsWeb || routine.action === 'search' || routine.action === 'check') {
+      try {
+        const q = String(routine.prompt || '').replace(/\b(every|each)\s+\d*\s*(min\w*|hours?|days?|morning)\b/gi, '').replace(/כל\s+\S+/g, '').trim().slice(0, 200);
+        const web = await Promise.race([
+          runLiveMultiSiteWebSearch({ query: q || routine.prompt, fast: true, limit: 30, includeGrounding: false }),
+          new Promise<null>((r) => setTimeout(() => r(null), 12000)),
+        ]);
+        const src = (web && Array.isArray(web.sources) ? web.sources : []).slice(0, 8);
+        if (src.length) webCtx = 'Fresh web results (' + new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC):\n' + src.map((s, i) => `[${i + 1}] ${s.title} — ${s.url}\n${String(s.snippet || s.text || '').slice(0, 400)}`).join('\n\n');
+      } catch (_e) {}
+    }
+    const out = await callKeyedAiChain({
+      purpose: 'fast',
+      priority: 'low',
+      maxTokens: 1200,
+      timeoutMs: 25000,
+      temperature: 0.5,
+      systemInstruction: 'You are Lokizenith AI running a scheduled routine for the user. Do the task now and report the result directly (no preamble about being a routine). Be useful, concise, and well structured with markdown. If web results are given, base facts on them and cite as [n](url). Never mention third-party AI providers. Write in the same language as the routine task.',
+      messages: [{ role: 'user', content: (webCtx ? webCtx + '\n\n' : '') + 'Task: ' + routine.prompt }],
+    });
+    if (!out.ok || !out.text) throw new Error('The routine could not finish this time. It will try again on the next schedule.');
+    return String(out.text).trim();
+  };
+  const analyzeRoutineTask = async (prompt: string, title: string) => {
+    const out = await callKeyedAiChain({
+      purpose: 'fast',
+      priority: 'user',
+      maxTokens: 160,
+      timeoutMs: 3200,
+      temperature: 0.1,
+      systemInstruction: 'You turn a user\'s recurring-task request into JSON only, no prose. Keys: action (one word: search|check|summarize|remind|write|report|do), understood (short phrase in the SAME language as the task, starting with "To " + verb in English or a Hebrew infinitive (e.g. לחפש, לבדוק), that ends right before the interval, e.g. "To search the latest Bitcoin price every" or "לחפש את מחיר הביטקוין העדכני כל"), needsWeb (true if it needs fresh internet info), hours (0-24), minutes (0-59) = the interval the user asked for, or 1 hour if none.',
+      messages: [{ role: 'user', content: `Name: ${title}\nTask: ${prompt}` }],
+    });
+    if (!out.ok || !out.text) return null;
+    const m = String(out.text).match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    try { return JSON.parse(m[0]); } catch { return null; }
+  };
+  registerRoutineRoutes(app, { getStore: () => store, getAuthUser, runRoutinePrompt, analyzeRoutineTask });
+  registerSupportRoutes(app, {
+    getAuthUser,
+    runPrompt: async (system, user) => {
+      const out = await callKeyedAiChain({
+        purpose: 'fast',
+        priority: 'low',
+        timeoutMs: 20000,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      });
+      return String(out?.text || out?.content || out || '');
+    },
+  });
+
+  registerEurekaWorkspaceRoutes(app, { getAuthUser });
+
+  registerApiKeyRoutes(app, {
+    getAuthUser,
+    systemPrompt: () => {
+      const platDirective = adminDirectiveFor('stark');
+      return (
+        FOUNDER_KNOWLEDGE + '\n\n' + modelIdentityFor('ultron') +
+        '\n\nYou are being accessed through the Lokizenith Developer API (model id Ultron 4.1) from a developer\'s own app. Follow the developer instructions and the conversation exactly; you have no browser or tools in this API.' +
+        `\n\n${CLARITY_AND_STRUCTURE_RULE}` +
+        (platDirective ? `\n\n[PLATFORM ADMIN DIRECTIVE: ${platDirective}]` : '')
+      );
+    },
+    codeSystemPrompt: () => LOKIZEN_CODE_SYSTEM_PROMPT,
+  });
+
+  registerAdminV2Routes(app, {
+    getAuthUser,
+    isOnline: (id: string) => { const set = clientsByUserId.get(id); return !!(set && set.size > 0); },
+    sendToUser,
+    pushAdminOverviewToAdmins,
+  });
+
+  registerRd41Routes(app, { getAuthUser, isOnline: (id: string) => { const set = clientsByUserId.get(id); return !!(set && set.size > 0); } });
+  registerAdminBui18(app, { getAuthUser });
+
+  registerAdminV3Routes(app, {
+    getAuthUser,
+    isOnline: (id: string) => { const set = clientsByUserId.get(id); return !!(set && set.size > 0); },
+    sendToUser,
+    kickToken: (userId: string, token: string) => {
+      const set = clientsByUserId.get(userId);
+      if (!set) return;
+      for (const sock of [...set]) {
+        if ((sock as any).authToken !== token) continue;
+        sendWs(sock, { type: 'session:revoked', reason: 'Signed out by an admin' });
+        try { sock.close(); } catch {}
+      }
+    },
+    kickUser: (userId: string) => {
+      const set = clientsByUserId.get(userId);
+      if (!set) return;
+      for (const sock of [...set]) { try { sock.close(4001, 'Signed out by admin'); } catch {} }
+      clientsByUserId.delete(userId);
+      try { broadcastPresence(); } catch {}
+    },
+  });
+
+  registerAccountSecurityRoutes(app, {
+    getAuthUser,
+    onAccountUpdate: (user, account) => {
+      try { sendToUser(user.id, { type: 'quota:update', account }); } catch {}
+    },
+  });
+  registerBrowseRoutes(app);
+  registerSiteGeneratorRoutes(app, { getAuthUser });
+  registerNordicRoutes(app, { getAuthUser }); // Nordic 1.1 video engine (src/server/nordicVideo.ts)
+  registerSearchAgentRoutes(app, { getAuthUser }); // BUI-14 search2 + site agent
+  registerBui50Ai(app); // BUI-50 intent router + real photo finder
+
+  startRoutineScheduler(() => store, runRoutinePrompt);
+  startSupportScheduler(async (system, user) => {
+    const out = await callKeyedAiChain({
+      purpose: 'fast',
+      priority: 'low',
+      timeoutMs: 20000,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+    });
+    return String((out as any)?.text || (out as any)?.content || out || '');
+  });
+
+
   registerReportsAndKnowledgeRoutes(app, {
     getAuthUser,
     hasAdminPermission: (u, mod) => hasAdminModulePermission(u, mod as any),
@@ -7683,6 +8342,9 @@ Feel free to ask for additional columns or more granular data!`;
     recordAudit: (entry) => recordAuditLog(entry as any),
   });
 
+  // BUI-24 SEO: robots.txt, sitemap.xml, /features, /about and one landing page per feature (server-rendered)
+  registerSeoRoutes(app);
+
   const sendLegalPage = (file: string, res: express.Response) => {
     const pub = path.join(process.cwd(), 'public', file);
     res.sendFile(pub, (err) => {
@@ -7691,6 +8353,67 @@ Feel free to ask for additional columns or more granular data!`;
   };
   app.get(['/terms', '/terms/'], (_req, res) => sendLegalPage('terms.html', res));
   app.get(['/privacy', '/privacy/'], (_req, res) => sendLegalPage('privacy.html', res));
+  app.get(['/reset', '/reset/'], (_req, res) => sendLegalPage('reset.html', res));
+  app.get(['/confirm-email', '/confirm-email/'], (_req, res) => sendLegalPage('confirm-email.html', res));
+
+
+  // Strong ETags + byte ranges for launch film / article media.
+  // Express default weak ETags can stop Chrome from playing large MP4s on click.
+  const sendRangedMedia = (req: express.Request, res: express.Response, filePath: string, type: string) => {
+    try {
+      const stat = fs.statSync(filePath);
+      const size = stat.size;
+      const etag = `"${size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+      if (req.headers['if-none-match'] === etag) { res.status(304).end(); return; }
+      res.setHeader('Content-Type', type);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      // Cloud Run / Google Frontend cap responses at 32MB. Serve media in chunks
+      // so a <video> Range: bytes=0- request for a 39MB film does not 500.
+      const MAX_CHUNK = 8 * 1024 * 1024;
+      if (req.method === 'HEAD') {
+        res.setHeader('Content-Length', String(size));
+        res.status(200).end();
+        return;
+      }
+      const range = req.headers.range;
+      let start = 0;
+      let end = Math.min(size, MAX_CHUNK) - 1;
+      if (range) {
+        const m = /bytes=(\d*)-(\d*)/.exec(range);
+        start = m && m[1] ? parseInt(m[1], 10) : 0;
+        end = m && m[2] ? parseInt(m[2], 10) : start + MAX_CHUNK - 1;
+        if (Number.isNaN(start)) start = 0;
+        if (Number.isNaN(end)) end = start + MAX_CHUNK - 1;
+        if (end >= size) end = size - 1;
+        if (end - start + 1 > MAX_CHUNK) end = start + MAX_CHUNK - 1;
+        if (start >= size || start > end) {
+          res.status(416).setHeader('Content-Range', `bytes */${size}`).end();
+          return;
+        }
+      }
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+      res.setHeader('Content-Length', String(end - start + 1));
+      fs.createReadStream(filePath, { start, end }).pipe(res);
+    } catch {
+      res.status(404).end();
+    }
+  };
+  app.get(/^\/media\/[A-Za-z0-9._-]+\.(mp4|jpg|jpeg|png|webp)$/i, (req, res) => {
+    const name = path.basename(req.path);
+    const type = name.toLowerCase().endsWith('.mp4') ? 'video/mp4'
+      : name.toLowerCase().endsWith('.png') ? 'image/png'
+      : name.toLowerCase().endsWith('.webp') ? 'image/webp'
+      : 'image/jpeg';
+    const file = [
+      path.join(process.cwd(), 'public', 'media', name),
+      path.join(process.cwd(), 'dist', 'media', name),
+    ].find((f) => fs.existsSync(f));
+    if (!file) { res.status(404).end(); return; }
+    sendRangedMedia(req, res, file, type);
+  });
 
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
@@ -7701,10 +8424,13 @@ Feel free to ask for additional columns or more granular data!`;
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     const publicPath = path.join(process.cwd(), 'public');
+    app.get(['/', '/index.html'], (req, res) => sendIndexHtml(req, res, distPath));
+    // BUI-32: cached brotli/gzip for js/css/json/svg (no streaming or /api routes), long cache for hashed /assets
+    registerStaticCompression(app, [distPath, publicPath]);
     app.use(express.static(distPath));
     app.use(express.static(publicPath));
     app.get('*', (req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+      sendIndexHtml(req, res, distPath);
     });
   }
 
@@ -7724,9 +8450,17 @@ Feel free to ask for additional columns or more granular data!`;
   process.on('beforeExit', handleShutdownFlush);
 
   httpServer.listen(PORT, '0.0.0.0', () => {
+    try { startChatLaneWarmer(); } catch {}
     console.log(`Server running on http://localhost:${PORT}`);
   });
 }
+
+process.on('unhandledRejection', (err) => {
+  console.error('[Server] Unhandled rejection (kept running):', err instanceof Error ? err.stack || err.message : err);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[Server] Uncaught exception (kept running):', err instanceof Error ? err.stack || err.message : err);
+});
 
 startServer().catch((err) => {
   console.error('[Server] Refusing to start:', err instanceof Error ? err.stack || err.message : err);

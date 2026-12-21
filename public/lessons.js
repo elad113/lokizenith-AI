@@ -9,7 +9,7 @@ const STR = {
   he:{
     title:'LokiLessons', sub:'מרכז לימוד אינטראקטיבי · כל המקצועות', back:'‹ חזרה לצ׳אט',
     quiz:'בוחן (4 סוגים)', explain:'הסבר מעמיק', cards:'כרטיסיות 3D', summary:'סיכום ומפת חשיבה',
-    steps:'שיעור בשלבים', match:'משחק התאמה', mistake:'מצא את הטעות', feynman:'שיטת פיינמן',
+    steps:'שיעור בשלבים', match:'משחק התאמה', mistake:'מצא את הטעות', feynman:'שיטת פיינמן', worked:'תרגיל פתור', socratic:'שאלות סוקרטס', cmap:'מפת מושגים',
     plan:'תוכנית לימוד', hints:'מצב רמזים', review:'חזרה', due:'לחזרה', clear:'נקה שיחה',
     placeholder:'שאלו כל שאלה, בקשו הסבר על פרק/נושא או כתבו "תעשה לי מבחן"…', send:'שלח',
     check:'בדיקה', next:'המשך', finish:'סיום', hint:'רמז', letterHint:'רמז אותיות',
@@ -43,7 +43,7 @@ const STR = {
   en:{
     title:'LokiLessons', sub:'Interactive Study Studio · All Subjects', back:'‹ Back to Chat',
     quiz:'Test (4 Types)', explain:'Deep Explain', cards:'3D Flashcards', summary:'Summary & Mind Map',
-    steps:'Guided Steps', match:'Match Game', mistake:'Spot the Mistake', feynman:'Feynman Coach',
+    steps:'Guided Steps', match:'Match Game', mistake:'Spot the Mistake', feynman:'Feynman Coach', worked:'Worked example', socratic:'Socratic questions', cmap:'Concept map',
     plan:'Study Plan', hints:'Hints mode', review:'Review', due:'due', clear:'Clear chat',
     placeholder:'Ask anything, pick a topic above, or say "make a test on this"…', send:'Send',
     check:'Check', next:'Next', finish:'Finish', hint:'Hint', letterHint:'Letter clue',
@@ -77,7 +77,7 @@ const STR = {
   ar:{
     title:'LokiLessons', sub:'استوديو التعلم التفاعلي · جميع المواد', back:'‹ الدردشة',
     quiz:'اختبار (4 أنواع)', explain:'شرح مفصل', cards:'بطاقات 3D', summary:'ملخص وخريطة ذهنية',
-    steps:'درس خطوة بخطوة', match:'لعبة المطابقة', mistake:'اكتشف الخطأ', feynman:'طريقة فاينمان',
+    steps:'درس خطوة بخطوة', match:'لعبة المطابقة', mistake:'اكتشف الخطأ', feynman:'طريقة فاينمان', worked:'مثال محلول', socratic:'أسئلة سقراطية', cmap:'خريطة مفاهيم',
     plan:'خطة دراسة', hints:'وضع التلميحات', review:'مراجعة', due:'للمراجعة', clear:'مسح المحادثة',
     placeholder:'اسأل معلمك أي سؤال أو اطلب اختبارًا…', send:'إرسال',
     check:'تحقق', next:'التالي', finish:'إنهاء', hint:'تلميح', letterHint:'تلميح الحروف',
@@ -401,6 +401,9 @@ function renderHead(){
     <button type="button" data-t="match" class="ls-tool">🎮 ${L('match')}</button>
     <button type="button" data-t="mistake" class="ls-tool">🕵️ ${L('mistake')}</button>
     <button type="button" data-t="feynman" class="ls-tool">🧠 ${L('feynman')}</button>
+    <button type="button" data-t="worked" class="ls-tool">📐 ${L('worked')}</button>
+    <button type="button" data-t="socratic" class="ls-tool">❓ ${L('socratic')}</button>
+    <button type="button" data-t="cmap" class="ls-tool">🕸 ${L('cmap')}</button>
     <button type="button" data-t="cards" class="ls-tool">🃏 ${L('cards')}</button>
     <button type="button" data-t="summary" class="ls-tool">🧭 ${L('summary')}</button>
     <button type="button" data-t="explain" class="ls-tool">💡 ${L('explain')}</button>
@@ -440,6 +443,15 @@ function renderHead(){
     } else if (a === 'feynman'){
       if ($('#lsInput')) $('#lsInput').value = '';
       makeFeynman(topic);
+    } else if (a === 'worked'){
+      if ($('#lsInput')) $('#lsInput').value = '';
+      makeWorkedExample(topic);
+    } else if (a === 'socratic'){
+      if ($('#lsInput')) $('#lsInput').value = '';
+      makeSocratic(topic);
+    } else if (a === 'cmap'){
+      if ($('#lsInput')) $('#lsInput').value = '';
+      makeConceptMap(topic);
     } else if (a === 'cards'){
       if ($('#lsInput')) $('#lsInput').value = '';
       makeCards(topic);
@@ -776,7 +788,8 @@ function normQuiz(j, lang){
   const falseLbl = (STR[lg] || STR.en).falseOpt || 'False';
   const raw = (j && (j.questions || j.quiz || j.items)) || [];
   const out = [];
-  raw.forEach(q => {
+  raw.forEach(q => { const n0 = out.length; normOneQ(q); if (out.length > n0 && q && q.diagram && typeof q.diagram === 'object' && !Array.isArray(q.diagram)) out[out.length - 1].diagram = q.diagram; });
+  function normOneQ(q){
     if (!q || !(q.q || q.question || q.statement)) return;
     let text = String(q.q || q.question || q.statement).trim();
     let rawType = String(q.type || '').trim().toLowerCase();
@@ -856,7 +869,7 @@ function normQuiz(j, lang){
         hint: String(q.hint || '')
       });
     }
-  });
+  }
   return out;
 }
 
@@ -940,20 +953,24 @@ async function genQuiz({topic, n = 8, diff = 'medium', lang = 'en', tier = 'fera
     ? `\nCONVERSATION STUDY MATERIAL (The student just studied this material — base the test questions directly on the facts, chapters, verses, concepts, and explanations from this material):\n${String(studyContext).slice(0, 4200)}\n`
     : '';
 
+  // BUI-10: math/science tests may include figures drawn by the diagram engine (public/diagram.js)
+  const useDiagrams = !!(window.LZDiagram && LZDiagram.wants([topic, subjectPrompt, String(studyContext || '').slice(0, 1500)].join(' ')));
+  const qMaxTok = useDiagrams ? 4200 : 2600;
   const sys = (cnt, mcN, tfN, fillN, openN, part) => `You are an expert teacher creating an interactive test with 4 question types about the student's subject.
 ${subjectPrompt ? subjectPrompt + '\n' : ''}${ctxBlock}Return ONLY valid JSON matching this exact structure:
 {"title":"short test title","questions":[
-  {"type":"mc","q":"clear multiple-choice question","options":["Option A","Option B","Option C","Option D"],"answer":0,"hint":"short helpful hint","explanation":"concise explanation of why the correct option is right"},
-  {"type":"tf","q":"clear factual statement that is unambiguously True or False","answer":0,"hint":"short helpful hint","explanation":"concise explanation of why the statement is true (answer:0) or false (answer:1)"},
-  {"type":"fill","q":"complete sentence with one key missing term replaced by _____","answer":"exact missing word or short term (1-3 words)","hint":"short clue about the missing term","explanation":"brief explanation of the completed sentence"},
-  {"type":"open","q":"open-ended question where the student types a short written answer","answer":"ideal model answer (1-2 sentences or key terms)","hint":"short helpful hint","explanation":"key points required for a full-credit answer"}
+  {"type":"mc","q":"clear multiple-choice question","options":["Option A","Option B","Option C","Option D"],"answer":0,"points":10,"timeLimitSec":30,"hint":"short helpful hint","explanation":"concise explanation of why the correct option is right"},
+  {"type":"tf","q":"clear factual statement that is unambiguously True or False","answer":0,"points":5,"timeLimitSec":20,"hint":"short helpful hint","explanation":"concise explanation of why the statement is true (answer:0) or false (answer:1)"},
+  {"type":"fill","q":"complete sentence with one key missing term replaced by _____","answer":"exact missing word or short term (1-3 words)","points":15,"timeLimitSec":45,"hint":"short clue about the missing term","explanation":"brief explanation of the completed sentence"},
+  {"type":"open","q":"open-ended question where the student types a short written answer","answer":"ideal model answer (1-2 sentences or key terms)","points":20,"timeLimitSec":120,"hint":"short helpful hint","explanation":"key points required for a full-credit answer"}
 ]}
+Give every question a fair "points" value (tf 5, mc 10, fill 15, open 20; slightly higher if harder) and a "timeLimitSec" thinking time in seconds.
 Generate EXACTLY ${cnt} distinct questions with this breakdown:
 - ${mcN} multiple-choice questions ("type":"mc", 4 options, 0-based "answer" index 0..3)
 - ${tfN} true/false statement questions ("type":"tf", "answer": 0 for True/נכון or 1 for False/לא נכון)
 - ${fillN} fill-in-the-blank sentence questions ("type":"fill", sentence MUST contain "_____" for the missing key term, and "answer" is the exact missing 1-3 word term)
 - ${openN} open written-answer questions ("type":"open", "answer" is the model explanation).${part}
-Difficulty: ${diff}. Every question must be factually accurate, clear, and directly about "${topic}"${studyContext ? ' and the conversation study material above' : ''}. Write all text in ${LANGN[lang] || 'English'}.`;
+Difficulty: ${diff}. Every question must be factually accurate, clear, and directly about "${topic}"${studyContext ? ' and the conversation study material above' : ''}. Write all text in ${LANGN[lang] || 'English'}.${useDiagrams ? '\n\n' + window.LZDiagram.QUIZ_PROMPT + '\nDiagram schema:\n' + window.LZDiagram.PROMPT : ''}`;
 
   const K = n <= 8 ? 1 : n <= 14 ? 2 : 3;
   const sizes = [], mcs = [], tfs = [], fills = [], opens = [];
@@ -980,7 +997,7 @@ Difficulty: ${diff}. Every question must be factually accurate, clear, and direc
   const parts = await Promise.all(sizes.map((c, k) =>
     LZ.chatJSON(
       [{role:'system', content: sys(c, mcs[k], tfs[k], fills[k], opens[k], FOCUS[k % FOCUS.length])}, {role:'user', content: `Subject: ${topic} (Part ${k + 1} of ${K})`}],
-      {tier, maxTokens: 2600, signal, lane: k, onStatus: log}
+      {tier, maxTokens: qMaxTok, signal, lane: k, onStatus: log}
     ).catch(e => { if (e && e.name === 'AbortError') throw e; return null; })
   ));
 
@@ -1010,14 +1027,32 @@ Difficulty: ${diff}. Every question must be factually accurate, clear, and direc
     const needOpen = Math.max(0, need - needTf - needFill - needMc);
     const j = await LZ.chatJSON(
       [{role:'system', content: sys(need, needMc, needTf, needFill, needOpen, ' Do not repeat earlier questions.')}, {role:'user', content: `${topic} — generate ${need} additional unique questions`}],
-      {tier, maxTokens: 2600, signal, onStatus: log}
+      {tier, maxTokens: qMaxTok, signal, onStatus: log}
     ).catch(() => null);
     if (j){
       addUnique(normQuiz(j, lang));
       title = title || j.title;
     }
   }
-  return {title: title || topic, topic, questions: qs.slice(0, n)};
+  const outQs = qs.slice(0, n);
+  if (window.LZDiagram){
+    // validate figures now; fix invalid ones once with the model, drop the ones that still fail
+    await Promise.all(outQs.map(async q => {
+      if (!q.diagram) return;
+      const v = LZDiagram.validate(q.diagram);
+      if (v.ok) return;
+      let fixed = null;
+      try { fixed = LZDiagram.repair ? await LZDiagram.repair(JSON.stringify(q.diagram), v.errors) : null; } catch (_){}
+      if (fixed){ try { q.diagram = LZDiagram.parseSpec(fixed); return; } catch (_){} }
+      delete q.diagram;
+    }));
+  }
+  if (window.LZDiagram && useDiagrams && outQs.filter(q => q.diagram).length < 2){
+    // the model skipped figures: draw them for up to 2 questions that need one (cheap spec-only calls)
+    const cands = outQs.filter(q => !q.diagram && LZDiagram.needs(q.q)).slice(0, 2 - outQs.filter(q => q.diagram).length);
+    await Promise.all(cands.map(async q => { try { const sp = await LZDiagram.generateSpec(q.q + '\n(This is a test question: do NOT show the answer in the figure.)', ''); if (sp) q.diagram = LZDiagram.parseSpec(sp); } catch (_){} }));
+  }
+  return {title: title || topic, topic, questions: outQs};
 }
 
 function gradeFillAnswerFallback(modelAns, studentAns){
@@ -1156,6 +1191,65 @@ function Quiz(m, env){
     if (type === 'fill') return L('fill');
     return L('open');
   }
+  function qPoints(q){
+    const n = Number(q && q.points);
+    if (Number.isFinite(n) && n > 0) return Math.round(n);
+    const d = (S().quizDifficulty || 'medium');
+    const base = (q && q.type) === 'tf' ? 5 : (q && q.type) === 'mc' ? 10 : (q && q.type) === 'fill' ? 15 : 20;
+    return d === 'hard' ? Math.round(base * 1.5) : d === 'easy' ? Math.max(3, Math.round(base * 0.8)) : base;
+  }
+  function qTime(q){
+    const n = Number(q && q.timeLimitSec);
+    if (Number.isFinite(n) && n > 0) return Math.max(5, Math.round(n));
+    const d = (S().quizDifficulty || 'medium');
+    const table = {mc:[45,30,20], tf:[30,20,15], fill:[60,45,35], open:[180,120,90]};
+    const row = table[(q && q.type) || 'mc'] || table.mc;
+    return d === 'easy' ? row[0] : d === 'hard' ? row[2] : row[1];
+  }
+  function livePoints(){ return qs.reduce((sum, q, k) => sum + ((st.answers[k] && st.answers[k].correct) ? qPoints(q) : 0), 0); }
+  function maxPoints(){ return qs.reduce((sum, q) => sum + qPoints(q), 0); }
+  function stopQTimer(){ if (box._qt){ clearInterval(box._qt); box._qt = null; } }
+  function paintTimer(){
+    const el = box.querySelector('.qz-timer'); if (!el) return;
+    const left = Math.max(0, st.qLeft | 0);
+    const limit = Math.max(1, (st.qStarted && st.qStarted.limit) || qTime(qs[st.i] || {}));
+    const circ = 2 * Math.PI * 8;
+    const fg = el.querySelector('.ring-fg');
+    if (fg){ fg.style.strokeDasharray = circ; fg.style.strokeDashoffset = String(circ * (1 - left / limit)); }
+    const b = el.querySelector('b'); if (b) b.textContent = String(left);
+    el.classList.toggle('warn', left <= 10 && left > 5);
+    el.classList.toggle('hot', left <= 5);
+  }
+  function startQTimer(){
+    stopQTimer();
+    if (st.done || st.answers[st.i]) return;
+    const q = qs[st.i];
+    const limit = qTime(q);
+    if (!st.qStarted || st.qStarted.i !== st.i){
+      st.qStarted = { i: st.i, at: Date.now(), limit };
+      st.qLeft = limit;
+    } else {
+      st.qLeft = Math.max(0, limit - Math.floor((Date.now() - st.qStarted.at) / 1000));
+    }
+    paintTimer();
+    box._qt = setInterval(() => {
+      if (st.done || !st.qStarted || st.qStarted.i !== st.i){ stopQTimer(); return; }
+      st.qLeft = Math.max(0, (st.qStarted.limit || qTime(qs[st.i])) - Math.floor((Date.now() - st.qStarted.at) / 1000));
+      paintTimer();
+      if (st.qLeft <= 5 && st.qLeft > 0 && window.LZSfx) LZSfx.play('tick');
+      if (st.qLeft <= 0){
+        stopQTimer();
+        if (!st.answers[st.i]){
+          const draft = st.drafts[st.i];
+          st.answers[st.i] = { given: (draft != null && String(draft).trim() !== '') ? draft : null, correct: false, timedOut: true, score: 0 };
+          if (window.LZSfx) LZSfx.play('timeout');
+          persist();
+          if (st.i < qs.length - 1){ st.i += 1; persist(); draw(1); }
+          else draw();
+        }
+      }
+    }, 250);
+  }
 
   function header(){
     const parts = [];
@@ -1164,7 +1258,12 @@ function Quiz(m, env){
     if (fillTotal) parts.push(isHe ? `${fillTotal} השלמת משפט` : isAr ? `${fillTotal} فراغ` : `${fillTotal} Fill-Blank`);
     if (openTotal) parts.push(isHe ? `${openTotal} פתוחות` : isAr ? `${openTotal} مفتوحة` : `${openTotal} Open`);
     const mixBadge = parts.join(' · ');
-    return `<div class="qz-head"><span class="qz-ic">📝</span><b dir="auto">${esc(d.title)}</b><span class="qz-mix-pill">${esc(mixBadge)}</span><span class="qz-count">${st.done ? '' : L('question') + ' ' + (st.i + 1) + ' ' + L('of') + ' ' + qs.length}</span></div>
+    const circ = 2 * Math.PI * 8;
+    const limit = (!st.done && qs[st.i]) ? qTime(qs[st.i]) : 0;
+    const left = st.qLeft != null ? st.qLeft : limit;
+    const ptsLbl = isHe ? 'נק׳' : isAr ? 'نقاط' : 'pts';
+    return `<div class="qz-head"><span class="qz-ic">📝</span><b dir="auto">${esc(d.title)}</b><span class="qz-mix-pill">${esc(mixBadge)}</span><span class="qz-count">${st.done ? '' : L('question') + ' ' + (st.i + 1) + ' ' + L('of') + ' ' + qs.length}</span>
+      <span class="qz-hud">${st.done ? '' : `<span class="qz-timer${left<=5?' hot': left<=10?' warn':''}"><svg viewBox="0 0 20 20"><circle class="ring-bg" cx="10" cy="10" r="8"/><circle class="ring-fg" cx="10" cy="10" r="8" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - (left / Math.max(1, limit)))}"/></svg><b>${Math.max(0,left|0)}</b>s</span>`}<span class="qz-pts">${livePoints()}<small> / ${maxPoints()} ${ptsLbl}</small></span></span></div>
     <div class="qz-dots" role="tablist">${qs.map((q, k) => {
       const a = st.answers[k];
       const cls = a ? (a.correct ? 'ok' : 'bad') : (k === st.i && !st.done ? 'cur' : (hasAnswerAt(k) ? 'ok' : ''));
@@ -1342,10 +1441,10 @@ function Quiz(m, env){
     const checkAllLbl = isHe ? '✓ סיום ובדיקת המבחן' : isAr ? '✓ إنهاء وفحص الاختبار' : '✓ Finish & Check Answers';
 
     let typeBadgeHtml = '';
-    if (q.type === 'mc') typeBadgeHtml = `<div class="qz-type qz-type-mc">🔘 ${L('mc')}</div>`;
-    else if (q.type === 'tf') typeBadgeHtml = `<div class="qz-type qz-type-tf">⚖️ ${L('tf')}</div>`;
-    else if (q.type === 'fill') typeBadgeHtml = `<div class="qz-type qz-type-fill">🧩 ${L('fill')}</div>`;
-    else typeBadgeHtml = `<div class="qz-type qz-type-open">✍️ ${L('open')}</div>`;
+    if (q.type === 'mc') typeBadgeHtml = `<div class="qz-type qz-type-mc">🔘 ${L('mc')}<span class="qz-qpts">${qPoints(q)} ${isHe?'נק׳':'pts'}</span></div>`;
+    else if (q.type === 'tf') typeBadgeHtml = `<div class="qz-type qz-type-tf">⚖️ ${L('tf')}<span class="qz-qpts">${qPoints(q)} ${isHe?'נק׳':'pts'}</span></div>`;
+    else if (q.type === 'fill') typeBadgeHtml = `<div class="qz-type qz-type-fill">🧩 ${L('fill')}<span class="qz-qpts">${qPoints(q)} ${isHe?'נק׳':'pts'}</span></div>`;
+    else typeBadgeHtml = `<div class="qz-type qz-type-open">✍️ ${L('open')}<span class="qz-qpts">${qPoints(q)} ${isHe?'נק׳':'pts'}</span></div>`;
 
     let bodyHtml = '';
     if (q.type === 'mc'){
@@ -1400,11 +1499,18 @@ function Quiz(m, env){
     </div>`;
 
     bindDots();
+    startQTimer();
     const qEl = $('.qz-q', box);
     if (q.type === 'fill'){
       qEl.innerHTML = formatFillSentenceHtml(q.q, curDraft != null ? String(curDraft) : '');
     } else {
       A.renderMarkdown(qEl, q.q);
+    }
+    $$('.qz-fig', box).forEach(n => n.remove());
+    if (q.diagram && window.LZDiagram){
+      const fig = document.createElement('div'); fig.className = 'qz-fig';
+      fig.appendChild(LZDiagram.render(q.diagram, {compact: true, onFixed: f => { try { q.diagram = LZDiagram.parseSpec(f); } catch (_){} }}));
+      qEl.after(fig);
     }
 
     let sel = (curDraft !== undefined && curDraft !== null) ? curDraft : null;
@@ -1556,11 +1662,14 @@ function Quiz(m, env){
   }
 
   function drawScore(){
+    stopQTimer();
     const sc = st.score ?? st.answers.filter(a => a && a.correct).length, pct = Math.round(sc / Math.max(1, qs.length) * 100);
+    const pts = livePoints(), cap = maxPoints();
     const msg = pct === 100 ? L('perfect') : pct >= 80 ? L('great') : pct >= 55 ? L('ok') : L('low');
     const c = 2 * Math.PI * 52;
-    box.innerHTML = header() + `<div class="qz-score in"><div class="qz-ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52"/><circle class="v" cx="60" cy="60" r="52" stroke-dasharray="${c}" stroke-dashoffset="${c}"/></svg><div class="qz-pct"><b>0</b>%<small>${sc}/${qs.length}</small></div></div>
-      <h3>${L('score')}: ${sc} / ${qs.length} (${pct}%)</h3><p>${msg}</p>
+    if (window.LZSfx) LZSfx.play('quizDone');
+    box.innerHTML = header() + `<div class="qz-score in"><div class="qz-ring"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52"/><circle class="v" cx="60" cy="60" r="52" stroke-dasharray="${c}" stroke-dashoffset="${c}"/></svg><div class="qz-pct"><b>0</b>%<small>${pts}/${cap} ${isHe?'נק׳':'pts'}</small></div></div>
+      <h3>${L('score')}: ${sc} / ${qs.length} (${pct}%) · ${pts} / ${cap} ${isHe ? 'נקודות' : isAr ? 'نقاط' : 'points'}</h3><p>${msg}</p>
       <div class="qz-review"><h4>${L('reviewTitle')}</h4>${qs.map((q, k) => {
         const a = st.answers[k] || {};
         const tfOpts = Array.isArray(q.options) && q.options.length === 2 ? q.options : [L('trueOpt'), L('falseOpt')];
@@ -1576,7 +1685,7 @@ function Quiz(m, env){
             : String(q.answer || '');
         const typeTag = typeTagOf(q.type);
         return `<div class="qr ${a.correct ? 'ok' : 'bad'}"><span class="qr-i">${a.correct ? '✓' : '✗'}</span><div style="flex:1;min-width:0">
-          <div class="qr-q" dir="auto"><b>${k + 1}.</b> <small class="qr-type-chip">[${esc(typeTag)}]</small> ${esc(q.q)}</div>
+          <div class="qr-q" dir="auto"><b>${k + 1}.</b> <small class="qr-type-chip">[${esc(typeTag)}]</small> ${esc(q.q)}<span class="qr-pts">${a.correct ? qPoints(q) : 0}/${qPoints(q)} ${isHe?'נק׳':'pts'}${a.timedOut ? (isHe?' · נגמר הזמן':' · time up') : ''}</span></div>
           <div class="qr-a" dir="auto" style="${a.correct ? 'color:var(--acc3)' : ''}">${L('yourAnswer')} <b>${esc(givenText)}</b></div>
           ${(!a.correct || q.type === 'open' || q.type === 'fill') ? `<div class="qr-c" dir="auto">${L('rightAnswer')} <b>${esc(rightText)}</b></div>` : ''}
           ${a.feedback ? `<div class="qz-exp" dir="auto" style="margin-top:3px">${esc(a.feedback)}</div>` : ''}
@@ -2115,6 +2224,27 @@ function Summary(m){
   return box;
 }
 
+
+async function makeWorkedExample(topic){
+  if (busy) return;
+  const tpc = topic || activeTopicChip || getLastTaughtTopicInSubject();
+  if (!tpc){ A.toast(L('topicPrompt')); return; }
+  await ask((isHeLang() ? 'פתור בפניי, שלב אחר שלב ובבירור, דוגמה מלאה על: ' : 'Walk me through a complete worked example, step by step, with the reasoning for each step, on: ') + tpc);
+}
+async function makeSocratic(topic){
+  if (busy) return;
+  const tpc = topic || activeTopicChip || getLastTaughtTopicInSubject();
+  if (!tpc){ A.toast(L('topicPrompt')); return; }
+  await ask((isHeLang() ? 'למד אותי בשיטה הסוקרטית על הנושא הבא: שאל אותי שאלות קצרות, חכה להבנה, ותקן בעדינות. הנושא: ' : 'Teach me with the Socratic method on this topic: ask short guiding questions, check my understanding, and correct gently. Topic: ') + tpc);
+}
+async function makeConceptMap(topic){
+  if (busy) return;
+  const tpc = topic || activeTopicChip || getLastTaughtTopicInSubject();
+  if (!tpc){ A.toast(L('topicPrompt')); return; }
+  await ask((isHeLang() ? 'צייר מפת מושגים אינטראקטיבית (loki-mindmap או mermaid) שמארגנת את הרעיונות המרכזיים, הקשרים והדוגמאות עבור: ' : 'Create a clear interactive concept map (loki-mindmap or mermaid) of the core ideas, links, and examples for: ') + tpc);
+}
+function isHeLang(){ try { return (S() && S().lang) === 'he'; } catch(_){ return false; } }
+
 window.Lessons = {
   Quiz,
   genQuiz,
@@ -2135,6 +2265,9 @@ window.Lessons = {
   makeMatchGame,
   makeSpotMistake,
   makeFeynman,
+  makeWorkedExample,
+  makeSocratic,
+  makeConceptMap,
   makeCards,
   makeSummary,
   ask

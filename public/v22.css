@@ -2861,8 +2861,8 @@
 }
 .lz-auth-brand { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
 .lz-auth-brand .logo { width: 46px; height: 46px; flex: none; }
-.lz-auth-brand h1 { margin: 0; font-size: 1.45rem; }
-.lz-auth-brand h1 span { color: var(--acc, #00ff9c); }
+.lz-auth-brand h1, .lz-auth-brand h2 { margin: 0; font-size: 1.45rem; }
+.lz-auth-brand h1 span, .lz-auth-brand h2 span { color: var(--acc, #00ff9c); }
 .lz-auth-brand p { margin: 3px 0 0; font-size: .82rem; color: var(--muted, #94b8a8); }
 .lz-auth-tabs {
   display: grid;
@@ -3319,8 +3319,7 @@
   .sharedhub-top-btn,
   .admin-reset-btn,
   .notif-top-btn,
-  .user-top-chip,
-  .lokibot-nav-btn {
+  .user-top-chip {
     padding: 3px 8px !important;
     height: 26px !important;
     font-size: .71rem !important;

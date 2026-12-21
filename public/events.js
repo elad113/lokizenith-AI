@@ -55,8 +55,10 @@
     const raw = String(md || '');
     try {
       if (window.marked && window.DOMPurify) {
-        const html = window.marked.parse(raw, { breaks: true, gfm: true });
-        return window.DOMPurify.sanitize(html);
+        const mx = window.LZMath ? window.LZMath.extract(raw) : null;
+        const html = window.marked.parse(mx ? mx.text : raw, { breaks: true, gfm: true });
+        const clean = window.DOMPurify.sanitize(html);
+        return mx ? window.LZMath.inject(clean, mx.items) : clean;
       }
     } catch (_) {}
     return `<p>${esc(raw).replace(/\n+/g, '</p><p>')}</p>`;

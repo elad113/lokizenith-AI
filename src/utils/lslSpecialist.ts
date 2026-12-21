@@ -2,6 +2,7 @@ import { buildMatlabSystemPrompt } from './matlabSpecialist.ts';
 import {
   BANNED_HALLUCINATED_LSL_FUNCTIONS,
   OFFICIAL_LSL_FUNCTION_SET,
+  rewriteHallucinatedLslCalls,
 } from './lslOfficialApi.ts';
 
 export interface LslAuditStats {
@@ -330,6 +331,12 @@ export function analyzeAndFixLslScript(rawCode: string): LslAuditResult {
 
   if (String(rawCode || '').trim().startsWith('```')) {
     fixes.push('Stripped markdown code fences');
+  }
+
+  const rewritten = rewriteHallucinatedLslCalls(fixed);
+  if (rewritten.replacements.length) {
+    fixed = rewritten.code;
+    fixes.push('Rewrote unofficial ll* calls: ' + rewritten.replacements.join('; '));
   }
 
   // Safe mechanical LSL type, keyword, built-in & inline-for fixes outside strings/comments

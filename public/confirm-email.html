@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Confirm email — Lokizenith AI</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+:root{color-scheme:dark;--muted:#8fb8a5;--acc:#00ff9c}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:20px 16px;font:16px/1.55 Inter,system-ui,sans-serif;color:#e8fff4;background:radial-gradient(800px 420px at 15% -10%,rgba(0,255,156,.2),transparent 60%),#06110c}
+.card{width:min(440px,100%);background:linear-gradient(180deg,#12281f,#0b1813);border:1px solid rgba(0,255,156,.22);border-radius:24px;padding:28px 24px;box-shadow:0 30px 80px rgba(0,0,0,.5);animation:rise .35s ease;text-align:center}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+.mark{width:64px;height:64px;border-radius:50%;margin:0 auto 16px;display:grid;place-items:center;background:rgba(0,255,156,.14);color:#00ff9c;font-size:1.8rem;font-weight:800}
+h1{margin:0 0 8px;font-size:1.45rem}
+p{color:var(--muted);margin:0 0 18px}
+a.btn{display:inline-block;background:linear-gradient(135deg,#00ff9c,#00d4aa);color:#062318;font-weight:800;text-decoration:none;padding:13px 22px;border-radius:999px}
+.err .mark{background:rgba(255,80,80,.12);color:#ffb4b4}
+</style>
+<link rel="stylesheet" href="/page-transitions.css?v=1">
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="mark">…</div>
+    <h1>Confirming your email</h1>
+    <p id="lead">Just a moment while we confirm this address on your account.</p>
+  </div>
+<script>
+(function(){
+  const q = new URLSearchParams(location.search);
+  const token = q.get('token') || '';
+  const card = document.getElementById('card');
+  const lead = document.getElementById('lead');
+  const title = card.querySelector('h1');
+  const mark = card.querySelector('.mark');
+  function fail(msg){
+    card.classList.add('err');
+    mark.textContent = '!';
+    title.textContent = 'This link did not work';
+    lead.innerHTML = msg + ' <a class="btn" href="/" style="margin-top:12px">Back to Lokizenith</a>';
+  }
+  if (!token){ fail('This confirmation link is missing its details. Open Settings → Account and resend a new email.'); return; }
+  fetch('/api/account/email/confirm-link', {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json' },
+    body: JSON.stringify({ token })
+  }).then(async (r) => {
+    const j = await r.json().catch(()=>({}));
+    if (!r.ok) throw new Error(j.error || 'Could not confirm this email.');
+    mark.textContent = '✓';
+    title.textContent = 'Email confirmed';
+    lead.innerHTML = 'This address is now the confirmed email on your account. Open tabs will update right away.<br><br><a class="btn" href="/">Continue to Lokizenith</a>';
+  }).catch((err) => fail(err.message || 'This link is invalid or has expired. Request a new confirmation email from Settings → Account.'));
+})();
+</script>
+</body>
+</html>

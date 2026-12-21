@@ -1,6 +1,6 @@
 /* Lokizenith UI sounds (BUI-21) — original, synthesized live with WebAudio (no audio files, no
    copyrighted samples). Short, soft and throttled. Settings: lz.settings.sounds (on/off) and
-   lz.settings.soundVolume (0–1). Works in the main app and on the LokiBot page.
+   lz.settings.soundVolume (0–1). Works in the main app.
    Made by Lokiz Studios. */
 (function (root) {
   'use strict';
@@ -27,9 +27,19 @@
     stepDone:  [N(698.46, 0, .07, 'triangle', .5), N(1046.5, .05, .1, 'triangle', .45)],
     mission:   [N(523.25, 0, .14), N(659.25, .1, .14), N(783.99, .2, .14), N(1046.5, .3, .42, 'triangle', .85)],
     computer:  [N(220, 0, .18, 'sawtooth', .18, 440), N(660, .14, .1, 'sine', .5), N(880, .22, .16, 'sine', .45)],
+    quizOk:    [N(659.25, 0, .08, 'sine', .7), N(880, .06, .12, 'triangle', .55), N(1318.5, .14, .18, 'sine', .4)],
+    quizBad:   [N(392, 0, .12, 'triangle', .6, 330), N(294, .1, .16, 'triangle', .5)],
+    quizDone:  [N(523.25, 0, .1), N(659.25, .08, .1), N(783.99, .16, .12), N(1046.5, .26, .32, 'triangle', .8)],
+    tick:      [N(1200, 0, .03, 'sine', .25)],
+    timeout:   [N(247, 0, .18, 'triangle', .65, 196)],
+    page:      [N(494, 0, .07, 'sine', .4, 740)],
+    weather:   [N(392, 0, .12, 'sine', .45), N(523.25, .08, .14, 'sine', .5), N(659.25, .16, .2, 'triangle', .4)],
+    routine:   [N(440, 0, .1, 'sine', .5, 554), N(659.25, .12, .18, 'triangle', .45)],
+    success:   [N(784, 0, .1, 'sine', .55), N(988, .08, .14, 'sine', .5), N(1175, .18, .22, 'triangle', .4)],
+    whoosh:    [N(220, 0, .16, 'sine', .3, 880)],
   };
   // Minimum gap per kind (ms) so bursts never turn into noise.
-  const GAP = { calc: 140, click: 60, chip: 120, botReply: 900, stepDone: 500, menu: 90, toggleOn: 80, toggleOff: 80, copy: 150, start: 400 };
+  const GAP = { calc: 140, click: 60, chip: 120, botReply: 900, stepDone: 500, menu: 90, toggleOn: 80, toggleOff: 80, copy: 150, start: 400, tick: 900, page: 180, quizOk: 200, quizBad: 200 };
   let ctx = null, master = null;
   const last = Object.create(null);
   let lastAny = 0;

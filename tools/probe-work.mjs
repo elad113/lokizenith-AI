@@ -1,0 +1,6 @@
+import { open, login } from './lib.mjs';
+const init = () => { try { localStorage.setItem('lz.starkIntro.seen.v2', '1'); localStorage.setItem('lz.rd41.surface', 'chats'); } catch {} };
+const o = await open({ token: await login('rdadmin'), init, mobile: true, wait: 3500 });
+await o.page.evaluate(() => { const c = document.querySelector('#convList .conv, #convList li, .conv-item'); if (c) c.click(); App.selectConv(App.state.convs[0].id); }); await o.page.waitForTimeout(2500);
+const info = await o.page.evaluate(() => { const h = document.querySelector('.work.done .work-head') || document.querySelector('.work-head'); if (!h) return 'nohead ' + document.querySelectorAll('.msg').length; const out = []; for (const e of [h.closest('.work'), h, ...h.querySelectorAll('*')]) { for (const ps of [null, '::before', '::after']) { const cs = getComputedStyle(e, ps); const bi = cs.backgroundImage, bc = cs.backgroundColor, tf = cs.webkitTextFillColor, mk = cs.maskImage || cs.webkitMaskImage; if ((bi && bi !== 'none') || (bc && bc !== 'rgba(0, 0, 0, 0)') || /gradient/.test(mk || '')) out.push(e.tagName + '.' + String(e.className).slice(0, 30) + (ps || '') + ' bi=' + bi.slice(0, 80) + ' bc=' + bc + ' mask=' + String(mk).slice(0, 60) + ' tf=' + tf); } } return out.join('\n') || 'clean'; });
+console.log(info); await o.b.close();

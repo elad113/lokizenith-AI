@@ -255,6 +255,14 @@ export interface UserSyncedDataPayload {
   settingsUpdatedAt?: number;
   lokicode?: any;
   codeHistory?: any[];
+  routines?: any[];
+  // RD41 / LokiCode state. rd41* are written server-side (Ultron memory, chat
+  // log, topics); lokiCodeEnvs is the client's `lz.rd41.envs` (environments ->
+  // tasks -> thread). All four must survive a sync that doesn't mention them.
+  rd41Memory?: any[];
+  rd41ChatLog?: any[];
+  rd41Topics?: any[];
+  lokiCodeEnvs?: any[];
   updatedAt?: number;
 }
 
@@ -265,6 +273,11 @@ export interface NormalizedUserSyncedData {
   settingsUpdatedAt?: number;
   lokicode?: any;
   codeHistory?: any[];
+  routines?: any[];
+  rd41Memory?: any[];
+  rd41ChatLog?: any[];
+  rd41Topics?: any[];
+  lokiCodeEnvs?: any[];
   updatedAt: number;
 }
 
@@ -407,6 +420,119 @@ function normalizeTombstones(
 }
 
 /**
+ * Union of two append-only RD41 lists (memory / chat log / topics): every item
+ * from existing AND incoming survives, de-duplicated by `keyOf` (the later copy
+ * of a duplicate wins), ordered oldest -> newest, capped to the newest `cap`
+ * (the same caps the producers in src/server/rd41.ts enforce). A side that is
+ * missing or not an array contributes nothing, so a partial sync can never
+ * wipe these fields.
+ */
+function mergeAppendOnlyList(
+  existing: any,
+  incoming: any,
+  keyOf: (item: any) => string,
+  cap: number
+): any[] {
+  const map = new Map<string, any>();
+  for (const list of [existing, incoming]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      map.set(keyOf(item), item);
+    }
+  }
+  return Array.from(map.values())
+    .sort((a, b) => Number(a?.ts || 0) - Number(b?.ts || 0))
+    .slice(-cap);
+}
+
+function mergeLokiCodeTask(existingTask: any, incomingTask: any): any {
+  const tsOf = (t: any) => Number(t?.updated || t?.created || 0);
+  const newerIsIncoming = tsOf(incomingTask) >= tsOf(existingTask);
+  const base = newerIsIncoming
+    ? { ...existingTask, ...incomingTask }
+    : { ...incomingTask, ...existingTask };
+  // Union the thread so a follow-up written on either device is kept; thread
+  // messages carry no id, so key on role + ts + content head (the newer copy
+  // of a duplicate wins, e.g. a finished assistant message over a partial).
+  const threadMap = new Map<string, any>();
+  for (const thread of [existingTask.thread, incomingTask.thread]) {
+    if (!Array.isArray(thread)) continue;
+    for (const m of thread) {
+      if (!m || typeof m !== 'object') continue;
+      const key = `${String(m.role || '')}|${Number(m.ts || 0)}|${String(m.content ?? '').slice(0, 120)}`;
+      const prev = threadMap.get(key);
+      if (!prev || String(m.content ?? '').length >= String(prev.content ?? '').length) {
+        threadMap.set(key, m);
+      }
+    }
+  }
+  const thread = Array.from(threadMap.values())
+    .sort((a, b) => Number(a?.ts || 0) - Number(b?.ts || 0))
+    .slice(-200);
+  return {
+    ...base,
+    id: String(incomingTask.id || existingTask.id),
+    title: newerIsIncoming
+      ? incomingTask.title || existingTask.title || 'Task'
+      : existingTask.title || incomingTask.title || 'Task',
+    created: Math.min(
+      Number(existingTask.created || tsOf(incomingTask) || Date.now()),
+      Number(incomingTask.created || tsOf(existingTask) || Date.now())
+    ),
+    updated: Math.max(tsOf(existingTask), tsOf(incomingTask)),
+    thread,
+  };
+}
+
+/**
+ * Union of LokiCode environments (`lz.rd41.envs` on the client) from existing
+ * AND incoming: environments merge by id, tasks inside them merge by id (see
+ * mergeLokiCodeTask), so syncing from a device that has never opened LokiCode
+ * (or an older copy) never drops environments/tasks created elsewhere. There
+ * are no deletion tombstones for envs/tasks, so a deletion on one device can
+ * be resurrected by another device's older copy — preservation wins, matching
+ * how conversations without tombstones already behave.
+ */
+export function mergeLokiCodeEnvs(existing: any, incoming: any): any[] {
+  const envMap = new Map<string, any>();
+  for (const list of [existing, incoming]) {
+    if (!Array.isArray(list)) continue;
+    for (const env of list) {
+      if (!env || typeof env !== 'object' || !env.id) continue;
+      const id = String(env.id);
+      const prev = envMap.get(id);
+      if (!prev) {
+        envMap.set(id, {
+          ...env,
+          id,
+          tasks: (Array.isArray(env.tasks) ? env.tasks : []).filter(
+            (t: any) => t && typeof t === 'object' && t.id
+          ),
+        });
+        continue;
+      }
+      const taskMap = new Map<string, any>();
+      for (const t of prev.tasks) taskMap.set(String(t.id), t);
+      for (const t of Array.isArray(env.tasks) ? env.tasks : []) {
+        if (!t || typeof t !== 'object' || !t.id) continue;
+        const cur = taskMap.get(String(t.id));
+        taskMap.set(String(t.id), cur ? mergeLokiCodeTask(cur, t) : t);
+      }
+      const tasks = Array.from(taskMap.values())
+        .sort(
+          (a, b) =>
+            Number(b?.updated || b?.created || 0) - Number(a?.updated || a?.created || 0)
+        )
+        .slice(0, 100);
+      // Incoming is processed second, so its env metadata (name) wins.
+      envMap.set(id, { ...prev, ...env, id, tasks });
+    }
+  }
+  return Array.from(envMap.values()).slice(0, 30);
+}
+
+/**
  * Conflict-free, non-destructive user data merge used by /api/user/sync, WS user:sync,
  * and client IndexedDB reconciliation. Guarantees opening another tab or sending partial
  * updates NEVER wipes existing conversations, messages, codeHistory, or settings.
@@ -460,6 +586,48 @@ export function mergeUserSyncedData(
     }
   }
 
+  const mergedRoutines = Array.isArray((incoming as any).routines)
+    ? (incoming as any).routines
+    : Array.isArray((existing as any).routines)
+    ? (existing as any).routines
+    : [];
+
+  // RD41 private memory / chat log / topics (server-written) and LokiCode
+  // environments (client-written): union of existing + incoming, included
+  // only when at least one side actually has the field, so users who never
+  // used Ultron/LokiCode don't grow empty arrays and a sync payload that
+  // omits them (the common case) preserves whatever is already stored.
+  const hasField = (k: string) =>
+    Array.isArray((existing as any)[k]) || Array.isArray((incoming as any)[k]);
+  const rd41Preserved: Record<string, any[]> = {};
+  if (hasField('rd41Memory')) {
+    rd41Preserved.rd41Memory = mergeAppendOnlyList(
+      existing.rd41Memory,
+      incoming.rd41Memory,
+      (m) => (m.id ? `id:${String(m.id)}` : `text:${String(m.text || '').toLowerCase()}`),
+      200
+    );
+  }
+  if (hasField('rd41ChatLog')) {
+    rd41Preserved.rd41ChatLog = mergeAppendOnlyList(
+      existing.rd41ChatLog,
+      incoming.rd41ChatLog,
+      (m) => `${String(m.role || '')}|${String(m.text || '')}`,
+      4000
+    );
+  }
+  if (hasField('rd41Topics')) {
+    rd41Preserved.rd41Topics = mergeAppendOnlyList(
+      existing.rd41Topics,
+      incoming.rd41Topics,
+      (m) => `t:${String(m.t || '').toLowerCase()}`,
+      60
+    );
+  }
+  if (hasField('lokiCodeEnvs')) {
+    rd41Preserved.lokiCodeEnvs = mergeLokiCodeEnvs(existing.lokiCodeEnvs, incoming.lokiCodeEnvs);
+  }
+
   return {
     data: {
       convs: mergedConvs.slice(0, maxConvs),
@@ -468,6 +636,10 @@ export function mergeUserSyncedData(
       settingsUpdatedAt: Math.max(curSettingsTs, Object.keys(incSettings).length ? incSettingsTs : 0) || now,
       lokicode: mergedLokicode,
       codeHistory: mergedHistory,
+      routines: mergedRoutines,
+      ...rd41Preserved,
+      // BUI-50: server-written routine results waiting to be delivered into the user's chat.
+      ...(Array.isArray((existing as any).routineInbox) ? { routineInbox: (existing as any).routineInbox } : {}),
       updatedAt: Math.max(Number(existing.updatedAt || 0), Number(incoming.updatedAt || 0), now),
     },
     addedConvs: added,

@@ -1,11 +1,16 @@
 import { GoogleGenAI } from '@google/genai';
 import { chainCooldowns, getHotProviderSlots } from './aiKeyChain.ts';
+import { generateRewindFast, REWIND_NAME, REWIND_ID } from './rewindImage.ts';
+import { effectiveHfToken } from './adminProviderKeys.ts';
 
 export interface ImageGenResult {
   dataUrl: string;
   provider: string;
   model: string;
   chainTried?: string[];
+  /** internal engine id (never shown to users) */
+  engine?: string;
+  ms?: number;
 }
 
 export interface VideoGenResult {
@@ -150,7 +155,31 @@ async function callGradioImageSpace(
  *  11. Pollinations Free Opportunistic (`turbo` -> `flux` -> `sana`)
  *  12. Airforce & Kepler OVH SDXL Opportunistic
  */
+/** Rewind 1.5 public image chain: fast hedged tiers first, then the legacy free fallbacks. Public names only. */
 export async function generateImageChain(
+  prompt: string,
+  width = 1024,
+  height = 1024,
+  opts: { signal?: AbortSignal } = {}
+): Promise<ImageGenResult> {
+  const t0 = Date.now();
+  const tried: string[] = [];
+  try {
+    const fast = await generateRewindFast(prompt, width, height, { signal: opts.signal, tried });
+    if (fast) {
+      try { console.log(`[rewind] ${fast.engine} ${fast.ms}ms tried=${tried.join(',')}`); } catch {}
+      return { dataUrl: `data:${fast.mime};base64,${fast.buf.toString('base64')}`, provider: REWIND_NAME, model: REWIND_ID, engine: fast.engine, ms: fast.ms, chainTried: tried };
+    }
+  } catch (e: any) {
+    if (/Prompt is required/.test(String(e?.message))) throw e;
+  }
+  if (opts.signal?.aborted) throw new Error('aborted');
+  const legacy = await legacyImageChain(prompt, width, height);
+  try { console.log(`[rewind] legacy ${legacy.model} ${Date.now() - t0}ms`); } catch {}
+  return { dataUrl: legacy.dataUrl, provider: REWIND_NAME, model: REWIND_ID, engine: 'legacy:' + legacy.model, ms: Date.now() - t0, chainTried: [...tried, ...(legacy.chainTried || [])] };
+}
+
+async function legacyImageChain(
   prompt: string,
   width = 1024,
   height = 1024
@@ -287,7 +316,7 @@ export async function generateImageChain(
   }
 
   // 4. HuggingFace Inference Router (when HF_TOKEN configured)
-  if (process.env.HF_TOKEN) {
+  if (effectiveHfToken()) {
     for (const hfModel of ['black-forest-labs/FLUX.1-schnell', 'stabilityai/stable-diffusion-xl-base-1.0']) {
       chainTried.push(`hf:${hfModel}`);
       try {
@@ -296,7 +325,7 @@ export async function generateImageChain(
           {
             method: 'POST',
             headers: {
-              Authorization: `Bearer ${process.env.HF_TOKEN}`,
+              Authorization: `Bearer ${effectiveHfToken()}`,
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({ inputs: cleanPrompt }),
@@ -422,8 +451,8 @@ export async function generateImageChain(
     }
   }
 
-  // 10. Pollinations Free Opportunistic Fallback (Turbo -> FLUX -> Sana)
-  for (const pm of [
+  // 10. Pollinations Free classic (adds a visible watermark + low res now) — off unless explicitly enabled
+  if (process.env.LZ_ALLOW_POLLI_CLASSIC === '1') for (const pm of [
     { model: 'turbo', label: 'Pollinations Turbo' },
     { model: 'flux', label: 'Pollinations FLUX' },
     { model: 'sana', label: 'Pollinations Sana' },
@@ -537,7 +566,7 @@ export async function generateImageChain(
     }
   } catch (_e) {}
 
-  throw new Error(`All ${chainTried.length} image generation providers are temporarily busy. Please try again.`);
+  throw new Error('Rewind 1.5 is busy right now. Please try again in a few seconds.');
 }
 
 async function callGradioVideoSpace(
@@ -550,7 +579,7 @@ async function callGradioVideoSpace(
     'Content-Type': 'application/json',
     'User-Agent': 'LokizenithAI/2.8',
   };
-  if (process.env.HF_TOKEN) headers.Authorization = `Bearer ${process.env.HF_TOKEN}`;
+  if (effectiveHfToken()) headers.Authorization = `Bearer ${process.env.HF_TOKEN}`;
 
   const submit = await fetchWithTimeout(
     `${baseUrl}/gradio_api/call/${endpoint}`,

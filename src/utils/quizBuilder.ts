@@ -20,6 +20,8 @@ export interface QuizQuestionItem {
   explanation?: string;
   hint?: string;
   distractors?: string[];
+  points?: number;
+  timeLimitSec?: number;
 }
 
 export interface QuizAnswerRecord {
@@ -32,6 +34,7 @@ export interface QuizAnswerRecord {
 export interface QuizEvaluationResult {
   score: number;
   points: number;
+  maxPoints: number;
   total: number;
   percentage: number;
   answers: QuizAnswerRecord[];
@@ -61,6 +64,37 @@ export function clampQuizCount(n: number, fallback = 8): number {
   const num = Number(n);
   if (!Number.isFinite(num) || num <= 0) return Math.max(5, Math.min(20, fallback));
   return Math.max(5, Math.min(20, Math.round(num)));
+}
+
+
+export function defaultQuizPoints(type: QuizQuestionType, difficulty: string = 'medium'): number {
+  const base = type === 'tf' ? 5 : type === 'mc' ? 10 : type === 'fill' ? 15 : 20;
+  if (difficulty === 'hard') return Math.round(base * 1.5);
+  if (difficulty === 'easy') return Math.max(3, Math.round(base * 0.8));
+  return base;
+}
+
+export function defaultQuestionTimeSec(type: QuizQuestionType, difficulty: string = 'medium'): number {
+  const table: Record<QuizQuestionType, [number, number, number]> = {
+    mc: [45, 30, 20],
+    tf: [30, 20, 15],
+    fill: [60, 45, 35],
+    open: [180, 120, 90],
+  };
+  const row = table[type] || table.mc;
+  return difficulty === 'easy' ? row[0] : difficulty === 'hard' ? row[2] : row[1];
+}
+
+export function questionPoints(q: QuizQuestionItem, difficulty: string = 'medium'): number {
+  const n = Number((q as any).points);
+  if (Number.isFinite(n) && n > 0) return Math.max(1, Math.round(n));
+  return defaultQuizPoints(q.type, difficulty);
+}
+
+export function questionTimeLimitSec(q: QuizQuestionItem, difficulty: string = 'medium'): number {
+  const n = Number((q as any).timeLimitSec);
+  if (Number.isFinite(n) && n > 0) return Math.max(5, Math.round(n));
+  return defaultQuestionTimeSec(q.type, difficulty);
 }
 
 export function computeFourTypeDistribution(totalCount: number): {
@@ -320,14 +354,21 @@ export function evaluateQuizSubmission(
   let correctCount = 0;
   let points = 0;
 
+  const difficulty = 'medium';
   questions.forEach((q, idx) => {
     const given = givenByIndex[idx] ?? null;
+    const worth = questionPoints(q, difficulty);
+    const _timedOut = Boolean((q as any)._timedOut) || given === '__timeout__';
+    if (_timedOut && (given === null || given === '' || given === '__timeout__')) {
+      answers.push({ given: null, correct: false, score: 0 });
+      return;
+    }
     if (q.type === 'mc') {
       const numGiven = given !== null && given !== '' && given !== undefined ? Number(given) : -1;
       const isCorrect = Number.isFinite(numGiven) && numGiven === Number(q.answer);
       if (isCorrect) {
         correctCount++;
-        points += 1;
+        points += worth;
       }
       answers.push({
         given: Number.isFinite(numGiven) && numGiven >= 0 ? numGiven : null,
@@ -344,7 +385,7 @@ export function evaluateQuizSubmission(
       const isCorrect = givenIdx === targetIdx;
       if (isCorrect) {
         correctCount++;
-        points += 1;
+        points += worth;
       }
       answers.push({
         given: givenIdx,
@@ -361,7 +402,7 @@ export function evaluateQuizSubmission(
       const det = gradeFillInBlankDeterministically(String(q.answer || ''), strGiven);
       if (det.correct) {
         correctCount++;
-        points += 1;
+        points += worth;
         answers.push({
           given: strGiven,
           correct: true,
@@ -372,7 +413,7 @@ export function evaluateQuizSubmission(
         const sc = typeof aiGrade.score === 'number' ? Math.max(0, Math.min(1, aiGrade.score)) : aiGrade.correct ? 1 : 0;
         const ok = aiGrade.correct === true || sc >= 0.7;
         if (ok) correctCount++;
-        points += ok ? 1 : sc;
+        points += ok ? worth : Math.round(sc * worth * 10) / 10;
         answers.push({
           given: strGiven,
           correct: ok,
@@ -380,7 +421,7 @@ export function evaluateQuizSubmission(
           feedback: aiGrade.feedback ? String(aiGrade.feedback) : undefined,
         });
       } else {
-        points += det.score;
+        points += Math.round(det.score * worth * 10) / 10;
         answers.push({
           given: strGiven,
           correct: false,
@@ -398,7 +439,7 @@ export function evaluateQuizSubmission(
         const sc = typeof aiGrade.score === 'number' ? Math.max(0, Math.min(1, aiGrade.score)) : aiGrade.correct ? 1 : 0;
         const ok = aiGrade.correct === true || sc >= 0.65;
         if (ok) correctCount++;
-        points += ok ? Math.max(sc, 1) : sc;
+        points += ok ? Math.round(Math.max(sc, 0.65) * worth * 10) / 10 : Math.round(sc * worth * 10) / 10;
         answers.push({
           given: strGiven,
           correct: ok,
@@ -408,7 +449,7 @@ export function evaluateQuizSubmission(
       } else {
         const det = gradeOpenAnswerDeterministically(String(q.answer || ''), strGiven);
         if (det.correct) correctCount++;
-        points += det.correct ? 1 : det.score;
+        points += det.correct ? worth : Math.round(det.score * worth * 10) / 10;
         answers.push({
           given: strGiven,
           correct: det.correct,
@@ -419,10 +460,12 @@ export function evaluateQuizSubmission(
   });
 
   const total = Math.max(1, questions.length);
+  const maxPoints = questions.reduce((sum, q) => sum + questionPoints(q, difficulty), 0);
   const percentage = Math.round((correctCount / total) * 100);
   return {
     score: correctCount,
     points: Math.round(points * 10) / 10,
+    maxPoints,
     total: questions.length,
     percentage,
     answers,

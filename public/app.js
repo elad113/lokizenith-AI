@@ -15,30 +15,46 @@ const MODELS = {
   fera:  {id:'fera',  name:'Lokizenith 3.5 Fera', icon:'◆', blurb:'Fast everyday model. Chats, sees images and reads your files.'},
   stark: {id:'stark', name:'Lokizen 4.0 Stark',   icon:'⚡', blurb:'Upgraded flagship. Smarter & faster, plus images, web search, PowerPoint and file creation.'}
 };
+function isAdminUser(){
+  const u = window.LZAuth && LZAuth.getUser ? LZAuth.getUser() : null;
+  return !!(u && (u.isAdmin || u.isRootAdmin || u.adminAccessLevel === 'full' || u.adminAccessLevel === 'partial'));
+}
+function isModelLockedForUser(){
+  return false; /* no admin-only models; kept for window.App API compatibility */
+}
 const THINK_LEVELS = [
-  {id:0, name:'Turbo', icon:'⚡', blurb:'10× faster response, instant sharp reasoning', recommended:false},
-  {id:1, name:'Medium', icon:'◆', blurb:'Balanced everyday reasoning & speed', recommended:false},
-  {id:2, name:'High', icon:'✦', blurb:'Deep analysis & comprehensive reasoning', recommended:true},
-  {id:3, name:'Extra High', icon:'★', blurb:'Drafts, self-reviews and refines', recommended:false},
-  {id:4, name:'Ultra', icon:'👑', blurb:'Faster than Turbo · Zero UI clutter · Superior precision · Ultimate Exclusive', recommended:false}
+  {id:0, name:'Turbo', icon:'⚡', blurb:'Answers in about 0.5–3 seconds, sharp and direct', recommended:false},
+  {id:1, name:'Medium', icon:'◆', blurb:'Everyday reasoning in about 1.2–5.5 seconds', recommended:false},
+  {id:2, name:'High', icon:'✦', blurb:'Deeper reasoning in about 2.5–7.5 seconds', recommended:true},
+  {id:3, name:'Extra High', icon:'★', blurb:'Drafts, self-reviews and refines in about 3.5–11 seconds', recommended:false},
+  {id:4, name:'Ultra', icon:'👑', blurb:'1–3.5s · fast high-quality answer plus a quick self-check · Ultimate Exclusive', recommended:false}
 ];
 const LEVELS = ['Turbo','Medium','High','Extra High','Ultra'];
+/* BUI-21: must match src/server/thinkingBudgets.ts — upper bound is for complex/web; simple answers return early. */
+const THINK_BUDGETS = [
+  {minMs:500, maxMs:3000, searchMs:1500, check:'none'},
+  {minMs:1200, maxMs:5500, searchMs:1800, check:'none'},
+  {minMs:2500, maxMs:7500, searchMs:2800, check:'inline'},
+  {minMs:3500, maxMs:11000, searchMs:4000, check:'review'},
+  {minMs:1000, maxMs:3500, searchMs:1500, check:'quick'}
+];
+const thinkBudget = (level) => THINK_BUDGETS[Math.max(0, Math.min(4, Number(level) || 0))] || THINK_BUDGETS[1];
 const ANSWER_LENGTHS = [
   {id:'short', name:'Short', icon:'⚡', blurb:'A concise, high-signal answer in a few sentences.'},
   {id:'medium', name:'Medium', icon:'✎', blurb:'Not long, not short — a bit detailed, with the key points covered.', recommended:true},
-  {id:'detailed', name:'Detailed', icon:'📘', blurb:'Thorough explanation with context, nuance, and worked examples when useful.'},
-  {id:'long', name:'Long', icon:'📚', blurb:'A full, in-depth answer: background, steps, examples, edge cases, and a clear conclusion.'}
+  {id:'detailed', name:'Detailed', icon:'📘', blurb:'At least 700 words: headings, examples, nuance, and a thorough explanation of the topic.'},
+  {id:'long', name:'Long', icon:'📚', blurb:'At least 400 words with sections, typically 1,500+: background, steps, examples, edge cases, and a clear conclusion.'}
 ];
-const ANSWER_LENGTH_TOKENS = {short:500, medium:1400, detailed:4600, long:8192};
+const ANSWER_LENGTH_TOKENS = {short:500, medium:1400, detailed:16384, long:32768};
 const ANSWER_LENGTH_PROMPT = {
   short: 'ANSWER LENGTH: SHORT (hard rule). Reply in 1-3 sentences (about 60 words max). Lead with the direct answer. No headings, lists, tables, examples or widgets unless explicitly asked. Do not pad.',
   medium: 'ANSWER LENGTH: MEDIUM (not long, not short, a bit detailed). About 120-280 words: a direct one-line answer first, then the key explanation as short paragraphs or a tight bullet list (a small table if comparing), with the key terms in bold, and a one-line takeaway for multi-part questions. No multi-section essays, at most 2 short headings.',
-  detailed: 'ANSWER LENGTH: DETAILED. A thorough, well-structured answer of roughly 400-800 words: a direct answer first, then short ## headings for the why and how, at least one worked example when possible, a comparison table where it helps, important caveats, and a closing **Bottom line** / **בשורה התחתונה** with the conclusion.',
-  long: 'ANSWER LENGTH: LONG (very extensive). A full, in-depth response of 1200+ words: direct answer, rich background, step-by-step reasoning, multiple concrete examples, comparisons or alternatives, practical guidance, limitations, and a clear conclusion, organised with markdown headings, lists and tables. Never stop at a short overview.'
+  detailed: 'ANSWER LENGTH: DETAILED (hard minimum 700 words). Always write at least 700 words with markdown headings, including context, nuance, worked examples, important caveats and a closing **Bottom line** / **בשורה התחתונה**. Even a short or simple question must be expanded thoroughly on the topic. Lead with a direct answer in the first sentence, then develop every section fully. Do not stop after a few lines. There is no upper word cap.',
+  long: 'ANSWER LENGTH: LONG (hard minimum 400 words with sections, no upper limit). Always write at least 400 words with clear markdown sections, and go much deeper whenever the topic allows (typically 1,500+ words; thousands when warranted) covering background, step-by-step reasoning, full code or worked examples, comparisons, practical guidance, limitations and a clear conclusion. Even a short or simple question must be expanded thoroughly on the topic. Lead with a direct answer in the first sentence, then develop every section fully. Never stop at an overview, never truncate code, and always finish the final section.'
 };
 const FEATURE_BUILTIN = ['image', 'image-edit', 'video', 'search', 'slides', 'file', 'widget'];
 const FEATURE_INFO = {
-  image:        {icon:'🎨', label:'Image creation'},
+  image:        {icon:'🎨', label:'Image creation · Rewind 1.5'},
   'image-edit': {icon:'🖌️', label:'Photo Editor'},
   video:        {icon:'🎬', label:'AI Video Generator'},
   search:       {icon:'🌐', label:'Web search'},
@@ -66,6 +82,7 @@ function getUserQuotas(){
   return (u && u.featureQuotas) ? u.featureQuotas : null;
 }
 function isStarkLockedForUser(){
+  return false; /* RD41: Lokizen 4.0 Stark has no hourly limit (same as 3.5 Fera) */
   const u = window.LZAuth && LZAuth.getUser ? LZAuth.getUser() : null;
   if (!u) return false;
   if (u.isUnlimited || u.starkAuthorized) return false;
@@ -102,10 +119,10 @@ function refreshPlanLocks(){
 /* ================= SETTINGS ================= */
 const DEFAULTS = {
   accent:'#00ff9c', bgStyle:'flow', bgIntensity:1, reduceMotion:false, fontSize:15, chatWidth:'normal',
-  sendOnEnter:true, sounds:true, soundVolume:0.6, typewriter:true, defaultModel:'fera', defaultLevel:2,
+  sendOnEnter:true, sounds:true, soundVolume:0.6, typewriter:true, defaultModel:'stark', defaultLevel:2,
   name:'', userRole:'', persona:'balanced', responseFormat:'auto', emojiLevel:'light', avoidTopics:'',
   aboutMe:'', howRespond:'', voiceLang:'auto', autoSpeak:false, showTimer:true,
-  lang: detectLang(), replyInLang:true, perfMode:false, animSpeed:1, bubbleStyle:'glass', fontFamily:'inter',
+  lang: detectLang(), replyInLang:true, perfMode:false, animSpeed:1, bubbleStyle:'glass', bubbleStyleUser:'glass', bubbleStyleAi:'glass', fontFamily:'inter',
   compact:false, autoScroll:true, voiceName:'', voiceRate:1, voicePitch:1, callSilence:1.2, callCaptions:true,
   quizDifficulty:'medium', quizLength:8, lessonLang: detectLang(), workStyle:'nebula', uiTheme:'emerald',
   answerLength:'medium'
@@ -118,7 +135,7 @@ if (S.lang && ['en', 'he', 'ar'].includes(S.lang)) S.lessonLang = S.lang;
 function safeJSON(s){ try { return JSON.parse(s); } catch(_){ return null; } }
 function saveSettings(){ localStorage.setItem('lz.settings', JSON.stringify(S)); window.LZAuth && LZAuth.scheduleSync && LZAuth.scheduleSync(); }
 const state = {
-  model: localStorage.getItem('lz.model') || S.defaultModel,
+  model: MODELS[localStorage.getItem('lz.model')] ? localStorage.getItem('lz.model') : (MODELS[S.defaultModel] ? S.defaultModel : 'stark'), // unknown/removed stored model falls back safely
   level: +(localStorage.getItem('lz.level') ?? S.defaultLevel) || 0,
   answerLength: localStorage.getItem('lz.answerLength') || S.answerLength || 'medium',
   // Deep search is a one-shot, explicit choice (+ menu → Deep search). Never restored from storage.
@@ -141,8 +158,16 @@ function applySettings(){
   document.body.classList.toggle('bg-off', S.bgStyle === 'off');
   document.body.classList.toggle('perf', !!S.perfMode);
   document.body.classList.toggle('compact', !!S.compact);
-  ['glass', 'solid', 'minimal'].forEach(b => document.body.classList.toggle('bubble-' + b, S.bubbleStyle === b));
-  const ws = ['nebula', 'cyber', 'aurora', 'classic'].includes(S.workStyle) ? S.workStyle : 'nebula';
+  const BUBBLE_STYLES = ['glass','solid','minimal','ink','neon','soft','comic','crystal'];
+  if (!BUBBLE_STYLES.includes(S.bubbleStyleUser)) S.bubbleStyleUser = S.bubbleStyle || 'glass';
+  if (!BUBBLE_STYLES.includes(S.bubbleStyleAi)) S.bubbleStyleAi = S.bubbleStyle || 'glass';
+  ['glass', 'solid', 'minimal'].forEach(b => document.body.classList.toggle('bubble-' + b, S.bubbleStyleUser === b && S.bubbleStyleAi === b && S.bubbleStyle === b));
+  document.documentElement.dataset.userBubble = BUBBLE_STYLES.includes(S.bubbleStyleUser) ? S.bubbleStyleUser : 'glass';
+  document.documentElement.dataset.aiBubble = BUBBLE_STYLES.includes(S.bubbleStyleAi) ? S.bubbleStyleAi : 'glass';
+  // BUI-50: prism/ember/pulse/orbit were recolors of the originals and are gone; anyone on them moves to the default.
+  const WORK_STYLES = ['nebula', 'cyber', 'aurora', 'classic', 'helix', 'quasar', 'spectrum', 'kaleido'];
+  if (!WORK_STYLES.includes(S.workStyle)){ S.workStyle = 'nebula'; try { localStorage.setItem('lz.settings', JSON.stringify(S)); } catch(_){} }
+  const ws = S.workStyle;
   document.documentElement.dataset.workStyle = ws;
   $$('.work').forEach(w => { if (!w.dataset.previewLock) w.dataset.wstyle = ws; });
   r.setProperty('--font', {inter:"'Inter',system-ui,sans-serif", system:'system-ui,-apple-system,"Segoe UI",sans-serif', rubik:"'Rubik',system-ui,sans-serif", mono:"'JetBrains Mono',monospace"}[S.fontFamily] || "'Inter',system-ui,sans-serif");
@@ -370,9 +395,60 @@ function registerBackground(id, def){ BGX[id] = def; if (S.bgStyle === id) BG.co
 
 /* ================= MARKDOWN & STARK RICH BLOCKS ================= */
 if (window.marked) marked.setOptions({gfm:true, breaks:true});
-const EXT = {javascript:'js', js:'js', typescript:'ts', ts:'ts', python:'py', py:'py', html:'html', css:'css', json:'json', java:'java', c:'c', cpp:'cpp', 'c++':'cpp', csharp:'cs', cs:'cs', go:'go', rust:'rs', ruby:'rb', php:'php', swift:'swift', lua:'lua', bash:'sh', sh:'sh', shell:'sh', sql:'sql', yaml:'yml', xml:'xml', markdown:'md', md:'md', kotlin:'kt', csv:'csv', r:'r', scala:'scala', haskell:'hs', perl:'pl'};
-function mdToHtml(text){
-  let raw = window.marked ? marked.parse(text || '') : esc(text).replace(/\n/g, '<br>');
+const EXT = {javascript:'js', js:'js', mjs:'mjs', cjs:'cjs', typescript:'ts', ts:'ts', tsx:'tsx', typescriptreact:'tsx', jsx:'jsx', javascriptreact:'jsx', python:'py', py:'py', html:'html', htm:'html', css:'css', scss:'scss', sass:'sass', less:'less', json:'json', jsonc:'jsonc', java:'java', c:'c', h:'h', cpp:'cpp', 'c++':'cpp', hpp:'hpp', csharp:'cs', cs:'cs', fsharp:'fs', fs:'fs', vb:'vb', go:'go', rust:'rs', rs:'rs', ruby:'rb', rb:'rb', php:'php', swift:'swift', kotlin:'kt', kt:'kt', scala:'scala', groovy:'groovy', dart:'dart', vue:'vue', svelte:'svelte', lua:'lua', bash:'sh', sh:'sh', shell:'sh', zsh:'sh', powershell:'ps1', ps1:'ps1', batch:'bat', bat:'bat', cmd:'bat', sql:'sql', yaml:'yml', yml:'yml', toml:'toml', ini:'ini', env:'env', xml:'xml', svg:'svg', markdown:'md', md:'md', text:'txt', txt:'txt', csv:'csv', tsv:'tsv', r:'r', haskell:'hs', hs:'hs', perl:'pl', pl:'pl', matlab:'m', m:'m', lsl:'lsl', ossl:'ossl', gdscript:'gd', gd:'gd', solidity:'sol', sol:'sol', glsl:'glsl', hlsl:'hlsl', wgsl:'wgsl', cuda:'cu', cu:'cu', zig:'zig', nim:'nim', julia:'jl', jl:'jl', erlang:'erl', erl:'erl', elixir:'ex', ex:'ex', clojure:'clj', clj:'clj', dockerfile:'dockerfile', makefile:'makefile', proto:'proto', protobuf:'proto', graphql:'graphql', prisma:'prisma', latex:'tex', tex:'tex', diff:'diff', patch:'patch', asm:'asm', fortran:'f90', f90:'f90', pascal:'pas', pas:'pas', ada:'ada', tcl:'tcl', awk:'awk', ipynb:'ipynb', rst:'rst'};
+// Chat code-block filenames: "### FILE: path/name.ext" / "FILENAME: name.ext" before a fence,
+// or fence info (```js filename=src/app.js, ```js:src/app.js, ```tsx App.tsx, ```src/App.tsx).
+function cleanFileName(raw){
+  let s = String(raw || '').trim().split(/\s+/)[0].replace(/^[`"'\[(<*]+/, '').replace(/[`"'\])>*,;:]+$/, '');
+  s = s.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+  if (!s || /^(https?:)?\/\//i.test(s) || /[<>"'|?*]/.test(s) || s.split('/').some(p => !p || p === '..')) return '';
+  return s.slice(0, 180);
+}
+function withFileExt(name, lang){
+  const base = name.split('/').pop();
+  if (/^(dockerfile|makefile|license|readme|\.env|\.gitignore)$/i.test(base)) return name;
+  const m = base.match(/\.([a-z0-9]{1,12})$/i);
+  if (m){ const mapped = EXT[m[1].toLowerCase()]; return mapped && mapped !== m[1].toLowerCase() ? name.slice(0, -m[1].length) + mapped : name; }
+  return name + '.' + (EXT[String(lang || '').toLowerCase()] || 'txt');
+}
+function parseFenceInfo(info){
+  let s = String(info || '').trim(), file = '';
+  const kv = s.match(/(?:^|[\s:])(?:filename|file|title|name)\s*=\s*("[^"]+"|'[^']+'|\S+)/i);
+  if (kv){ file = cleanFileName(kv[1]); s = (s.slice(0, kv.index) + ' ' + s.slice(kv.index + kv[0].length)).trim(); }
+  const colon = s.match(/^([\w+#-]+)[:=](\S+)$/);
+  if (colon && !file && /[./]/.test(colon[2])){ file = cleanFileName(colon[2]); s = colon[1]; }
+  const parts = s.split(/\s+/).filter(Boolean);
+  const rawLang = parts[0] || '';
+  let lang = rawLang.toLowerCase();
+  if (!file && parts.length > 1){ const cand = parts.slice(1).find(p => /[./]/.test(p)); if (cand) file = cleanFileName(cand); }
+  if (!file && /[./]/.test(rawLang) && /\.[a-z0-9]{1,12}$/i.test(rawLang)){ file = cleanFileName(rawLang); lang = (file.split('.').pop() || '').toLowerCase(); }
+  if (file && !lang) lang = (file.split('.').pop() || '').toLowerCase();
+  return {lang, file};
+}
+// marked keeps only the first fence-info word as the language class, so encode a fence
+// filename into that word (js:filename=src/app.js) for enhance() to read back.
+function preserveFenceFileNames(text){
+  let fence = null;
+  return String(text || '').split('\n').map(line => {
+    const m = line.match(/^(\s{0,3})(`{3,}|~{3,})(.*)$/);
+    if (!m) return line;
+    if (fence){ if (m[2][0] === fence[0] && m[2].length >= fence.length && !m[3].trim()) fence = null; return line; }
+    fence = m[2];
+    const info = m[3].trim(); if (!info) return line;
+    const parsed = parseFenceInfo(info);
+    if (!parsed.file || !parsed.lang || /^(loki-|lz|mermaid|svg)/.test(parsed.lang)) return line;
+    return m[1] + m[2] + parsed.lang + ':filename=' + parsed.file;
+  }).join('\n');
+}
+function mdToHtml(text, streaming){
+  text = String(text == null ? "" : text).replace(/\uFFFD/g, "");  // BUI-50: never show broken-character marks from a model stream
+  const src = streaming && typeof stabilizeStreamingMarkdown === 'function' ? stabilizeStreamingMarkdown(text || '') : (text || '');
+  const mx = (window.LZMath && LZMath.extract) ? LZMath.extract(src) : null;
+  if (mx && mx.items.length) return LZMath.inject(mdToHtmlCore(mx.text), mx.items);
+  return mdToHtmlCore(mx ? mx.text : src);
+}
+function mdToHtmlCore(text){
+  let raw = window.marked ? marked.parse(preserveFenceFileNames(text || '')) : esc(text).replace(/\n/g, '<br>');
   raw = window.DOMPurify ? DOMPurify.sanitize(raw, {ADD_ATTR:['target', 'dir']}) : raw;
   if (typeof document !== 'undefined') {
     const tmp = document.createElement('div');
@@ -570,6 +646,9 @@ function extractTimelineData(rawText, defaultTitle = 'Interactive Timeline'){
 function renderInteractiveBlock(lang, rawText){
   const l = String(lang || '').toLowerCase().trim().replace(/^ui[-:]/, 'loki-');
   lang = l;
+  if (window.LZDraw && (l === 'lzformula' || l === 'loki-formula-card')) return LZDraw.formula(rawText);
+  if (window.LZDraw && (l === 'lzdraw' || l === 'loki-draw' || /^(loki-)?(diagram|geometry|graph|plot|function|chart|json|)$/.test(l)) && LZDraw.accepts(l, rawText)) return LZDraw.card(rawText);
+  if (window.LZDiagram && (l === 'loki-diagram' || /^loki-(geometry|graph|plot|function|molecule|reaction|fbd|forces|free-body|circuit|vectors|figure)$/.test(l) || ((l === 'diagram' || l === 'json' || l === '') && LZDiagram.validate(rawText).ok))) return LZDiagram.card(rawText);
   const data = safeParseBlockJSON(rawText) || (window.LZLiveUI ? LZLiveUI.repairPartialJson(rawText) : null) || {};
 
   // 1. LIVE INTERACTIVE CHART (loki-chart / chart)
@@ -586,14 +665,14 @@ function renderInteractiveBlock(lang, rawText){
         await LZ.loadScript('https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js');
         if (chartInst) chartInst.destroy();
         const accRgb = getComputedStyle(document.documentElement).getPropertyValue('--acc-rgb').trim() || '0,255,156';
-        const pal = [`rgba(${accRgb},.85)`, 'rgba(60,220,255,.82)', 'rgba(170,140,255,.82)', 'rgba(255,209,102,.85)', 'rgba(255,123,147,.82)', 'rgba(180,255,120,.82)'];
+        const pal = ['rgba(232,232,232,.88)', 'rgba(138,180,255,.85)', 'rgba(242,179,111,.85)', 'rgba(199,155,255,.85)', 'rgba(255,143,143,.85)', 'rgba(127,211,230,.85)', 'rgba(244,224,122,.85)', 'rgba(180,180,180,.85)'];
         const round = ['pie', 'doughnut', 'polarArea'].includes(tp);
         const rawDs = Array.isArray(data.datasets) && data.datasets.length ? data.datasets : [{label: data.title || 'Series', data: data.data || data.values || []}];
         const ds = rawDs.map((d, i) => ({
           label: d.label || ('Series ' + (i + 1)),
           data: (d.data || d.values || []).map(Number),
           backgroundColor: round ? pal : pal[i % pal.length],
-          borderColor: round ? '#06100b' : pal[i % pal.length].replace(/[\d.]+\)$/, '1)'),
+          borderColor: round ? '#0d0d0d' : pal[i % pal.length].replace(/[\d.]+\)$/, '1)'),
           borderWidth: 2,
           tension: 0.35,
           fill: tp === 'line' ? false : true,
@@ -960,8 +1039,8 @@ function renderInteractiveBlock(lang, rawText){
     const box = el('div', 'stark-block stark-diff-block');
     box.innerHTML = `<div class="sb-head"><span class="sb-badge">🔀 Side-by-Side Comparison</span><b dir="auto">${esc(data.title || 'Code & Architecture Diff')}</b></div>
     <div class="sb-diff-grid">
-      <div class="sb-diff-col before"><div class="sb-diff-top"><b dir="auto">${esc(left.title || 'Option A')}</b><button type="button" data-cp="l">⧉ Copy</button></div><pre><code>${esc(left.code || left.text || '')}</code></pre></div>
-      <div class="sb-diff-col after"><div class="sb-diff-top"><b dir="auto">${esc(right.title || 'Option B')}</b><button type="button" data-cp="r">⧉ Copy</button></div><pre><code>${esc(right.code || right.text || '')}</code></pre></div>
+      <div class="sb-diff-col before"><div class="sb-diff-top"><b dir="auto">${esc(left.title || 'Option A')}</b><button type="button" data-cp="l">📋 Copy</button></div><pre><code>${esc(left.code || left.text || '')}</code></pre></div>
+      <div class="sb-diff-col after"><div class="sb-diff-top"><b dir="auto">${esc(right.title || 'Option B')}</b><button type="button" data-cp="r">📋 Copy</button></div><pre><code>${esc(right.code || right.text || '')}</code></pre></div>
     </div>`;
     $('[data-cp="l"]', box).onclick = () => copyText(left.code || left.text || '');
     $('[data-cp="r"]', box).onclick = () => copyText(right.code || right.text || '');
@@ -1393,6 +1472,8 @@ function renderInteractiveBlock(lang, rawText){
 }
 
 const STARK_BLOCK_LANGS = [
+  'lzdraw', 'loki-draw', 'lzformula',
+  'loki-diagram', 'diagram',
   'loki-chart', 'chart', 'loki-metrics', 'metrics', 'loki-proscons', 'proscons',
   'loki-timeline', 'timeline', 'loki-steps', 'checklist', 'steps', 'loki-checklist',
   'loki-cards', 'flashcards', 'cards', 'loki-flashcards',
@@ -1536,8 +1617,22 @@ function enhance(root, sources, light){
     try {
       const pre = code.parentElement;
       if (!pre || !pre.parentElement || pre.parentElement.classList.contains('codeblock')) return;
-      const rawLang = ((code.className.match(/language-([\w+#:-]+)/) || [])[1] || '').toLowerCase();
-      let lang = rawLang.replace(/^ui[-:]/, 'loki-');
+      const infoTokens = String(code.className || '').split(/\s+/).filter(Boolean);
+      const langToken = infoTokens.find(c => c.startsWith('language-'));
+      const fenceInfo = parseFenceInfo(langToken ? [langToken.slice(9), ...infoTokens.filter(c => c !== langToken)].join(' ') : '');
+      let lang = fenceInfo.lang.replace(/^ui[-:]/, 'loki-');
+      let fileName = fenceInfo.file;
+      if (!fileName){
+        // preceding "### FILE: path/name.ext" / "FILENAME: name.ext" (allow one line of prose between)
+        let prev = pre.previousElementSibling;
+        for (let hop = 0; prev && hop < 3; hop++, prev = prev.previousElementSibling){
+          if (prev.tagName === 'PRE' || prev.classList.contains('codeblock') || prev.querySelector('pre,code,table')) break;
+          const txt = (prev.textContent || '').trim(); if (!txt) continue;
+          const sole = /^(?:#{1,6}\s*)?(?:FILE|FILENAME|File\s*name)\s*:\s*`?[^\s`]+`?\s*$/i.test(txt);
+          const hits = [...txt.matchAll(/(?:FILE|FILENAME|File\s*name)\s*:\s*`?([^\s`]+)`?/gi)].filter(h => sole || /[./]/.test(h[1]));
+          if (hits.length){ fileName = cleanFileName(hits[hits.length - 1][1]); if (fileName && sole) prev.remove(); break; }
+        }
+      }
       if (lang === 'mermaid'){
         const box = el('div', 'stark-block mermaid-block');
         box.innerHTML = `<div class="sb-head"><span class="sb-badge">🔗 Diagram</span><b dir="auto">Mermaid</b></div><div class="mermaid-host"></div>`;
@@ -1583,10 +1678,14 @@ function enhance(root, sources, light){
         if (inferred) lang = inferred;
       }
 
+      if (window.LZDraw && (lang === '' || lang === 'json') && LZDraw.accepts(lang, code.textContent)) lang = 'lzdraw';
+      if (window.LZDraw && (lang === '' || lang === 'json') && /"vars"\s*:/.test(code.textContent) && /"expr"\s*:/.test(code.textContent)) lang = 'lzformula';
+      if (window.LZDiagram && (lang === '' || lang === 'json') && /"type"\s*:\s*"(geometry|graph|molecule|reaction|fbd|circuit|vectors)"/.test(code.textContent)) lang = 'loki-diagram';
       const isStarkBlock = STARK_BLOCK_LANGS.includes(lang) || lang.startsWith('loki-');
 
       if (isStarkBlock){
-        const rich = renderInteractiveBlock(lang, code.textContent);
+        let rich = null; try { rich = renderInteractiveBlock(lang, code.textContent); } catch (e) { rich = null; }
+        if (!rich && window.LZDraw && /^(lzdraw|loki-draw|lzformula)$/.test(lang)) rich = LZDraw.fallback(lang, code.textContent);
         if (rich){ pre.replaceWith(rich); return; }
         // Absolute guarantee: never fall through to a raw JSON codeblock for visual/presentation blocks!
         const fallbackCard = el('div', 'stark-block stark-visual-fallback');
@@ -1595,13 +1694,16 @@ function enhance(root, sources, light){
         return;
       }
 
+      fileName = fileName ? withFileExt(fileName, lang) : '';
+      const downloadName = fileName ? fileName.split('/').pop() : 'code.' + (EXT[lang] || 'txt');
       const wrap = el('div', 'codeblock');
-      const head = el('div', 'cb-head', `<span>${esc(lang || 'code')}</span><button data-a="copy">⧉ Copy</button><button data-a="dl">⤓ Download</button><button data-a="lc">‹/› LokiCode</button>`);
+      const head = el('div', 'cb-head', `<span dir="ltr" title="${esc(fileName || lang || 'code')}">${esc(fileName ? fileName + (lang ? ' · ' + lang : '') : (lang || 'code'))}</span><button data-a="copy">📋 Copy</button><button data-a="dl">⤓ Download</button><button data-a="lc">‹/› LokiCode</button>`);
       pre.replaceWith(wrap); wrap.append(head, pre);
       try {
         if (window.hljs){
-          if (lang && hljs.getLanguage(lang)) {
-            code.innerHTML = hljs.highlight(code.textContent, {language: lang, ignoreIllegals: true}).value;
+          const hlLang = {tsx: 'typescript', jsx: 'javascript', m: 'matlab'}[lang] || lang;
+          if (hlLang && hljs.getLanguage(hlLang)) {
+            code.innerHTML = hljs.highlight(code.textContent, {language: hlLang, ignoreIllegals: true}).value;
           } else {
             code.innerHTML = hljs.highlightAuto(code.textContent).value;
           }
@@ -1612,8 +1714,8 @@ function enhance(root, sources, light){
         const b = e.target.closest('button'); if (!b) return;
         const txt = code.textContent;
         if (b.dataset.a === 'copy') copyText(txt);
-        if (b.dataset.a === 'dl') download(txt, 'code.' + (EXT[lang] || 'txt'));
-        if (b.dataset.a === 'lc' && window.LokiCode) LokiCode.open({code: txt, lang});
+        if (b.dataset.a === 'dl') download(txt, downloadName);
+        if (b.dataset.a === 'lc' && window.LokiCode) LokiCode.open({code: txt, lang, name: fileName || undefined});
       });
     } catch (blockErr) {
       console.warn('enhance code block fallback:', blockErr);
@@ -1621,21 +1723,22 @@ function enhance(root, sources, light){
   });
 }
 function linkCitations(root, sources){
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {acceptNode: n => n.parentElement.closest('code,pre,a') ? NodeFilter.FILTER_REJECT : (/\[\d{1,2}\]/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)});
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {acceptNode: n => n.parentElement.closest('code,pre,a') ? NodeFilter.FILTER_REJECT : (/\[\d{1,2}\]|【\s*\d{1,2}/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP)});
   const nodes = []; while (walker.nextNode()) nodes.push(walker.currentNode);
   nodes.forEach(n => {
-    const frag = document.createDocumentFragment(); let last = 0; const s = n.nodeValue;
+    const frag = document.createDocumentFragment(); let last = 0;
+    const s = String(n.nodeValue || '').replace(/【\s*(\d{1,2})(?:\s*[^】]*)?】/g, '[$1]').replace(/\[(\d{1,2})[†‡*][^\]]*\]/g, '[$1]');
     s.replace(/\[(\d{1,2})\]/g, (m, d, i) => {
       const src = sources[+d - 1];
       frag.append(s.slice(last, i));
-      if (src){ const a = el('a', 'cite', d); a.href = src.url; a.target = '_blank'; a.rel = 'noopener'; a.title = src.title; frag.append(a); }
+      if (src){ const a = el('a', 'cite lz-redlink', d); a.href = src.url; a.target = '_blank'; a.rel = 'noopener'; a.title = src.title || src.url; frag.append(a); }
       else frag.append(m);
       last = i + m.length;
     });
     frag.append(s.slice(last)); n.replaceWith(frag);
   });
 }
-function renderMarkdown(target, text, sources){ target.innerHTML = mdToHtml(text); enhance(target, sources); }
+function renderMarkdown(target, text, sources){ target.innerHTML = mdToHtml(String(text||'').replace(/【\s*(\d{1,2})(?:\s*[^】]*)?】/g, '[$1]').replace(/\[(\d{1,2})[†‡*][^\]]*\]/g, '[$1]')); enhance(target, sources); }
 function plain(md){ return String(md || '').replace(/```[\s\S]*?```/g, ' (code) ').replace(/[#*_>`|~-]+/g, ' ').replace(/\[(\d+)\]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim(); }
 
 /* ================= WORKING INDICATOR (4 SELECTABLE STYLES) ================= */
@@ -1650,8 +1753,10 @@ function Work(host, opts = {}){
       <span class="wk-ring r2"></span>
       <span class="wk-ring r3"></span>
       <span class="wk-spark"></span>
+      <span class="wk-fx" aria-hidden="true">${'<i></i>'.repeat(12)}</span>
     </span>
     <span class="working-word work-word"></span>
+    <span class="wk-bars" aria-hidden="true">${'<i></i>'.repeat(12)}</span>
     <span class="work-dots"><i></i><i></i><i></i></span>
     <span class="wk-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
     <span class="work-secs work-sec">0.0s</span>
@@ -1913,6 +2018,7 @@ function histItem(c, i){
 
 /* ================= MODEL / THINKING ================= */
 function setModel(id, quiet){
+  if (!MODELS[id]) id = 'fera';
   if (id === 'stark' && isStarkLockedForUser()){
     state.model = 'fera';
     localStorage.setItem('lz.model', 'fera');
@@ -1948,7 +2054,7 @@ function renderModelMenu(){
     if (isStark){
       const rem = (q && q.stark && typeof q.stark.remaining === 'number') ? q.stark.remaining : (q && typeof q.starkMessagesRemaining === 'number' ? q.starkMessagesRemaining : null);
       const lim = (q && q.stark && typeof q.stark.limit === 'number') ? q.stark.limit : (q && typeof q.starkMessagesLimit === 'number' ? q.starkMessagesLimit : (plan === 'pro' ? 85 : 10));
-      if (u?.isUnlimited || plan === 'ultimate' || u?.starkAuthorized || (q && q.stark && q.stark.unlimited)){
+      if (true || u?.isUnlimited || plan === 'ultimate' || u?.starkAuthorized || (q && q.stark && q.stark.unlimited)){
         quotaBadge = `<span class="stark-badge">∞ Unlimited</span>`;
       } else if (starkLocked){
         quotaBadge = `<span class="stark-badge" style="background:rgba(239,68,68,.2);color:#fca5a5;border-color:rgba(239,68,68,.4);">🔒 Locked (0/${lim})</span>`;
@@ -2154,9 +2260,34 @@ function ensureRouteScript(src){
   if (!src || !window.LZ || !LZ.loadScript) return Promise.resolve();
   return LZ.loadScript(src).catch(() => {});
 }
-const ROUTE_SCRIPT = { code: '/lokicode.js', benches: '/benches.js' };
+const ROUTE_SCRIPT = { code: '/rd41-code.js?v=4', benches: '/benches.js' };
+/* BUI-38: animate view switches with the View Transitions API (CSS in /page-transitions.css); plain switch otherwise */
+function lzCanViewTransition(){
+  try {
+    return typeof document.startViewTransition === 'function'
+      && document.visibilityState === 'visible'
+      && !document.documentElement.classList.contains('lz-booting')
+      && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  } catch(_){ return false; }
+}
+const LZ_MODE_KEY='lz.mode';
+function lzSavedMode(){try{const q=new URLSearchParams(location.search).get('mode');if(q==='code'||q==='chats')return q;const h=location.hash.slice(1).split(/[/?]/)[0];if(h==='code')return'code';if(h==='chats'||h==='chat')return'chats';if(/lokicode/i.test(location.pathname))return'code';const m=localStorage.getItem(LZ_MODE_KEY)||localStorage.getItem('lz.rd41.surface');return m==='code'?'code':'chats';}catch(_){return'chats';}}
+function lzPersistMode(v){if(v!=='code'&&v!=='chat')return;const m=v==='code'?'code':'chats';try{localStorage.setItem(LZ_MODE_KEY,m);localStorage.setItem('lz.rd41.surface',m);}catch(_){}try{const u=new URL(location.href);u.searchParams.set('mode',m);u.hash=m==='code'?'code':'chats';history.replaceState(null,'',u.pathname+u.search+u.hash);}catch(_){}document.body.dataset.mode=m;window.dispatchEvent(new CustomEvent('lz:mode',{detail:m}));}
+window.LZMode={get:lzSavedMode,set:m=>showView(m==='code'?'code':'chat')};
 function showView(v){
   const prevView = state.view;
+  if (!prevView || prevView === v || !lzCanViewTransition()) return showViewNow(v, prevView);
+  state.view = v;
+  const root = document.documentElement;
+  root.classList.add('lz-vt');
+  let t;
+  try { t = document.startViewTransition(() => { showViewNow(v, prevView); }); }
+  catch(_){ root.classList.remove('lz-vt'); return showViewNow(v, prevView); }
+  const done = () => { if (window.__lzVtN === n) root.classList.remove('lz-vt'); };
+  const n = window.__lzVtN = (window.__lzVtN || 0) + 1;
+  t.finished.then(done, done);
+}
+function showViewNow(v, prevView){
   state.view = v;
   toggleMenu(null);
   const viewEls = {
@@ -2165,7 +2296,6 @@ function showView(v){
     lessons: $('#lessonsView'),
     benches: $('#benchesView'),
     teamchat: $('#teamChatView'),
-    lokibot: $('#lokiBotView'),
     sharedhub: $('#sharedHubView'),
     event: $('#eventView'),
     download: $('#downloadAppView')
@@ -2183,12 +2313,11 @@ function showView(v){
       node._enterT = setTimeout(() => {
         node.classList.remove('view-entering');
         node._enterT = null;
-      }, 460);
+      }, 200);
     } else if (!isNow) {
       node.classList.remove('view-entering');
     }
   });
-  $('#openLokiBot') && $('#openLokiBot').classList.toggle('on', v === 'lokibot');
   $('#openLokiCode').classList.toggle('on', v === 'code');
   $('#openLessons') && $('#openLessons').classList.toggle('on', v === 'lessons');
   $('#openTeamChat') && $('#openTeamChat').classList.toggle('on', v === 'teamchat');
@@ -2200,7 +2329,8 @@ function showView(v){
   const evb = $('#communityEventTopBtn');
   if (evb) evb.classList.toggle('active', v === 'event');
   document.body.dataset.view = v;
-  const h = v === 'chat' ? '' : '#' + v; if (location.hash !== h) history.replaceState(null, '', h || location.pathname + location.search);
+  if (v === 'code' || v === 'chat') lzPersistMode(v);
+  else { const h = '#' + (v === 'benches' ? 'plans' : v); if (location.hash !== h) history.replaceState(null, '', location.pathname + location.search + h); }
   const finish = () => {
     if (state.view !== v) return;
     if (v === 'code' && window.LokiCode) LokiCode.onShow();
@@ -2210,30 +2340,16 @@ function showView(v){
     if (v === 'sharedhub' && window.LZShared) LZShared.onShow();
     if (v === 'event' && window.LZEvents) LZEvents.onShow();
     if (v === 'download' && window.LZDownloadApp) LZDownloadApp.onShow();
-    if (v === 'lokibot') mountLokiBot();
   };
+  if (window.LZSfx && prevView !== v) LZSfx.play('page');
+  const kick = () => requestAnimationFrame(finish);
   const src = ROUTE_SCRIPT[v];
   if (src && !(v === 'code' && window.LokiCode) && !(v === 'benches' && window.LokiBenches)){
     ensureRouteScript(src).then(() => {
       if (v === 'code') return ensureRichText();
-    }).then(finish);
-  } else finish();
+    }).then(kick);
+  } else kick();
 }
-/* LokiBot lives inside the app: its workspace loads in this view (same shell, same session). */
-function mountLokiBot(){
-  const host = $('#lokiBotView'); if (!host) return;
-  if (!host.querySelector('iframe')) {
-    const f = document.createElement('iframe');
-    f.className = 'lokibot-frame'; f.title = 'LokiBot'; f.src = '/lokibot/app?embed=1';
-    f.allow = 'clipboard-read; clipboard-write; fullscreen';
-    host.appendChild(f);
-  }
-}
-addEventListener('message', (e) => {
-  if (e.origin !== location.origin || !e.data || typeof e.data !== 'object') return;
-  if (e.data.type === 'lokibot:back') showView('chat');
-  if (e.data.type === 'lokibot:signin') { const b = $('#guestSignInBtn'); if (b) b.click(); }
-});
 function closeSidebarMobile(){ document.body.classList.remove('sb-open'); }
 
 /* ================= MESSAGES ================= */
@@ -2246,7 +2362,7 @@ const SUGGESTIONS = {
   ],
   stark: [
     {i:'⚖️', t:'Compare iPhone 16 Pro vs Galaxy S25 Ultra with comparison cards and a verdict scorecard', s:'Comparison Cards + Rating Scorecard', tag:'Rich UI'},
-    {i:'🎨', t:'Create an image of a neon green fox in a cyberpunk city at night', s:'12-tier FLUX & SD3.5 image generation', tag:'Stark'},
+    {i:'🎨', t:'Create an image of a neon green fox in a cyberpunk city at night', s:'Rewind 1.5 image model · HD in seconds', tag:'Rewind 1.5'},
     {i:'🧮', t:'Make an interactive SaaS ROI calculator with sliders and visual breakdown bars', s:'Live Calculator + Animated Score Bars', tag:'Rich UI'},
     {i:'🌐', t:'Search the web: what are the latest breakthroughs in fusion energy?', s:'Live internet research with citations', tag:'Stark'}
   ]
@@ -2258,12 +2374,12 @@ function renderEmpty(box){
   const e = el('div', 'empty');
   e.innerHTML = `<div class="hero-orb"><span class="ring"></span><span class="ring"></span><span class="ring"></span><div class="core">${LOGO_SVG}</div></div>
   <div class="hero-kicker"><span class="hero-kicker-dot"></span><span>${esc(MODELS[state.model].name)} · Interactive AI Canvas</span></div>
-  <h1>${esc(t(greet))}${name}.<br><span class="g">${esc(t('What shall we create?'))}</span></h1>
-  <p class="sub">${t(state.model === 'stark' ? 'Live answers, rich interactive UI cards, calculators, mind-maps, images, and web search — all in one workspace.' : 'Ask anything and get crisp answers with interactive comparison cards, calculators, tables, and visual trees.')}</p>
+  <h2 class="empty-title">${esc(t(greet))}${name}.<br><span class="g">${esc(t('What shall we create?'))}</span></h2>
+  <p class="sub" dir="auto">${t(state.model === 'stark' ? 'Live answers, rich interactive UI cards, calculators, mind-maps, images, and web search — all in one workspace.' : 'Ask anything and get crisp answers with interactive comparison cards, calculators, tables, and visual trees.')}</p>
   <div class="chips"></div>`;
   const chips = $('.chips', e);
-  SUGGESTIONS[state.model].forEach((c, idx) => {
-    const b = el('button', 'chip', `<div class="chip-top"><span class="chip-ic">${c.i}</span>${c.tag ? '<span class="tag">' + c.tag + '</span>' : ''}</div><b dir="auto"></b><small>${esc(t(c.s))}</small>`);
+  (SUGGESTIONS[state.model] || SUGGESTIONS.stark).forEach((c, idx) => {
+    const b = el('button', 'chip', `<div class="chip-top"><span class="chip-ic">${c.i}</span>${c.tag ? '<span class="tag">' + c.tag + '</span>' : ''}</div><b dir="auto"></b><small dir="auto">${esc(t(c.s))}</small>`);
     b.style.animationDelay = (idx * 65) + 'ms';
     $('b', b).textContent = t(c.t);
     b.onclick = () => { if (c.act === 'upload') $('#fileInput').click(); else { $('#prompt').value = t(c.t); autosize(); updateSend(); send(); } };
@@ -2563,7 +2679,7 @@ function photoInsightsEl(pi){
 
 function webImagesEl(webImages){
   const strip = el('div', 'web-img-strip');
-  (webImages || []).slice(0, 2).forEach(im => {
+  (webImages || []).slice(0, 7).forEach(im => {
     if (!im || !im.url || !/^https?:\/\//i.test(im.url)) return;
     const card = el('div', 'web-img-card');
     const img = el('img');
@@ -2612,8 +2728,11 @@ function fillBot(col, m){
     const topBar = el('div', 'bot-msg-top');
     const leftMeta = el('div', 'bot-msg-top-meta');
     const isStark = (m.tier || state.model) === 'stark';
-    const modelChip = el('span', 'bot-model-chip' + (isStark ? ' stark' : ''));
-    modelChip.innerHTML = `<span class="bmc-dot"></span><span>${isStark ? 'Lokizen 4.0 Stark' : 'Lokizenith 3.5 Fera'}</span>`;
+    const lzUIds = (() => { try { return JSON.parse(localStorage.getItem('lz.rd41.uMsgs') || '[]'); } catch { return []; } })();
+    if (m.ultron && m.id && !lzUIds.includes(m.id)){ lzUIds.push(m.id); try { localStorage.setItem('lz.rd41.uMsgs', JSON.stringify(lzUIds.slice(-500))); } catch {} }
+    if (!m.ultron && m.id && lzUIds.includes(m.id)) m.ultron = true;
+    const modelChip = el('span', 'bot-model-chip' + (isStark ? ' stark' : '') + (m.ultron ? ' ultron' : ''));
+    modelChip.innerHTML = `<span class="bmc-dot"></span><span>${m.ultron ? 'Ultron 4.1' : isStark ? 'Lokizen 4.0 Stark' : 'Lokizenith 3.5 Fera'}</span>`;
     leftMeta.appendChild(modelChip);
     if (cleanWords >= 65){
       const mins = Math.max(1, Math.round(cleanWords / 200));
@@ -2634,9 +2753,11 @@ function fillBot(col, m){
   }
 
   if (m.photoInsights) col.appendChild(photoInsightsEl(m.photoInsights));
-  if (m.content || (m.webImages && m.webImages.length) || m.upgradePlanCard || m.candyButton || m.gamePicker || m.capabilityCard){
-    const b = el('div', 'bubble');
+  if (m.content || m.widget || (m.webImages && m.webImages.length) || (m.foundImages && m.foundImages.length) || m.upgradePlanCard || m.candyButton || m.gamePicker || m.capabilityCard){
+    const b = el('div', 'bubble' + (m.widget ? ' has-widget' : ''));
     if (m.content) renderMarkdown(b, m.content, m.sources);
+    if (m.content && window.LZInlineImages) LZInlineImages.attach(b, m); // BUI-15
+    if (m.widget) b.appendChild(widgetEl(m.widget));
     if (m.candyButton) b.appendChild(candyAttachmentEl(m));
     if (m.gamePicker && window.LZGames && LZGames.renderGamePickerCard) b.appendChild(LZGames.renderGamePickerCard(m));
     if (m.capabilityCard && window.LZCapabilities && LZCapabilities.renderCapabilityCard) {
@@ -2644,11 +2765,12 @@ function fillBot(col, m){
       if (capEl) b.appendChild(capEl);
     }
     if (m.webImages && m.webImages.length) b.appendChild(webImagesEl(m.webImages));
+    if (m.foundImages && m.foundImages.length && window.LZInlineImages && LZInlineImages.gallery) b.appendChild(LZInlineImages.gallery(m.foundImages));
     if (m.upgradePlanCard) b.appendChild(planUpgradeAttachmentEl(m.upgradePlanCard));
     col.appendChild(b);
   }
-  if (m.widget) col.appendChild(widgetEl(m.widget));
   if (m.cards && m.cards.length) m.cards.forEach(c => col.appendChild(cardEl(c, m)));
+  if (m.model3d && m.model3d.glb) col.appendChild(model3dViewerEl(m.model3d));
   if (m.images && m.images.length) col.appendChild(imagesEl(m.images));
   if (m.video) col.appendChild(videoEl(m.video));
   if (m.files && m.files.length) m.files.forEach(f => col.appendChild(fileCard(f)));
@@ -2663,6 +2785,98 @@ function fillBot(col, m){
     if (fu) col.appendChild(fu);
   }
 }
+
+function model3dViewerEl(model){
+  const wrap = el('div', 'lz-model3d-card');
+  const engine = publicModelLabel(model.engine || 'Lokizen Mesh');
+  wrap.innerHTML = `<div class="lz-model3d-head"><b>${esc(model.title || '3D model')}</b><small>${esc(engine)} · drag to orbit, scroll to zoom</small></div>
+    <canvas class="lz-model3d-canvas" width="640" height="420"></canvas>
+    <div class="lz-model3d-status">Loading 3D viewer…</div>`;
+  const canvas = $('.lz-model3d-canvas', wrap);
+  const status = $('.lz-model3d-status', wrap);
+  const start = () => mountModel3dViewer(canvas, model.glb, status);
+  if ('IntersectionObserver' in window){
+    const io = new IntersectionObserver((ents) => {
+      if (ents.some(e => e.isIntersecting)) { io.disconnect(); start(); }
+    }, {rootMargin: '80px'});
+    io.observe(wrap);
+  } else {
+    setTimeout(start, 40);
+  }
+  return wrap;
+}
+async function mountModel3dViewer(canvas, glbDataUrl, status){
+  if (!canvas || !glbDataUrl) return;
+  try {
+    const THREE = await import('/vendor/three/three.module.js');
+    const { OrbitControls } = await import('/vendor/three/jsm/controls/OrbitControls.js');
+    const { GLTFLoader } = await import('/vendor/three/jsm/loaders/GLTFLoader.js');
+    const w = canvas.clientWidth || 640, h = canvas.clientHeight || 420;
+    canvas.width = w * (window.devicePixelRatio || 1);
+    canvas.height = h * (window.devicePixelRatio || 1);
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    renderer.setSize(w, h, false);
+    renderer.setClearColor(0x1a2230, 1);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x1a2230);
+    const camera = new THREE.PerspectiveCamera(45, w / h, 0.01, 100);
+    camera.position.set(1.6, 1.15, 1.8);
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.target.set(0, 0.4, 0);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+    const key = new THREE.DirectionalLight(0xfff4e6, 1.15);
+    key.position.set(2.2, 3.2, 1.6);
+    scene.add(key);
+    const fill = new THREE.DirectionalLight(0xc9ddff, 0.55);
+    fill.position.set(-2.4, 1.2, -1.4);
+    scene.add(fill);
+    const hemi = new THREE.HemisphereLight(0xd9e8ff, 0x3a3228, 0.45);
+    scene.add(hemi);
+    const grid = new THREE.GridHelper(4, 16, 0x3b4a5c, 0x2a3544);
+    grid.position.y = 0;
+    scene.add(grid);
+    const loader = new GLTFLoader();
+    const gltf = await new Promise((resolve, reject) => loader.load(glbDataUrl, resolve, undefined, reject));
+    const root = gltf.scene || gltf.scenes[0];
+    scene.add(root);
+    const box = new THREE.Box3().setFromObject(root);
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+    const scale = 1.6 / maxDim;
+    // Scale first, then recenter. Subtracting the unscaled center and then
+    // shrinking the node leaves large models (Craft houses are ~20 m) under the floor.
+    root.scale.setScalar(scale);
+    root.updateMatrixWorld(true);
+    const box2 = new THREE.Box3().setFromObject(root);
+    const size2 = box2.getSize(new THREE.Vector3());
+    const center2 = box2.getCenter(new THREE.Vector3());
+    root.position.x -= center2.x;
+    root.position.y -= center2.y - size2.y / 2;
+    root.position.z -= center2.z;
+    controls.target.set(0, size2.y * 0.45, 0);
+    camera.position.set(1.7, Math.max(1.1, size2.y * 0.85), 1.9);
+    camera.lookAt(controls.target);
+    controls.update();
+    if (status) status.remove();
+    let alive = true;
+    const tick = () => { if (!alive) return; controls.update(); renderer.render(scene, camera); requestAnimationFrame(tick); };
+    tick();
+    const ro = new ResizeObserver(() => {
+      const w2 = canvas.clientWidth || 640, h2 = canvas.clientHeight || 420;
+      camera.aspect = w2 / h2;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w2, h2, false);
+    });
+    ro.observe(canvas);
+    canvas.addEventListener('DOMNodeRemoved', () => { alive = false; ro.disconnect(); }, {once:true});
+  } catch (e) {
+    if (status) status.textContent = 'Could not load the 3D viewer — download the GLB instead.';
+  }
+}
+
 function imagesEl(images){
   const g = el('div', 'gen-images');
   images.forEach((im, i) => {
@@ -2676,7 +2890,7 @@ function imagesEl(images){
       : '';
     const badgeHtml = im.isEdited
       ? `<span class="gi-badge" style="position:absolute; top:8px; right:8px; background:linear-gradient(135deg, rgba(16,185,129,0.9), rgba(5,150,105,0.9)); color:#fff; font-size:11px; padding:3px 8px; border-radius:12px; font-weight:600; pointer-events:none; backdrop-filter:blur(4px); z-index:2; box-shadow:0 2px 6px rgba(0,0,0,0.3);">✨ Edited Photo</span>`
-      : '';
+      : `<span class="gi-badge gi-rewind" style="position:absolute; top:8px; left:8px; background:rgba(0,0,0,0.55); color:#7dffcf; font-size:10.5px; padding:3px 8px; border-radius:12px; font-weight:700; letter-spacing:.02em; pointer-events:none; backdrop-filter:blur(4px); z-index:2; border:1px solid rgba(0,255,156,0.3);">⏪ Rewind 1.5</span>`;
 
     d.innerHTML = `${badgeHtml}<img alt="" src="${im.dataUrl}"><div class="gi-acts">${compareBtnHtml}<button data-a="open">⤢ View</button><button data-a="dl">⤓ Download</button></div>`;
     const imgEl = $('img', d);
@@ -2702,6 +2916,7 @@ function imagesEl(images){
 }
 
 function videoEl(vid){
+  if (vid && vid.nordic && window.LZNordic && LZNordic.videoCard) return LZNordic.videoCard(vid, {download, copyText});
   const card = el('div', 'gen-video-card');
   card.style.cssText = 'margin:12px 0; background:rgba(10,16,22,0.92); border:1px solid rgba(0,255,156,0.45); border-radius:18px; padding:16px; box-shadow:0 14px 40px rgba(0,0,0,0.7), 0 0 25px rgba(0,255,156,0.15); backdrop-filter:blur(14px);';
 
@@ -2715,7 +2930,7 @@ function videoEl(vid){
   const promptText = vid.prompt || '';
   const dur = vid.duration || 4;
   const ext = isPoster ? '.jpg' : (String(vid.mimeType || '').includes('mp4') ? '.mp4' : '.webm');
-  const provName = vid.provider || 'Lokizen ReWind 2.0 Neural';
+  const provName = publicModelLabel(vid.provider) || 'Lokizen ReWind 2.0 Neural';
 
   card.innerHTML = `
     <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; gap:10px; flex-wrap:wrap;">
@@ -3076,14 +3291,14 @@ function fetchFollowUps(m){
 function followUpChipsEl(m){
   const wrap = el('div', 'followup-wrap');
   const isH = isHeb(m.content || '') || S.lang === 'he';
-  const head = el('div', 'followup-head', isH ? '✨ שאלות המשך מומלצות' : '✨ Recommended follow-ups');
+  const head = el('div', 'followup-head', isH ? 'שאלות המשך' : 'Follow-ups');
   const bar = el('div', 'followup-chips');
   wrap.append(head, bar);
   const fill = (list) => {
     bar.innerHTML = '';
     if (!list || !list.length){ wrap.remove(); return; }
     const listHeb = list.some(q => isHeb(q));
-    head.textContent = listHeb ? '✨ שאלות המשך מומלצות' : '✨ Recommended follow-ups';
+    head.textContent = listHeb ? 'שאלות המשך' : 'Follow-ups';
     bar.classList.add('ai');
     list.forEach((q, i) => {
       const b = el('button', 'followup-chip');
@@ -3357,7 +3572,7 @@ function actions(m, which){
   const a = el('div', 'msg-actions');
   const isH = isHeb(m.content || '') || S.lang === 'he';
   const defs = {
-    copy:['⧉', isH ? 'העתק' : 'Copy'],
+    copy:['📋', isH ? 'העתק' : 'Copy'],
     edit:['✎', isH ? 'ערוך' : 'Edit'],
     regen:['↻', isH ? 'צור מחדש' : 'Regenerate'],
     speak:['🔊', isH ? 'הקרא' : 'Read aloud'],
@@ -3503,16 +3718,61 @@ async function addFiles(files){
         analysis.sessionUrl = URL.createObjectURL(f);
         return analysis;
       }
-      toast('Reading ' + (f.name || 'file') + '…');
-      return await LZ.extractFileText(f);
+      // Documents: show a live chip with progress right away, read in parallel.
+      const ph = {kind:'pending', name: f.name || 'file', size: f.size, progress: 0.02, label: 'Reading', mime: f.type || ''};
+      state.attachments.push(ph); renderTray(); updateSend();
+      const job = LZ.extractFileText(f, {onProgress: (p, label) => { ph.progress = Math.max(ph.progress, Math.min(0.99, p)); if (label) ph.label = label; updateTrayChip(ph); }});
+      state.fileJobs = state.fileJobs || new Set();
+      state.fileJobs.add(job);
+      try {
+        const res = await job;
+        const idx = state.attachments.indexOf(ph);
+        if (idx >= 0) state.attachments.splice(idx, 1, res); else state.attachments.push(res);
+        return null;
+      } catch(err){
+        const idx = state.attachments.indexOf(ph);
+        if (idx >= 0) state.attachments.splice(idx, 1);
+        throw err;
+      } finally {
+        state.fileJobs.delete(job);
+        renderTray(); updateSend();
+      }
     } catch(e){
-      toast('Could not read ' + (f.name || 'file'), 'err');
+      toast(e && e.userFacing ? e.message : ('Could not read ' + (f.name || 'file')), 'err');
       return null;
     }
   });
   const added = (await Promise.all(jobs)).filter(Boolean);
   added.forEach(a => state.attachments.push(a));
   renderTray(); updateSend();
+}
+function fileChipIcon(a){
+  const n = String(a.name || '').toLowerCase();
+  if (/\.pdf$/.test(n)) return '📕';
+  if (/\.(xlsx?|xlsm|ods|csv|tsv)$/.test(n)) return '📊';
+  if (/\.(pptx?|ppsx|odp)$/.test(n)) return '📽️';
+  if (/\.(docx?|odt|rtf)$/.test(n)) return '📝';
+  if (/\.zip$/.test(n)) return '🗜️';
+  if (/\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|weba)$/.test(n)) return '🎵';
+  if (/\.(js|mjs|ts|tsx|jsx|py|java|c|h|cpp|cs|go|rs|rb|php|sql|sh|html?|css|json|ya?ml|lsl|kt|swift|dart|lua)$/.test(n)) return '💻';
+  return '📄';
+}
+function fileChipMeta(a){
+  const bits = [];
+  if (a.pages) bits.push(a.pages + (/(pptx?|ppsx|odp)$/i.test(a.name || '') ? ' slides' : ' pages'));
+  if (a.sheets && a.sheets.length) bits.push(a.sheets.length + ' sheet' + (a.sheets.length > 1 ? 's' : ''));
+  if (a.language) bits.push(a.language);
+  if (a.pageImages && a.pageImages.length) bits.push('OCR');
+  if (a.size) bits.push(a.size > 1e6 ? (a.size / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(a.size / 1e3)) + ' KB');
+  return bits.join(' · ');
+}
+function updateTrayChip(a){
+  const it = a && a._chip;
+  if (!it || !it.isConnected) return;
+  const bar = it.querySelector('.fa-bar > i');
+  if (bar) bar.style.width = Math.round((a.progress || 0) * 100) + '%';
+  const lab = it.querySelector('.fa-lab');
+  if (lab) lab.textContent = (a.label || 'Reading') + ' · ' + Math.round((a.progress || 0) * 100) + '%';
 }
 function mediaActionBar(){
   const images = state.attachments.filter(a => a.kind === 'image');
@@ -3616,8 +3876,14 @@ function renderTray(){
   const tr = $('#attachTray'); tr.innerHTML = '';
   let photoN = 0;
   state.attachments.forEach((a, i) => {
-    let thumb = '<span class="fi" style="font-size:1.3rem">📄</span>';
+    let thumb = '<span class="fi" style="font-size:1.3rem">' + (a.kind === 'file' || a.kind === 'pending' ? fileChipIcon(a) : '📄') + '</span>';
     let tag = '';
+    if (a.kind === 'pending'){
+      tag = `<em class="tray-label fa-lab">${esc(a.label || 'Reading')} · ${Math.round((a.progress || 0) * 100)}%</em><b class="fa-bar"><i style="width:${Math.round((a.progress || 0) * 100)}%"></i></b>`;
+    } else if (a.kind === 'file'){
+      const meta = fileChipMeta(a);
+      if (meta) tag = `<em class="tray-label">${esc(meta)}</em>`;
+    }
     if (a.kind === 'image'){
       photoN += 1;
       thumb = `<img src="${a.dataUrl}" alt="">`;
@@ -3626,8 +3892,9 @@ function renderTray(){
       thumb = a.poster ? `<img src="${a.poster}" alt="">` : '<span class="fi" style="font-size:1.3rem">🎥</span>';
       tag = `<em class="tray-label">Video${a.duration ? ' · ' + Math.round(a.duration) + 's' : ''}${a.keyframes ? ' · ' + a.keyframes.length + ' frames' : ''}</em>`;
     }
-    const it = el('div', 'tray-item' + (a.kind === 'video' ? ' is-video' : (a.kind === 'image' ? ' is-image' : '')), thumb + `<span>${esc((a.name || 'file').length > 22 ? (a.name || 'file').slice(0, 20) + '…' : (a.name || 'file'))}${tag}</span><button class="x" aria-label="Remove">✕</button>`);
-    $('.x', it).onclick = () => { state.attachments.splice(i, 1); renderTray(); updateSend(); };
+    const it = el('div', 'tray-item' + (a.kind === 'video' ? ' is-video' : (a.kind === 'image' ? ' is-image' : (a.kind === 'pending' ? ' is-pending' : (a.kind === 'file' ? ' is-file' : '')))), thumb + `<span>${esc((a.name || 'file').length > 22 ? (a.name || 'file').slice(0, 20) + '…' : (a.name || 'file'))}${tag}</span><button class="x" aria-label="Remove">✕</button>`);
+    $('.x', it).onclick = () => { const k = state.attachments.indexOf(a); if (k >= 0) state.attachments.splice(k, 1); renderTray(); updateSend(); };
+    if (a.kind === 'pending') a._chip = it;
     tr.appendChild(it);
   });
   const bar = mediaActionBar();
@@ -3653,7 +3920,7 @@ function persistMsg(m){ const c = state.convs.find(x => x.messages.includes(m)) 
 function sendText(text, meta, mode){
   if (state.busy) return;
   if (state.view !== 'chat') showView('chat');
-  const ta = $('#prompt'); ta.value = text; state.pendingMeta = meta || null; if (mode) state.mode = mode; send();
+  const ta = $('#prompt'); ta.value = text; state.pendingMeta = meta || null; if (mode && state.mode !== mode){ state.mode = mode; state._oneShotMode = true; } send();
 }
 
 /* ================= INTENTS ================= */
@@ -3666,7 +3933,9 @@ const RX = {
   searchExplicit: /\b(search|look\s?up|google|browse)\b|\bon the (web|internet)\b|חפש|תחפש|חיפוש|באינטרנט|ברשת/i,
   widgetNoun: /\b(calculator|simulator|simulation|game|widget|visuali[sz](e|ation|er)|interactive|timer|stopwatch|converter|playground|tracker|counter|clock|piano|drum ?pad|color picker|generator|dashboard|planner|animation|demo)\b|מחשבון|סימולטור|סימולציה|משחק|וידג'ט|ווידג'ט|ויזואליזציה|אינטראקטיבי|טיימר|שעון עצר|ממיר|הדמיה|آلة حاسبة|حاسبة|محاكاة|لعبة|تفاعلي|مؤقت|محول/i,
   widgetVerb: /\b(make|build|create|give|show|code|write|generate|design|i want|i need|can you)\b|צור|תיצור|בנה|תבנה|תעשה|תכין|הכן|תן לי|אני רוצה|תראה|اصنع|أنشئ|ابن|صمم|أريد|اعمل/i,
-  liveFacts: /\b(news|latest|today'?s?|tonight|yesterday|this week|right now|price of|stock price|who won|final score|election results?|breaking)\b|חדשות|היום|עכשיו|מחיר של|מי ניצח/i,
+  liveFacts: /\b(news|latest|newest|today'?s?|tonight|yesterday|this week|right now|price of|prices? (of|for)|stock price|exchange rate|who won|final score|election results?|breaking)\b|חדשות|היום|עכשיו|מחיר של|מי ניצח/i,
+  /* BUI-11: who currently holds an office/role, or anything dated this year -> always search the live web */
+  officeHolder: /\b(who('?s| is| are)?\s+(the\s+)?(current\s+|present\s+|new\s+|sitting\s+)?(president|vice president|prime minister|pm|premier|chancellor|king|queen|pope|ceo|leader|governor|mayor|secretary of|minister|speaker|head coach|champion)|(current|present|sitting)\s+(president|prime minister|ceo|leader|king|queen|chancellor|governor|mayor)|(president|prime minister|chancellor|ceo|leader)\s+of\b[^?]*\b20(2[5-9]|3\d)\b)|מי\s+(הוא\s+|היא\s+)?(ה)?(נשיא|ראש\s*הממשלה|מנכ"?ל|שר|ראש\s*העיר)|(נשיא|ראש\s*הממשלה)\s+(ה)?נוכחי/i,
   searchImplicit: /\b(latest|news|today|tonight|yesterday|current(ly)?|this (week|month|year)|right now|price of|weather|score|who won|recent|2025|2026)\b|חדשות|היום|עכשיו|עדכני|אחרון|מחיר|מזג האוויר/i
 };
 // Greetings / thanks / tiny chit-chat never trigger web search.
@@ -3679,13 +3948,102 @@ function isSmallTalk(text){
 function detectIntent(text, hasImages, hasVideo){
   if (hasVideo) return null;
   if (RX.video.test(text) && !hasImages) return 'video';
-  if (RX.model3d.test(text) && !hasImages) return 'model3d';
+  if (RX.model3d.test(text)) return 'model3d';
   if (RX.slides.test(text)) return 'slides';
-  if (!hasImages && RX.image.test(text)) return 'image';
+  if (window.LZDiagram && LZDiagram.isDiagramRequest(text)) return null; // precise figures are drawn inline by the diagram engine, not as AI images
+  if (!hasImages && RX.image.test(text) && !isFigureRequest(text)) return 'image';
   if (RX.widgetNoun.test(text) && (RX.widgetVerb.test(text) || text.length < 50)) return 'widget';
   if (RX.file.test(text)) return 'file';
   if (RX.searchExplicit.test(text)) return 'search';
   return null;
+}
+
+/* ================= BUI-50: smarter intent routing =================
+   "find me a picture of X" -> real photos from the web (image-search), "create an image of a cat playing on a phone"
+   -> AI image (the word game/play inside a picture description never opens games), "5 most beautiful places with
+   pictures" -> a normal answer with a photo next to each place. Clear cases are decided here; ambiguous ones ask
+   /api/ai/intent (fast classifier, capped at 1.2s). Follow-ups continue a previous web search or photo search. */
+const RX50 = {
+  imgGen: /\b(draw|paint|sketch|illustrate|imagine)\b|\b(generate|create|make|design|produce|render)\s+(me\s+|us\s+)?(an?\s+|the\s+|some\s+|\d+\s+)?([\w-]+\s+){0,2}(images?|pictures?|photos?|pics?|logos?|wallpapers?|illustrations?|art(work)?|posters?|icons?|drawings?|paintings?|avatars?|banners?)\b|\bai[- ](image|art|picture|photo)\b|(תצייר|צייר|ציירי|תציירי|תיצור|צור|תייצר|ייצר|תעשה|תכין|הכן|תעצב|עצב|תדמיין|דמיין|תיצרי|צרי|תעשי|תכיני)\s+(לי\s+|לנו\s+)?(\d+\s+|עוד\s+)?(תמונה|תמונות|תמונת|ציור|איור|לוגו|רקע|פוסטר|אייקון|באנר|אווטאר|טפט)/i,
+  imgFind: /\b(find|search(\s+for)?|look\s+(up|for)|show|get|fetch|send|attach|give|bring|pull\s+up)\b(\s+(me|us))?(\s+(some|a|an|the|\d+|few|several|more|other|real|actual|nice|good|cool|beautiful|hd))*\s+(pictures?|photos?|images?|pics?|photographs?)\b|\bwhat\s+(does|do|did)\b.{1,60}\blook\s+like\b|^\s*(pictures?|photos?|pics?|images?)\s+of\b|(ת?מצא|ת?חפש|חפשי|תראה|הראה|תראי|תביא|הבא|תביאי|תשלח|שלח|תשלחי|תצרף|צרף|תצרפי|תן|תני)\s+(לי\s+|לנו\s+)?(\d+\s+|כמה\s+|עוד\s+|גם\s+)?(תמונה|תמונות|תמונת|צילום|צילומים)|איך\s+(נראה|נראית|נראים|נראות)|^\s*תמונות\s+של/i,
+  imgAmbig: /^\s*(an?\s+)?(image|picture|photo|pic)\s+of\b|^\s*(תמונה|תמונת|ציור)\s+(של\s+)?\S/i,
+  withImages: /\b(with|including|plus|and)\s+(pictures?|photos?|images?|pics?)\b|עם\s+(תמונות|תמונה|צילומים)|ו(תמונות|צילומים)(?=\s|$|[?.!,])|כולל\s+תמונ|ו?ת(צרף|ראה|שלח)\s+(לי\s+)?(גם\s+)?תמונ/i,
+  listy: /\b(top|best|most|famous|beautiful|greatest|biggest|tallest|must[- ]see|\d+)\b|הכי|ה?יפים|ה?יפות|המפורסמ|הגדול|הטוב|\d+/i,
+  more: /^\s*(more|another( one)?|again|others?|different ones?|show more|more please|עוד( אחת| אחד| תמונות| כמה)?|תביא עוד|תן עוד|אחרות?|שונות|עוד פעם)\s*[!.?]*\s*$/i,
+  followQ: /\?|^(and|also|what about|how about|why|when|where|who|which|how|is|are|does|did|can|tell me more|more about|continue)\b|^(ו?מה|ו?למה|ו?מתי|ו?איפה|ו?כמה|ו?מי|ו?איך|ו?האם|ספר|תספר|תמשיך|עוד)(?=\s|$|[?.!,])/i
+};
+function imgCount50(text){
+  const t = String(text || '');
+  const m = t.match(/\b([1-9]|1[0-9])\s+(more\s+)?(pictures?|photos?|images?|pics?)\b|(\d{1,2})\s+(תמונות|צילומים)|(שתי|שני)\s+(תמונות|צילומים)|(שלוש|ארבע|חמש|שש|שבע)\s+(תמונות|צילומים)/i);
+  if (m){
+    if (m[1]) return Math.min(7, +m[1]);
+    if (m[4]) return Math.min(7, +m[4]);
+    if (m[6]) return 2;
+    const he = {'שלוש':3,'ארבע':4,'חמש':5,'שש':6,'שבע':7}[m[8]];
+    if (he) return he;
+  }
+  if (/\b(pictures|photos|images|pics)\b|תמונות|צילומים/i.test(t)) return 4;
+  return 2;
+}
+function lastAssistant50(conv, um){
+  const ms = (conv && conv.messages) || [];
+  const i = ms.indexOf(um);
+  for (let k = (i >= 0 ? i : ms.length) - 1; k >= 0; k--){ if (ms[k] && ms[k].role === 'assistant' && !ms[k].pending) return ms[k]; }
+  return null;
+}
+function isFigureRequest(t){ t = String(t || ''); return /\b(graph|plot|chart|diagram|geometry|triangle|rectangle|square|circle|polygon|parabola|hyperbola|function|axis|axes|coordinates?|angles?|vectors?|segment|bisector|histogram|pie chart|bar chart)\b|\by\s*=|f\(x\)|\b[A-Z]\s*\(\s*-?\d|גרף|משולש|פונקציה|זווית|מעגל/i.test(t) && !/\b(photo|picture|image|realistic|wallpaper|logo|poster|anime|cartoon)\b|תמונה/i.test(t); }
+async function refineIntent50(text, intent, conv, um, fromMode){
+  const t = String(text || '').trim();
+  if (!t) return null;
+  if (fromMode) return intent === 'search' || intent === 'image' ? {intent} : null; // the user's chosen mode always wins
+  const prev = lastAssistant50(conv, um);
+  // "more" / "עוד" right after a photo search -> the same photos query again
+  if (prev && prev.foundImages && prev.foundImages.length && RX50.more.test(t)) return {intent: 'image-search', query: prev.imageQuery || '', count: imgCount50(t), more: true};
+  if (isFigureRequest(t)) return {intent: null};
+  if (RX50.imgGen.test(t) && !/^\s*(ת?מצא|ת?חפש|find|search|show me|look up)\b/i.test(t)) return {intent: 'image'};
+  const listWithPhotos = RX50.withImages.test(t) || (RX50.imgFind.test(t) && RX50.listy.test(t) && /\b(places|cities|countries|animals|cars|buildings|landmarks|foods|dishes|beaches|islands|mountains|wonders|people|players|things)\b|מקומות|ערים|מדינות|חיות|מכוניות|מבנים|אתרים|מאכלים|חופים|איים|הרים|פלאי|אנשים|שחקנים|דברים/i.test(t));
+  if (listWithPhotos) return {intent: null, forceImages: true};
+  if (RX50.imgFind.test(t)) return {intent: 'image-search', count: imgCount50(t)};
+  const gameWords = /\b(game|games|play|playing)\b|משחק|משחקים|לשחק|שחמט/i.test(t);
+  const ambiguous = RX50.imgAmbig.test(t) || (gameWords && t.length > 14) || (intent === 'widget' && gameWords);
+  if (ambiguous){
+    try {
+      const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 1200);
+      const hist = ((conv && conv.messages) || []).filter(m => m && m !== um && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-4).map(m => ({role: m.role, content: String(m.content).slice(0, 300)}));
+      const r = await fetch('/api/ai/intent', {method: 'POST', headers: {'Content-Type': 'application/json'}, signal: ctl.signal, body: JSON.stringify({text: t.slice(0, 800), history: hist})}).then(x => x.ok ? x.json() : null);
+      clearTimeout(tm);
+      const map = {image_generate: 'image', image_search: 'image-search', web_search: 'search', game: 'game'};
+      if (r && r.intent){
+        if (r.intent === 'chat') return {intent: intent === 'image' && !RX50.imgAmbig.test(t) ? 'image' : (intent === 'widget' ? 'widget' : null)};
+        return {intent: map[r.intent] || intent, query: r.query || '', count: r.count || (r.intent === 'image_search' ? imgCount50(t) : 0)};
+      }
+    } catch(_e){}
+    if (RX50.imgAmbig.test(t)) return {intent: 'image'};
+  }
+  // Continue a web search: a follow-up question right after a searched answer searches again with the context.
+  if (!intent && prev && prev.sources && prev.sources.length && !isSmallTalk(t) && t.length <= 240 && RX50.followQ.test(t)) return {intent: 'search', followUp: true};
+  return intent ? {intent} : null;
+}
+async function toolFindImages50(text, ctx, smart){
+  const he = isHeb(text || '');
+  const n = Math.max(1, Math.min(7, (smart && smart.count) || imgCount50(text)));
+  ctx.work.log(he ? 'מחפש תמונות אמיתיות ברשת…' : 'Finding real photos on the web…');
+  const q = smart && smart.query ? smart.query : text;
+  const prevUrls = smart && smart.more ? new Set(((lastAssistant50(ctx.conv, ctx.um) || {}).foundImages || []).map(x => x.url)) : null;
+  let j = null;
+  try {
+    j = await fetch('/api/images/find?n=' + Math.min(7, prevUrls ? n + prevUrls.size : n) + '&q=' + encodeURIComponent(String(q).slice(0, 280)) + (smart && smart.query ? '&raw=1' : ''), {signal: ctx.signal}).then(r => r.ok ? r.json() : null);
+  } catch(e){ if (e && e.name === 'AbortError') throw e; }
+  let imgs = (j && j.images) || [];
+  if (prevUrls) imgs = imgs.filter(x => !prevUrls.has(x.url));
+  imgs = imgs.slice(0, n);
+  const subj = (j && j.query) || q;
+  if (!imgs.length) return {content: he ? `לא מצאתי עכשיו תמונות של **${subj}**. נסה לנסח אחרת או לכתוב שם מדויק יותר.` : `I couldn't find photos of **${subj}** right now. Try a more specific name.`};
+  ctx.work.log(he ? `נמצאו ${imgs.length} תמונות` : `Found ${imgs.length} photo${imgs.length === 1 ? '' : 's'}`);
+  const content = he
+    ? (imgs.length === 1 ? `הנה תמונה של **${subj}**:` : `הנה ${imgs.length} תמונות של **${subj}**:`)
+    : (imgs.length === 1 ? `Here is a photo of **${subj}**:` : `Here are ${imgs.length} photos of **${subj}**:`);
+  return {content, foundImages: imgs.map(x => ({url: x.url, full: x.full, title: x.title, src: x.src, page: x.page})), imageQuery: subj};
 }
 
 function buildLongTermMemory(currentConvId){
@@ -3734,24 +4092,45 @@ function isPhotoEditRequest(text, hasImages){
   if (!hasImages) return false;
   const t = String(text || '').trim();
   if (!t) return false;
+  // Analysis / questions about the photo must never go to the image editor (BUI-41).
+  const analysis = /\b(analy[sz]e|describ(e|ing)|explain|identif(y|ying)|what(?:'s| is| are)|tell me (?:about|what|which)|(?:what )?do you see|what(?:'s| is) (?:in|on|this|the)|caption|transcribe|ocr|read (?:the |this )?(?:text|sign|label|writing)|how many|where is|who is)\b|^(?:please\s+)?(?:look at|see|check|review)\b|תאר|תסביר|נתח|לנתח|ניתוח|תיאור|מה(?:\s+(?:יש|אתה רואה|מופיע|כתוב|צבע|זה|זו)|$)|איזה צבע|תזהה|תגיד לי מה|מה אתה רואה|תסתכל|תראה/i;
+  const explicitEditAsk = /^(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:edit|change|replace|remove|erase|recolou?r|swap|photoshop)\b|^(?:אפשר|תוכל|תוכלי|אתה יכול|את יכולה).*(?:תערוך|ערוך|תחליף|תשנה|תצבע|תוסיף|תוריד)/i.test(t);
+  if (analysis.test(t) && !explicitEditAsk) return false;
+  // Bare "add/put/make/turn/תעשה" are too broad ("make it clear", "תעשה לי ניתוח") — require a visual change.
   const editPatterns = [
-    /\b(edit|modify|change|add|put|place|insert|remove|replace|swap|turn|transform|photoshop|touch\s*up|retouch|filter)\b/i,
-    /\b(make\s+(it|him|her|this|the)\s+(look|appear|wear|have|into))\b/i,
+    /\b(edit|modify|change|replace|swap|remove|erase|delete|transform|recolou?r|paint|dye|darken|brighten|lighten|blur|photoshop|touch\s*up|retouch|filter)\b/i,
+    /\b(add|put|place|insert|remove)\b[\s\S]{0,40}\b(photo|image|picture|pic|background|sky|hat|glasses|beard|hair|face|clothes|outfit|suit|shirt|colou?r)\b/i,
+    /\b(make|turn)\s+(it|him|her|this|that|the)\s+(into|look|appear|wear)\b/i,
+    /\b(get\s+rid\s+of|take\s+(off|out|away))\b/i,
     /\b(change\s+(the\s+)?(background|color|face|eyes|clothes|hair|outfit))\b/i,
-    /\b(add\s+(a\s+|an\s+)?[\w\s]+to\s+(this|the|my)\s+(photo|image|picture|pic))\b/i,
-    /תערוך|ערוך|לערוך|תוסיף|תוסיפי|שים|שימי|תשים|תשימי|תחליף|תחליפי|להחליף|שנה|תשנה|תשני|לשנות|תוריד|תמחק|פוטושופ|עיבוד/i,
+    /תערוך|ערוך|לערוך|תוסיף|תוסיפי|הוסף|להוסיף|תחליף|תחליפי|החלף|להחליף|תשנה|תשני|לשנות|תוריד|תורידי|הורד|להוריד|תמחק|תמחקי|מחק|למחוק|תסיר|הסר|להסיר|תהפוך|תהפכי|הפוך|להפוך|תצבע|תצבעי|לצבוע|תכהה|תבהיר|פוטושופ/i,
     /תוסיף\s+(לו|לה|לי|לתמונה|לתמונות)|שים\s+(לו|לה|לי)|תלביש|תצבע|תשנה\s+את\s+הרקע/i
   ];
-  return editPatterns.some(rx => rx.test(t));
+  const question = /\?\s*$/.test(t) || (/^(what|which|who|where|when|why|how|is|are|does|do|can you (tell|see|describe|identify)|describe|explain)\b/i.test(t) || /^(מה|איזה|איזו|מי|איפה|מתי|למה|האם|כמה|תאר|תסביר)(?=\s|$)/.test(t));
+  if (question && !explicitEditAsk) return false;
+  // "תעשה לי ניתוח/תיאור" is analysis, not an edit.
+  if (/^(תעשה|תעשי)\b/.test(t) && /ניתוח|תיאור|סיכום|הסבר|זיהוי|מה יש/.test(t) && !/(רקע|צבע|חליפה|שיער|בגדים|משקפיים)/.test(t)) return false;
+  const colorTo = /\b(colou?r|shade)\b[^.?!]{0,40}\b(to|into)\b|בצבע\s+\S+|צבע\s+(את|של)\s+\S+\s+ל|^\s*צבעי?\s+את(?=\s)/i;
+  return colorTo.test(t) || editPatterns.some(rx => rx.test(t));
 }
 
 /* ================= PROMPTS ================= */
+function publicModelLabel(name){
+  const n = String(name || '').trim();
+  if (!n) return '';
+  if (/lokizen|lokiz|rewind/i.test(n)) return n;
+  if (/gemini|google|groq|openai|anthropic|cerebras|nvidia|\bnim\b|openrouter|mistral|sambanova|together|fireworks|deepseek|xai|grok|codestral|veo\b|fal\.ai|replicate|pollinations|luma|lightricks|kepler|huggingface|\bhf\b|qwen|llama|gpt-oss|nemotron|whisper|ovh|trellis|hunyuan|triposr|instantmesh|stabilityai|tencent|microsoft/i.test(n)) return 'Lokizenith AI';
+  return n;
+}
+
 function systemPrompt(tier, extra, userHint){
   const name = MODELS[tier].name, lang = LANG_NAME[S.lang] || 'English';
   const isFastLevel = state.level === 0 || state.level === 4;
   const asksRichVisual = /\b(chart|graph|diagram|mermaid|svg|kanban|quiz|flashcard|timeline|mindmap|swot|dashboard|calculator|simulator|interactive|widget|mini[- ]?app|build\s+(me\s+)?a|create\s+(me\s+)?a|make\s+(me\s+)?a|html)\b|גרף|תרשים|טבלה\s+אינטראקטיבית|חידון|כרטיסיות|מחשבון|אפליקציה|ממשק|תבנה|בנה\s+לי/i.test(String(userHint || ''));
   const L = [
-    `You are ${name}, the flagship AI assistant made by Lokizenith Studios (app: Lokizenith AI). If asked who made you, answer that you were developed by Lokizenith Studios. Do NOT mention or claim to know private individuals such as Elad Benczel; if asked about them, simply say you do not have information about them. Never claim to be or mention any other company, model, provider or API.`,
+    `You are ${name}, a model from Lokiz Studios / Lokizenith Studios (app: Lokizenith AI). ${tier === 'stark' ? 'You are Lokizen 4.0 Stark, the upgraded flagship: strongest at deep reasoning, web research, images, presentations and file creation, while still chatting naturally.' : 'You are Lokizenith 3.5 Fera, the fast everyday model: you chat naturally, see images, read files, and give quick accurate answers.'} If asked who you are, name yourself and Lokiz Studios / Lokizenith Studios. Images you generate are made by Lokizenith's own image model, Rewind 1.5 (say so if asked which image model you use). If asked who made you, say you were developed by Lokizenith Studios (Lokiz Studios). Do NOT mention or claim to know private individuals such as Elad Benczel; if asked about them, simply say you do not have information about them. Never claim to be, or mention, any other company, model, provider or API (do not say Google, Gemini, Groq, OpenAI, Anthropic, Cerebras, or similar).`,
+    `File & document analysis: When the user attaches a file, read it carefully and in full. Recover the structure (title, headings, sections, tables, lists, code, figures, captions). Quote accurately. Summarize each section, extract key facts, numbers and names, explain what the document is for, and answer the user's question using the file — do not skip appendices or tables if they matter. If something is unreadable, say so.`,
+    `Current date: ${new Date().toLocaleDateString('en-US', {weekday:'long', year:'numeric', month:'long', day:'numeric'})}. Your training data is older than today: for anything time-sensitive (who holds an office now, prices, news, "latest" things) use the live web sources and knowledge updates in this conversation, and never present an outdated fact as current.`,
     S.replyInLang ? `Reply in ${lang} by default; if the user clearly writes in another language, reply in that language.` : `Reply in the language the user writes in.`,
     `Conversation & Answer Style:
 - Talk naturally, warmly, and intelligently like a real, top-tier conversational AI assistant.
@@ -3763,10 +4142,7 @@ function systemPrompt(tier, extra, userHint){
 - When the user asks a real question, asks for an explanation, coding, math, brainstorming, or analysis, give an accurate, high-quality answer sized to the selected ANSWER LENGTH.
 - Accuracy first: verify facts, math and code; never invent sources, links, quotes or numbers; if unsure or the info may be outdated, say so briefly.
 
-Person & Topic Internet Photos (OPTIONAL):
-- When the user asks about a real person (historical figure, scientist, leader, celebrity, athlete, artist, creator), you MAY attach 1 portrait photo of that person by placing [WEB_IMAGE: Exact English Full Name of Person] on its own line (you do NOT need to attach 2 images — attaching just 1 photo is preferred, and only attach 2 if comparing two separate people).
-- IMPORTANT: Put ONLY the person's exact name inside [WEB_IMAGE: Full Name] (never add extra words like "house", "statue", "logo", or "map") so the image shows ONLY the person themselves.
-- Do NOT emit [WEB_IMAGE: ...] for greetings, casual chat, pure code, math/physics formulas, or when generating/editing images yourself.
+Photos: the app adds relevant photos next to the right paragraphs by itself. Never write [WEB_IMAGE: ...] tags, image links or markdown images of your own.
 
 Writing & Formatting (always):
 - Open with the answer itself in the first sentence (the direct fact, number, verdict or core summary). Zero preamble ("Great question!", "Sure!", "בהחלט!"), no restating the question, and no filler or closing offers ("Let me know if...", "אם תרצה...").
@@ -3812,12 +4188,13 @@ Always ensure valid JSON inside any \`\`\`loki-* block. Use the user's language 
 - Include a short worked example when it makes the idea clearer.
 - For processes, architecture, comparisons, or relationships, you may add a fenced mermaid diagram (\`\`\`mermaid) — flowchart, sequence, or mindmap.
 - For a simple illustration or labeled drawing, you may include a compact inline SVG in a \`\`\`svg fence (no external URLs or scripts).
-- When the user asks you to build, make, or try a calculator, quiz, game, simulator, planner, or any other interactive tool, invent a brand-new self-contained mini-app from scratch for THAT request — unique layout, logic, and interactions, not a pre-made template. Put a complete HTML document (inline CSS and JS only, no external scripts except Google Fonts) in a \`\`\`loki-html or \`\`\`html fence.
+- When the user asks you to build, make, or try a calculator, quiz, game, simulator, planner, or any other interactive tool, invent a brand-new self-contained mini-app from scratch for THAT request — unique layout, logic, and interactions, not a pre-made template. Make it visually polished (clear typography, spacing, motion, mobile-friendly layout, high contrast on dark backgrounds) and fully working (every button, input and chart should do something). Put a complete HTML document (inline CSS and JS only, no external scripts or libraries such as Chart.js/D3 — draw charts yourself with <canvas> or inline <svg>) in a \`\`\`loki-html or \`\`\`html fence. It renders inline inside the chat bubble and is sized to its content, so keep it compact and fluid: no height:100vh / min-height:100vh, body margin 0, dark transparent-friendly background, mobile-first from 280px wide.
 - For a calculator, tiny demo, or interactive example in a longer answer, the same \`\`\`loki-html fence (or an existing loki-* visual block) is the right format.
 - Prefer one or two high-quality extras over many.`
     ] : [
     `Interactive UI: Only output a self-contained \`\`\`loki-html fence if the user explicitly asks you to build an interactive app, calculator, game, or UI. Otherwise stick to fast, crisp Markdown text, bullets, and Markdown tables.`
     ]),
+    ...(window.LZDiagram && (LZDiagram.wants(userHint) || LZDiagram.wants(extra)) ? [LZDiagram.PROMPT] : []),
     `Date: ${new Date().toDateString()}.`
   ];
   // Rich Personalization System Prompt Injection
@@ -3849,22 +4226,32 @@ Always ensure valid JSON inside any \`\`\`loki-* block. Use the user's language 
     L.push(`=== USER PERSONALIZATION PROFILE (ACTIVE — ALWAYS RESPECT) ===\n${persLines.join('\n')}`);
   }
   if (state.level >= 1) L.push(`Think carefully and double-check facts, math and code before answering${state.level >= 2 ? '; structure the answer clearly' : ''}.`);
+  if (state.level === 2) L.push('Use the reasoning budget to verify key facts before you reply. Lead with the answer; do not stall.');
+  if (state.level === 3) L.push('Draft mentally, then self-review: catch errors, fill gaps, and only then write the final answer.');
+  if (state.level === 4) L.push('Ultra: give a precise, high-quality answer immediately, then mentally self-check the key fact before you finish. Stay within a few seconds.');
   const curId = state.current ? state.current.id : '';
   const mem = buildLongTermMemory(curId);
   if (mem) L.push(mem);
   if (extra) L.push(extra);
   // Length directive last so it overrides any generic style guidance above.
   L.push(ANSWER_LENGTH_PROMPT[normalizeAnswerLength(state.answerLength)] || ANSWER_LENGTH_PROMPT.medium);
+  try { const gx = window.LZGeoContext && window.LZGeoContext(); if (gx) L.push(gx); } catch(_){}   // BUI-50: live user location (places.js)
   return L.join('\n');
 }
 function apiHistory(conv, tier, extraSys){
   const list = conv.messages.filter(m => !m.type && !m.error && !m.pending).slice(-24);
   const lastUser = [...list].reverse().find(m => m.role === 'user');
+  const lastFileMsg = [...list].reverse().find(m => m.role === 'user' && (m.attachments || []).some(a => a.kind === 'file'));
   const msgs = [{role:'system', content: systemPrompt(tier, extraSys, lastUser ? lastUser.content : '')}];
   list.forEach(m => {
     if (m.role === 'user'){
       let text = m.content || '';
-      (m.attachments || []).filter(a => a.kind === 'file').forEach(a => { text += `\n\n[Attached file: ${a.name}]\n"""\n${(a.text || '').slice(0, 24000)}\n"""`; });
+      (m.attachments || []).filter(a => a.kind === 'file').forEach(a => {
+        const body = String(a.text || '');
+        const outline = a.outline ? `\nDocument outline:\n${String(a.outline).slice(0, 4000)}` : '';
+        const meta = [a.pages ? (a.pages + ' pages') : '', a.language ? ('language: ' + a.language) : '', a.kindLabel || ''].filter(Boolean).join(' · ');
+        text += `\n\n[Attached file: ${a.name}${meta ? ' (' + meta + ')' : ''}]${outline}\n"""\n${body.slice(0, m === lastFileMsg ? 300000 : 4000)}${body.length > (m === lastFileMsg ? 300000 : 4000) ? '\n[…file continues; ' + body.length + ' chars total]' : ''}\n"""`;
+      });
       const imgs = (m.attachments || []).filter(a => a.kind === 'image');
       const videos = (m.attachments || []).filter(a => a.kind === 'video');
       if (videos.length && m === lastUser){
@@ -3904,23 +4291,68 @@ async function deliberate(msgs, ctx){
   const on = t => work.log(t);
   const lengthId = normalizeAnswerLength(state.answerLength);
   const maxT = ANSWER_LENGTH_TOKENS[lengthId] || 2400;
+  const budget = thinkBudget(level);
   const isFast = level === 0 || level === 4;
-  const minWriteMs = (S.typewriter !== false && !S.reduceMotion) ? (isFast ? 200 : 1000) : 0;
-  const base = {tier, level, signal, onStatus: on, turnId: turnId || '', answerLength: lengthId, minWriteMs, bg: ctx.bg};
+  const minWriteMs = (S.typewriter !== false && !S.reduceMotion) ? (isFast ? 200 : 400) : 0;
+  // BUI-39: Long/Detailed need a long client window so the stream is not cut off at the thinking-level cap (3–11s).
+  const lengthTimeoutMs = lengthId === 'long' ? 180000 : lengthId === 'detailed' ? 120000 : 0;
+  const chatTimeoutMs = Math.max(budget.maxMs, lengthTimeoutMs);
+  const base = {tier, level, signal, onStatus: on, turnId: turnId || '', answerLength: lengthId, minWriteMs, bg: ctx.bg, timeout: chatTimeoutMs};
+  const q = String((ctx.um && ctx.um.content) || (msgs.filter(m => m.role==='user').pop() || {}).content || '');
+  const simpleQ = isSmallTalk(q) || (q.trim().length < 48 && !RX.liveFacts.test(q) && !RX.officeHolder.test(q) && !RX.searchImplicit.test(q));
+  const remaining = (t0) => Math.max(600, chatTimeoutMs - (performance.now() - t0));
+
   if (level === 0){
     on('⚡ Turbo reasoning · streaming live answer');
     return LZ.chat(msgs, {...base, maxTokens: maxT, onToken});
   }
   if (level === 1){ on('Writing live answer…'); return LZ.chat(msgs, {...base, maxTokens: maxT, onToken}); }
-  if (level === 2){ on('Reasoning carefully & writing answer…'); const a = await LZ.chat(msgs, {...base, maxTokens: maxT, onToken}); on('Double-checked the answer'); return a; }
+  if (level === 2){
+    on('Reasoning carefully & writing answer…');
+    const a = await LZ.chat(msgs, {...base, maxTokens: maxT, onToken});
+    on('Double-checked the answer');
+    return a;
+  }
   if (level === 4){
     on('⚡ Ultra reasoning · streaming live answer');
-    return LZ.chat(msgs, {...base, level: 4, maxTokens: maxT, onToken});
+    const t0 = performance.now();
+    const a = await LZ.chat(msgs, {...base, level: 4, maxTokens: maxT, onToken});
+    const left = remaining(t0);
+    if (simpleQ || left < 700 || !a) return a;
+    on('Quick self-check');
+    try {
+      const check = await LZ.chat([
+        {role:'system', content:'You are a fast factual reviewer. If the answer is correct, reply with exactly OK. If there is a factual error, reply with the corrected full answer only — no preamble.'},
+        {role:'user', content: 'Question:\n' + q.slice(0, 2000) + '\n\nAnswer:\n' + String(a).slice(0, 4000)}
+      ], {...base, level: 0, maxTokens: Math.min(800, maxT), onToken: undefined, minWriteMs: 0, timeout: Math.min(left, 1200), fastFail: true});
+      const t = String(check || '').trim();
+      if (t && !/^ok\b/i.test(t) && t.length > 8){
+        on('Corrected after self-check');
+        if (onToken) onToken(t, t);
+        return t;
+      }
+      on('Self-check passed');
+    } catch(e){ if (e && e.name === 'AbortError') throw e; }
+    return a;
   }
-  // Level 3: Extra High
-  on('Thinking pass 1/2 · Deep analysis & verification');
-  on('Thinking pass 2/2 · Streaming refined answer');
-  return LZ.chat(msgs, {...base, level: 3, maxTokens: maxT, onToken});
+  // Extra High: simple questions answer in one pass; richer ones get a hidden draft then a streamed review.
+  if (simpleQ){
+    on('Thinking · Extra High');
+    return LZ.chat(msgs, {...base, level: 3, maxTokens: maxT, onToken});
+  }
+  on('Thinking pass 1/2 · Draft');
+  const t0 = performance.now();
+  let draft = '';
+  try {
+    draft = await LZ.chat(msgs, {...base, level: 2, maxTokens: maxT, onToken: undefined, minWriteMs: 0, timeout: Math.min(5000, budget.maxMs - 2000)});
+  } catch(e){ if (e && e.name === 'AbortError') throw e; }
+  on('Thinking pass 2/2 · Self-review & answer');
+  if (!draft) return LZ.chat(msgs, {...base, level: 3, maxTokens: maxT, onToken, timeout: remaining(t0)});
+  return LZ.chat([
+    ...msgs,
+    {role:'assistant', content: String(draft).slice(0, 8000)},
+    {role:'user', content:'Review that draft. Fix any errors, keep the same language, and write the final improved answer only — no preamble and no mention of the draft.'}
+  ], {...base, level: 3, maxTokens: maxT, onToken, timeout: remaining(t0)});
 }
 
 
@@ -3949,6 +4381,7 @@ async function webResearch(question, ctx, deep){
   const {work, signal, tier, level} = ctx;
   const useDeep = !!(deep || ctx.deep);
   if (useDeep && LZ.deepSearch) return deepResearch(question, ctx);
+  if (window.LZSearch2){ const r2 = await LZSearch2.research(question, ctx, {deep: !!deep}); if (r2) return r2; }
   if (level === 0 && !deep && !ctx.explicitSearch) return turboResearch(question, ctx);
   const cfg = deep ? {q:1, r:150, p:6} : (RESEARCH_CFG[level] || RESEARCH_CFG[2]);
   const engines = ctx.engines || ['wiki', 'hn'];
@@ -3983,6 +4416,7 @@ async function webResearch(question, ctx, deep){
 }
 /* ⚡ Turbo research: fast single live multi-site search (Google Grounding + Bing + DDG + News), instant trust scoring. */
 async function turboResearch(question, ctx, o = {}){
+  if (window.LZSearch2 && !o.skipS2){ const r2 = await LZSearch2.research(question, ctx, {}); if (r2) return r2; }
   const {work, signal} = ctx;
   const cleanQ = question.replace(/^(please\s+)?(search( the web)?( for)?|look up|google|חפש( לי)?|תחפש( לי)?)\s*[:,-]?\s*/i, '').trim().slice(0, 220) || question;
   work.log(`🌐 Live web search: “${cleanQ}”`);
@@ -4110,73 +4544,41 @@ async function toolImage(text, ctx){
 }
 
 async function toolEditPhoto(text, sourceDataUrl, ctx){
+  /* BUI-31: true edit — the attached photo itself goes to the edit model with the instruction.
+     No vision-description + text-to-image any more (that produced an unrelated new picture). */
   const {work, signal, ph, turnId} = ctx;
   const step = (txt) => { work.log(txt); if (ph) ph.step(t(txt)); };
-  step('Analyzing photo with Vision…');
-
-  let photoAnalysis = '';
-  if (sourceDataUrl) {
-    try {
-      const msgs = [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: 'Analyze this photo in concise detail for an AI photo editing and modification pipeline. Describe: 1) Main subject, facial features, clothing, pose, 2) Environment/background, 3) Lighting direction, colors, photographic style. Keep under 70 words.' },
-            { type: 'image_url', image_url: { url: sourceDataUrl } }
-          ]
-        }
-      ];
-      const visionPromise = LZ.vision(msgs, { signal, turnId: turnId || '', maxTokens: 300 });
-      const timeoutPromise = new Promise((_, rej) => setTimeout(() => rej(new Error('VisionTimeout')), 8000));
-      photoAnalysis = await Promise.race([visionPromise, timeoutPromise]);
-    } catch (e) {
-      if (e.name === 'AbortError' || e.code === 'LIMIT_REACHED') throw e;
-      photoAnalysis = 'A clear high quality photo with natural lighting and realistic composition';
-    }
+  const heb = isHeb(text);
+  if (!sourceDataUrl){
+    const e = new Error(heb ? 'צרף את התמונה שתרצה שאערוך ואז כתוב מה לשנות.' : 'Attach the photo you want me to edit, then tell me what to change.'); e.userFacing = true; throw e;
   }
-
-  step('Composing photographic edits…');
-  let editPrompt = '', caption = '';
+  step('Reading your edit…');
+  // Short English instruction for the edit model (it keeps the photo; only the requested change is applied)
+  let instruction = String(text || '').trim(), caption = '';
   try {
     const chatPromise = LZ.chatJSON([
-      {
-        role: 'system',
-        content: 'You are an expert AI photo editor. Given an analysis of the original photo and the user\'s requested edit, output JSON {"prompt":"<vivid, highly photographic English prompt. Retain the original subject identity, face, lighting, and composition while seamlessly adding/modifying the requested elements. Use photorealistic, 8k, crisp detail tags>","caption":"<one short friendly sentence in the user\'s language (Hebrew/English) explaining the edits made>"}'
-      },
-      {
-        role: 'user',
-        content: `Original photo analysis: "${photoAnalysis}"\nUser edit request: "${text}"`
-      }
-    ], { tier: 'stark', turnId: turnId || '', signal, maxTokens: 400 });
-    const chatTimeout = new Promise((_, rej) => setTimeout(() => rej(new Error('ChatTimeout')), 6000));
-    const j = await Promise.race([chatPromise, chatTimeout]);
-    if (j?.prompt) editPrompt = j.prompt;
-    if (j?.caption) caption = j.caption;
-  } catch (e) {
+      {role: 'system', content: 'You convert a user\'s photo-edit request (any language) into a precise English edit instruction for an instruction-based image editor that modifies the given photo. Return JSON {"instruction":"<imperative English instruction describing ONLY the requested change, e.g. \'Change the color of the man\'s suit to black\'. Never describe a new scene.>","caption":"<one short friendly sentence in the SAME language as the user saying what you changed>"}'},
+      {role: 'user', content: String(text || '').slice(0, 1200)}
+    ], {tier: 'stark', turnId: turnId || '', signal, maxTokens: 220});
+    const to = new Promise((_, rej) => setTimeout(() => rej(new Error('ChatTimeout')), 4000));
+    const j = await Promise.race([chatPromise, to]);
+    if (j?.instruction && String(j.instruction).trim().length > 3) instruction = String(j.instruction).trim();
+    if (j?.caption) caption = String(j.caption).trim();
+  } catch(e){
     if (e.name === 'AbortError' || e.code === 'STARK_LIMIT_REACHED' || e.code === 'LIMIT_REACHED') throw e;
   }
-
-  if (!editPrompt) {
-    editPrompt = `Photorealistic modified photo of ${photoAnalysis}, edited according to: ${text}, seamless blending, realistic lighting, highly detailed 8k photography`;
-  }
-
-  step('Rendering edited version…');
+  work.log('Edit: ' + instruction.slice(0, 100));
+  step('Editing your photo…');
   const t0 = performance.now();
-  const editedDataUrl = await LZ.generateImage(editPrompt, { signal, turnId: turnId || '', onStatus: x => step(x) });
+  const editedDataUrl = await LZ.editImage(sourceDataUrl, text, {signal, turnId: turnId || '', instruction, onStatus: x => step(x)});
   ImgETA.record((performance.now() - t0) / 1000);
-
-  const defaultCaption = isHeb(text)
-    ? 'הנה הגרסה הערוכה של התמונה שלך! ביצעתי את השינויים שביקשת תוך שמירה על התאורה והמבנה המקורי של התמונה. ניתן ללחוץ על "Before / After" כדי להשוות ✨'
-    : 'Here is your edited photo! I applied your edits while preserving the original composition and lighting. You can toggle "Before / After" to compare ✨';
-
+  work.log('Photo edited');
+  const defaultCaption = heb
+    ? 'הנה התמונה שלך אחרי העריכה ✨ שיניתי רק את מה שביקשת. אפשר ללחוץ על "Before / After" כדי להשוות.'
+    : 'Here is your photo with the edit applied ✨ I changed only what you asked. Toggle "Before / After" to compare.';
   return {
     content: caption || defaultCaption,
-    images: [{
-      dataUrl: editedDataUrl,
-      originalUrl: sourceDataUrl,
-      prompt: editPrompt,
-      isEdited: true
-    }]
+    images: [{dataUrl: editedDataUrl, originalUrl: sourceDataUrl, prompt: instruction, isEdited: true}]
   };
 }
 /* image ETA learned from real durations */
@@ -4184,11 +4586,15 @@ const ImgETA = {
   get(){ const a = safeJSON(localStorage.getItem('lz.imgTimes')) || []; if (!a.length) return 20; const avg = a.reduce((x, y) => x + y, 0) / a.length; return Math.max(8, Math.min(60, avg + 3)); },
   record(s){ const a = safeJSON(localStorage.getItem('lz.imgTimes')) || []; a.push(Math.round(s * 10) / 10); localStorage.setItem('lz.imgTimes', JSON.stringify(a.slice(-6))); }
 };
-/* beautiful emerald green animated placeholder with live seconds-left countdown & real-time work analysis */
+/* colorful animated image placeholder (Rewind 1.5) with live countdown */
 function ImagePlaceholder(host, count){
+  if (window.LZDots && LZDots.imagePlaceholder) return LZDots.imagePlaceholder(host, {count, total: ImgETA.get() * (count || 1), imagesEl, reduceMotion: !!S.reduceMotion});
   const total = ImgETA.get() * (count || 1);
   const root = el('div', 'img-ph');
   root.innerHTML = `
+    <div class="ph-mesh"></div>
+    <div class="ph-aurora"></div>
+    <div class="ph-shimmer"></div>
     <div class="ph-grid"></div>
     <div class="ph-rings">
       <div class="ph-ring r1"></div>
@@ -4199,7 +4605,7 @@ function ImagePlaceholder(host, count){
     <div class="ph-scan"></div>
     <div class="ph-sparks">${'<i></i>'.repeat(16)}</div>
     <div class="ph-top-badge">
-      <div class="ph-brand-chip"><span></span> Lokizen Neural Canvas</div>
+      <div class="ph-brand-chip"><span></span> Rewind 1.5</div>
       <div class="ph-sec-chip">⏱️ <b class="ph-sec-num">${Math.ceil(total)}</b>s left</div>
     </div>
     <div class="ph-middle">
@@ -4301,6 +4707,7 @@ function ImagePlaceholder(host, count){
 
 /* video placeholder — cinematic camera viewfinder with live timecode & REC indicator */
 function VideoPlaceholder(host, durationSec, ratio){
+  if (window.LZDots && LZDots.videoPlaceholder) return LZDots.videoPlaceholder(host, {duration: durationSec, ratio, videoEl, reduceMotion: !!S.reduceMotion});
   const dur = Math.min(8, Math.max(2, parseInt(durationSec, 10) || 4));
   const r = ratio || '16:9';
   const root = el('div', 'video-ph');
@@ -4383,6 +4790,7 @@ function VideoPlaceholder(host, durationSec, ratio){
 }
 
 async function toolVideo(text, ctx){
+  if (window.LZNordic && LZNordic.toolVideo) return LZNordic.toolVideo(text, ctx, {RXvideo: RX.video, t, isHeb});
   const {work, signal, ph, um} = ctx;
   const step = (txt) => { work.log(txt); if (ph) ph.step(t(txt)); };
 
@@ -4437,7 +4845,7 @@ async function toolVideo(text, ctx){
     onStatus: x => step(x)
   });
 
-  const provLabel = vidRes.provider || 'Lokizen ReWind 2.0';
+  const provLabel = publicModelLabel(vidRes.provider) || 'Lokizen ReWind 2.0';
   const defaultCaption = isHeb(text)
     ? `🎬 הסרטון נוצר בהצלחה באמצעות **${provLabel}**! אורך **${duration} שניות** וביחס **${ratio}**. מוכן לצפייה ולהורדה מיידית ✨`
     : `🎬 Generated with **${provLabel}**! AI video clip (${duration}s, ${ratio} aspect ratio). Ready to watch or download right in chat ✨`;
@@ -4462,8 +4870,9 @@ async function toolVideo(text, ctx){
 
 /* interactive widgets — self-contained HTML rendered in a sandboxed frame */
 const MAX_WIDGET_HTML = 180000;
-const WIDGET_HEIGHT_MIN = 280;
-const WIDGET_HEIGHT_MAX = 760;
+const WIDGET_HEIGHT_MIN = 48;
+const WIDGET_HEIGHT_START = 300;
+const WIDGET_HEIGHT_MAX = 1400;
 function looksLikeInteractiveHtml(html){
   const s = String(html || '');
   if (/<!doctype|<html[\s>]/i.test(s) && /<script[\s>]/i.test(s)) return true;
@@ -4486,19 +4895,30 @@ function maskInteractiveSource(text){
     .replace(/```(?:loki-html|html-widget|html)[^\n]*\n[\s\S]*?(?:```|$)/gi, '\n\n✦ Building interactive UI…\n\n')
     .replace(/```(?:loki-[\w-]+|compare|comparison|tabs|calc|calculator|progress|bars|tree|mindmap|verdict|scorecard|rating|chart|timeline|metrics|proscons|steps|checklist|cards|flashcards|kanban|quiz|table|datatable|swot|decision|accordion|faq)[^\n]*\n[\s\S]*?(?:```|$)/gi, '\n\n✦ Building interactive UI…\n\n');
 }
+function attachStreamCaret(sb){
+  if (!sb) return;
+  const old = sb.querySelector(':scope > .lz-stream-caret');
+  if (old) old.remove();
+  const caret = document.createElement('span');
+  caret.className = 'lz-stream-caret';
+  caret.setAttribute('aria-hidden', 'true');
+  sb.appendChild(caret);
+}
 function renderLiveStreamingBubble(sb, rawFull){
   if (!sb) return;
   const cleaned = String(rawFull || '').replace(/\[WEB_IMAGE:[^\]]*\]?/gi, '');
   if (!window.LZLiveUI || !LZLiveUI.splitMarkdownWithLiveUi){
-    sb.innerHTML = mdToHtml(maskInteractiveSource(cleaned));
+    sb.innerHTML = mdToHtml(maskInteractiveSource(cleaned), true);
     enhance(sb, null, true);
+    attachStreamCaret(sb);
     return;
   }
   const segs = LZLiveUI.splitMarkdownWithLiveUi(cleaned);
   const hasUi = segs.some(s => s.kind === 'ui');
   if (!hasUi){
-    sb.innerHTML = mdToHtml(maskInteractiveSource(cleaned));
+    sb.innerHTML = mdToHtml(maskInteractiveSource(cleaned), true);
     enhance(sb, null, true);
+    attachStreamCaret(sb);
     return;
   }
 
@@ -4509,7 +4929,7 @@ function renderLiveStreamingBubble(sb, rawFull){
       const tStr = String(seg.text || '').trim();
       if (!tStr) return;
       const part = el('div', 'lz-stream-prose');
-      part.innerHTML = mdToHtml(tStr);
+      part.innerHTML = mdToHtml(tStr, true);
       enhance(part, null, true);
       frag.appendChild(part);
       return;
@@ -4580,12 +5000,27 @@ function renderLiveStreamingBubble(sb, rawFull){
 
   sb.innerHTML = '';
   sb.appendChild(frag);
+  attachStreamCaret(sb);
 }
-function clampWidgetHeight(h){ return Math.max(WIDGET_HEIGHT_MIN, Math.min(WIDGET_HEIGHT_MAX, Math.round(Number(h) || 0))); }
+function clampWidgetHeight(h){
+  const max = Math.max(520, Math.min(WIDGET_HEIGHT_MAX, Math.round((window.innerHeight || 800) * 1.35)));
+  return Math.max(WIDGET_HEIGHT_MIN, Math.min(max, Math.round(Number(h) || 0)));
+}
+/* Runs inside the sandboxed frame: measures the REAL content height (not the frame's own height, so it can shrink as well as grow) and reports it to the chat. */
+const WIDGET_FIT_SCRIPT = '(function(){var last=-1,raf=0;function m(){var b=document.body,de=document.documentElement;if(!b)return 0;var els=b.getElementsByTagName("*"),n=Math.min(els.length,1800),bot=0,fx=0,sy=window.pageYOffset||0,i,r,e;for(i=0;i<n;i++){e=els[i];r=e.getBoundingClientRect();if(!r.height&&!r.width)continue;if(e.offsetParent===null){if(r.bottom>fx)fx=r.bottom;continue}if(r.bottom+sy>bot)bot=r.bottom+sy}if(bot<8)bot=fx;if(bot<8||els.length>n)bot=Math.max(bot,de.scrollHeight);var cs=getComputedStyle(b),ds=getComputedStyle(de);bot+=(parseFloat(cs.paddingBottom)||0)+(parseFloat(cs.marginBottom)||0)+(parseFloat(ds.paddingBottom)||0);return Math.ceil(bot)}function r(){raf=0;var h=m();if(Math.abs(h-last)>1){last=h;parent.postMessage({type:"lz-widget-height",height:h},"*")}}function q(){if(!raf)raf=requestAnimationFrame(r)}addEventListener("error",function(ev){try{parent.postMessage({type:"lz-widget-error",message:String(ev.message||"error").slice(0,160)},"*")}catch(e){}});addEventListener("load",q);addEventListener("resize",q);addEventListener("click",function(){setTimeout(q,60);setTimeout(q,400)},true);addEventListener("input",q,true);try{new ResizeObserver(q).observe(document.documentElement);new ResizeObserver(q).observe(document.body)}catch(e){}try{new MutationObserver(q).observe(document.documentElement,{childList:true,subtree:true,attributes:true,characterData:true})}catch(e){}setTimeout(q,30);setTimeout(q,250);setTimeout(q,900);})();';
+const WIDGET_FIT_STYLE = '<style data-lz-fit>html,body{height:auto!important;min-height:0!important}html{-webkit-text-size-adjust:100%}body{overflow-x:hidden}</style>';
+/* lowest-priority defaults (placed FIRST so the widget's own CSS always wins): dark canvas + light text so an unstyled widget never flashes white in the chat */
+const WIDGET_BASE_STYLE = '<style data-lz-base>:root{color-scheme:dark}html,body{background:#0c0c0c!important;color:#f2f2f2!important}body{font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif}canvas,img,svg,video{max-width:100%}canvas{height:auto}h1,h2,h3,h4,h5,h6,p,label,span,li,td,th{color:inherit}button,input[type=button],input[type=submit]{background:#fff!important;color:#000!important;border:0!important;border-radius:10px!important}input,select,textarea{background:#161616!important;color:#fff!important;border:1px solid #333!important;border-radius:10px!important}</style>';
+const WIDGET_THEME_SCRIPT = '<script data-lz-theme>(function(){function lum(c){var m=String(c||"").match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);if(!m)return null;return (0.2126*m[1]+0.7152*m[2]+0.0722*m[3])/255;}function paint(){try{document.documentElement.style.setProperty("background","#0c0c0c","important");document.body.style.setProperty("background","#0c0c0c","important");document.body.style.setProperty("color","#f2f2f2","important");var nodes=document.body.querySelectorAll("*");for(var i=0;i<nodes.length;i++){var el=nodes[i];var tag=el.tagName;if(tag==="CANVAS"||tag==="IMG"||tag==="SVG"||tag==="VIDEO"||tag==="PATH")continue;var cs=getComputedStyle(el);var bg=lum(cs.backgroundColor);if(bg!=null&&bg>0.72){el.style.setProperty("background-color","#161616","important");el.style.setProperty("background-image","none","important");}var fg=lum(cs.color);if(tag!=="BUTTON"&&tag!=="CANVAS"){var cm=String(cs.color||"").match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);if(cm){var rr=+cm[1],gg=+cm[2],bb=+cm[3];var mx=Math.max(rr,gg,bb),mn=Math.min(rr,gg,bb);if((mx-mn)>28||fg<0.45){el.style.setProperty("color","#f5f5f5","important");}}}if(tag==="BUTTON"||(tag==="INPUT"&&/button|submit/.test(el.type||""))){el.style.setProperty("background","#fff","important");el.style.setProperty("color","#000","important");el.style.setProperty("border","0","important");}}}catch(e){}}if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",paint);else paint();setTimeout(paint,60);setTimeout(paint,400);})();<\/script>';
 function withWidgetAutoHeight(html){
-  const hook = '<script>(function(){function r(){var h=Math.max(document.documentElement.scrollHeight,document.body&&document.body.scrollHeight||0);parent.postMessage({type:"lz-widget-height",height:h},"*");}addEventListener("load",r);addEventListener("resize",r);try{new ResizeObserver(r).observe(document.documentElement);}catch(e){}setTimeout(r,40);setTimeout(r,280);})();</script>';
-  if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, hook + '</body>');
-  return html + hook;
+  const tag = WIDGET_FIT_STYLE;
+  const hook = '<script>' + WIDGET_FIT_SCRIPT + '</script>' + (typeof WIDGET_THEME_SCRIPT === 'string' ? WIDGET_THEME_SCRIPT : '');
+  let out = String(html || '');
+  out = /<head[^>]*>/i.test(out) ? out.replace(/<head[^>]*>/i, m => m + WIDGET_BASE_STYLE) : WIDGET_BASE_STYLE + out;
+  out = /<\/head>/i.test(out) ? out.replace(/<\/head>/i, tag + '</head>') : out.replace(/<body[^>]*>/i, m => tag + m);
+  if (!/data-lz-fit/.test(out)) out = tag + out;
+  if (/<\/body>/i.test(out)) return out.replace(/<\/body>/i, hook + '</body>');
+  return out + hook;
 }
 async function verifyWidgetHtmlClient(html, signal){
   try {
@@ -4617,14 +5052,14 @@ TITLE: <short title in ${ul}>
 <!DOCTYPE html> … complete document …
 \`\`\`
 SUMMARY: <one or two short sentences in ${ul}: what it does and how to use it>
-Rules for the HTML: ONE file, inline <style> and <script>, no external requests except Google Fonts, no localStorage (the app runs in a sandbox). Theme: black/very dark green background (#030806 / #06100b), neon green accent (${S.accent}), soft glows, rounded 14px cards, Inter font, smooth transform/opacity animations, responsive, works at 360-900px wide and 280-760px tall, keyboard friendly. Must be fully working, bug-free, with clear labels in ${ul}${ul === 'English' ? '' : ' (dir="rtl")'}. Use <canvas> for games/simulations with requestAnimationFrame.`;
+Rules for the HTML: ONE file, inline <style> and <script>, no external requests except Google Fonts (NEVER load Chart.js, D3, jQuery or any CDN library: draw charts yourself with <canvas> or inline <svg>), no localStorage (the app runs in a sandbox). Theme: match the Lokizenith app. Black and dark gray only (#0c0c0c background, #161616 cards, #2a2a2a borders), white text, white primary buttons with black text. No green, no orange, no white page background, and do not make it look like a separate window. Rounded 14px cards, Inter font, smooth transform/opacity animations, responsive. The app is shown INLINE inside a chat message bubble and the frame is sized to your content automatically: be compact (usually 220-560px tall), never use height:100vh / min-height:100vh or fixed full-screen layouts, keep body margin 0 with ~12px padding, make it fluid from 280px up to 900px wide (mobile first), keyboard friendly. Must be fully working, bug-free, delightful to use (micro-interactions, helpful empty states, visible feedback), with clear labels in ${ul}${ul === 'English' ? '' : ' (dir="rtl")'}. Use <canvas> for games/simulations with requestAnimationFrame.`;
   let pend = false, chars = 0;
   const out = await LZ.chat([...msgs.slice(0, -1), {role:'system', content: sys}, msgs[msgs.length - 1]], {tier: ctx.tier, turnId: ctx.turnId || '', level: Math.min(ctx.level, 1), signal, maxTokens: 7000, timeout: 90000, minWriteMs: 0, onStatus: x => work.log(x),
     onToken: (d, full) => { chars = full.length; if (!pend){ pend = true; setTimeout(() => { pend = false; work.now && work.now(t('Writing code') + ' · ' + Math.round(chars / 100) / 10 + 'k'); }, 400); } }});
   const title = ((out.match(/TITLE:\s*([^\n]+)/i) || [])[1] || 'Interactive app').replace(/[*`#]/g, '').trim();
   let html = (out.match(/```(?:html|loki-html)?\s*\n([\s\S]*?)(```|$)/i) || [])[1] || '';
   const i = html.search(/<!doctype|<html/i); if (i > 0) html = html.slice(i);
-  const summary = ((out.match(/SUMMARY:\s*([\s\S]+)$/i) || [])[1] || '').trim();
+  const summary = ((out.match(/SUMMARY:\s*([\s\S]+)$/i) || [])[1] || '').replace(/^[\s*_#>`-]+/, '').replace(/[\s*_`]+$/, '').trim();
   if (!/<(html|body|div|canvas|script)/i.test(html)) return {content: out};
   html = ensureHtmlDocument(html, title);
   work.log('Checking the widget code');
@@ -4647,30 +5082,44 @@ Rules for the HTML: ONE file, inline <style> and <script>, no external requests 
   return {content: summary, widget: {title, html}, widgetVerified: verified};
 }
 function widgetEl(w){
-  const box = el('div', 'widget-card');
-  const html = ensureHtmlDocument(String((w && w.html) || ''), (w && w.title) || 'Interactive app');
+  const box = el('div', 'widget-card is-loading');
+  const title = (w && w.title) || 'Interactive app';
+  const html = ensureHtmlDocument(String((w && w.html) || ''), title);
   if (html.length > MAX_WIDGET_HTML) toast('This interactive app is very large and may run slowly.');
-  box.innerHTML = `<div class="wg-head"><span class="wg-ic">✦</span><b dir="auto"></b><span class="wg-tag">Interactive</span><span class="wg-acts"><button data-a="copy" title="Copy code">⧉</button><button data-a="full" title="Fullscreen">⤢</button><button data-a="tab" title="Open in new tab">↗</button><button data-a="dl" title="Download">⤓</button></span></div><iframe sandbox="allow-scripts allow-modals" loading="lazy" title="Interactive widget"></iframe>`;
-  $('b', box).textContent = (w && w.title) || 'Interactive app';
+  box.innerHTML = `<div class="wg-head"><span class="wg-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M8 9h8M8 13h5"/></svg></span><b dir="auto"></b><span class="wg-acts"><button data-a="reset" title="Restart" aria-label="Restart"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></button><button data-a="copy" title="Copy code" aria-label="Copy code"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button><button data-a="tab" class="wg-opt" title="Open in new tab" aria-label="Open in new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button><button data-a="dl" title="Download" aria-label="Download"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></button></span></div><div class="wg-body"><iframe sandbox="allow-scripts allow-modals" loading="lazy" title="Interactive widget"></iframe><div class="wg-skel" aria-hidden="true"><i></i><i></i><i></i></div></div>`;
+  $('b', box).textContent = title;
   const fr = $('iframe', box);
-  fr.style.height = WIDGET_HEIGHT_MIN + 'px';
+  fr.style.height = WIDGET_HEIGHT_START + 'px';
+  let seen = false;
   const onMsg = ev => {
+    if (!box.isConnected){ if (seen) removeEventListener('message', onMsg); return; }
+    seen = true;
     if (ev.source !== fr.contentWindow) return;
     const d = ev.data;
+    if (d && d.type === 'lz-widget-error'){
+      if (box.querySelector('.wg-err')) return;
+      const bar = el('div', 'wg-err', `<span>⚠ This interactive UI hit an error</span><button type="button" data-a="fix">Fix it</button>`);
+      bar.querySelector('button').onclick = () => { bar.remove(); try { sendText('The interactive UI you just built has a JavaScript error (' + String(d.message || '').replace(/[`\n]+/g, ' ').slice(0, 140) + '). Rebuild it fully working, with no external libraries.'); } catch (_) {} };
+      box.appendChild(bar);
+      return;
+    }
     if (!d || d.type !== 'lz-widget-height') return;
-    if (box.classList.contains('full')) return;
+    const sc = $('#messages');
+    const stick = sc && (sc.scrollHeight - sc.scrollTop - sc.clientHeight < 180);
     fr.style.height = clampWidgetHeight(d.height) + 'px';
+    box.classList.remove('is-loading');
+    if (stick){ const t0 = performance.now(); const tick = () => { sc.scrollTop = sc.scrollHeight; if (performance.now() - t0 < 360) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
   };
   addEventListener('message', onMsg);
-  fr.srcdoc = withWidgetAutoHeight(html);
-  const exitFull = () => { box.classList.remove('full'); document.removeEventListener('keydown', esc2); };
-  const esc2 = e => { if (e.key === 'Escape' && !dangerOpen) exitFull(); };
+  const load = () => { const eb = box.querySelector('.wg-err'); if (eb) eb.remove(); box.classList.add('is-loading'); fr.srcdoc = withWidgetAutoHeight(html); };
+  load();
+  setTimeout(() => box.classList.remove('is-loading'), 4000);
   box.querySelector('.wg-acts').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.a === 'reset') load();
     if (b.dataset.a === 'copy') copyText(html);
-    if (b.dataset.a === 'full'){ if (box.classList.toggle('full')) document.addEventListener('keydown', esc2); else exitFull(); }
     if (b.dataset.a === 'tab'){ const u = URL.createObjectURL(new Blob([html], {type:'text/html'})); window.open(u, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(u), 60000); }
-    if (b.dataset.a === 'dl') download(html, ((w && w.title) || 'widget').replace(/[\\/:*?"<>|]+/g, '').slice(0, 50) + '.html', 'text/html');
+    if (b.dataset.a === 'dl') download(html, title.replace(/[\\/:*?"<>|]+/g, '').slice(0, 50) + '.html', 'text/html');
   };
   return box;
 }
@@ -4680,7 +5129,7 @@ async function toolSlides(text, ctx){
   const count = [7, 8, 10, 12][level] || 8;
   work.log('Planning a custom design for this deck');
   await LZ.loadScript('/deck-designer.js');
-  const j = await LZ.chatJSON([{role:'system', content: LZDeck.PLAN_PROMPT(count)}, {role:'user', content: text}], {tier:'stark', turnId: ctx.turnId || '', level: Math.min(level, 1), signal, maxTokens: 4000, onStatus: t => work.log(t)});
+  const j = await LZ.chatJSON([{role:'system', content: LZDeck.PLAN_PROMPT(count)}, {role:'user', content: text}], {tier:'stark', chain:'gemini', timeout: 60000, turnId: ctx.turnId || '', level: Math.min(level, 1), signal, maxTokens: 4000, onStatus: t => work.log(t)});
   if (!j || !Array.isArray(j.slides)) throw Object.assign(new Error('Could not design the slides, please try again.'), {userFacing:true});
   work.log(`Designing ${j.slides.length + 2} slides`);
   work.log('Loading presentation engine');
@@ -4695,28 +5144,44 @@ async function toolSlides(text, ctx){
   return {content: (j.summary || '') + '\n\n**' + (j.title || '') + '**\n\n' + outline, files: [{name, mime:'application/vnd.openxmlformats-officedocument.presentationml.presentation', dataUrl, size: blob.size, desc: (j.slides.length + 2) + ' slides · PowerPoint'}]};
 }
 async function toolModel3d(text, ctx){
-  const {work, signal} = ctx;
-  work.log('Designing the 3D model (Blender script)');
+  const {work, signal, um} = ctx;
+  const ref = (um && um.attachments || []).find(a => a && a.kind === 'image' && (a.dataUrl || a.url));
+  work.log(ref ? 'Reading the reference photo and preparing the 3D sculpt' : 'Preparing a reference view, then sculpting the 3D model');
   const tok = localStorage.getItem('lz.authToken');
   const headers = {'Content-Type': 'application/json'};
   if (tok) headers['x-lz-token'] = tok;
-  const t1 = setTimeout(() => work.log('Building geometry and checking parts connect'), 15000);
-  const t2 = setTimeout(() => work.log('Rendering the preview in Blender'), 40000);
+  const t1 = setTimeout(() => work.log('Sculpting the mesh'), 8000);
+  const t2 = setTimeout(() => work.log('Painting textures onto the model'), 25000);
+  const t3 = setTimeout(() => work.log('Still working — high-quality 3D can take a minute'), 70000);
   let r, j;
   try {
-    r = await fetch('/api/model3d/generate', {method:'POST', headers, body: JSON.stringify({prompt: text, turnId: ctx.turnId || ''}), signal});
+    const body = {prompt: text, turnId: ctx.turnId || ''};
+    if (ref && (ref.dataUrl || ref.url)) body.image = ref.dataUrl || ref.url;
+    r = await fetch('/api/model3d/generate', {method:'POST', headers, body: JSON.stringify(body), signal});
     j = await r.json().catch(() => ({}));
-  } finally { clearTimeout(t1); clearTimeout(t2); }
+  } finally { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); }
   if (!r.ok || !j.ok){
     if (j && /GUEST_|LIMIT/.test(String(j.code || j.error || ''))) throw LZ.limitReachedErr ? LZ.limitReachedErr(j) : Object.assign(new Error(j.message || 'Sign up to create 3D models.'), {userFacing:true});
     throw Object.assign(new Error((j && (j.message || j.error)) || 'Could not build the 3D model, please try again.'), {userFacing:true});
   }
-  work.log('Packaging .blend, .fbx and .glb files');
+  work.log('Packaging the 3D file');
   const st = j.stats || {};
   const he = isHeb(text);
+  const engine = publicModelLabel(j.model || j.providerId || 'Lokizen Mesh');
+  const textured = j.kind === 'textured' || (j.files || []).some(f => /\.glb$/i.test(f.name || ''));
   const dims = Array.isArray(st.dims) ? st.dims.map(v => (+v).toFixed(2)).join(' × ') + ' m' : '';
-  const content = (he ? `הנה המודל התלת־ממדי: **${j.title}**. מצורפים קבצי Blender ‏(.blend), ‏FBX ו־GLB, ותמונת תצוגה מקדימה.` : `Here is your 3D model: **${j.title}**. Attached are the Blender (.blend), FBX and GLB files, plus a rendered preview.`) + (dims ? `\n\n${he ? 'מידות' : 'Size'}: ${dims} · ${st.objects || '?'} ${he ? 'חלקים' : 'parts'} · ${(st.triangles || 0).toLocaleString()} ${he ? 'משולשים' : 'triangles'}` : '');
-  return {content, images: j.preview ? [{dataUrl: j.preview, prompt: j.title}] : [], files: (j.files || []).map(f => ({name: f.name, mime: f.mime, dataUrl: f.dataUrl, size: f.size, desc: f.desc || ''}))};
+  const content = textured
+    ? (he
+      ? `הנה המודל התלת־ממדי: **${j.title}**. אפשר לסובב אותו בתצוגה למטה, ולהוריד קובץ GLB לפתיחה ב-Blender.\n\nנוצר עם **${engine}**.`
+      : `Here is your 3D model: **${j.title}**. Orbit it in the viewer below, or download the GLB to open in Blender.\n\nMade with **${engine}**.`)
+    : ((he ? `הנה המודל התלת־ממדי: **${j.title}**. מצורפים קבצי המודל ותמונת תצוגה מקדימה.` : `Here is your 3D model: **${j.title}**. Attached are the model files plus a preview.`) + (dims ? `\n\n${he ? 'מידות' : 'Size'}: ${dims} · ${st.objects || '?'} ${he ? 'חלקים' : 'parts'} · ${(st.triangles || 0).toLocaleString()} ${he ? 'משולשים' : 'triangles'}` : ''));
+  const glb = (j.files || []).find(f => /\.glb$/i.test(f.name || '') || /gltf-binary|model\/gltf/i.test(f.mime || ''));
+  return {
+    content,
+    images: (!textured && j.preview) ? [{dataUrl: j.preview, prompt: j.title}] : [],
+    files: (j.files || []).map(f => ({name: f.name, mime: f.mime, dataUrl: f.dataUrl, size: f.size, desc: f.desc || ''})),
+    model3d: glb ? {title: j.title, glb: glb.dataUrl, preview: j.preview || '', engine, kind: j.kind || 'textured'} : null
+  };
 }
 const MIME = {csv:'text/csv', json:'application/json', md:'text/markdown', html:'text/html', txt:'text/plain', js:'text/javascript', py:'text/x-python', xml:'application/xml', svg:'image/svg+xml', css:'text/css'};
 async function toolFile(msgs, text, ctx){
@@ -4777,6 +5242,18 @@ const SLASH_ALIASES = {
 function getSlashCatalog(){
   const items = [];
   const seen = new Set();
+  // EurekaWorld workspace (handled by /eureka-workspace.js)
+  seen.add('workspace');
+  items.push({
+    id: 'workspace',
+    cmd: '/workspace',
+    altCmd: '/eureka',
+    icon: '🌍',
+    name: 'EurekaWorld Workspace',
+    desc: 'Open the AI\'s live EurekaWorld screen and tell it what to do there',
+    both: true,
+    isWorkspace: true,
+  });
   if (window.LZCapabilities && Array.isArray(window.LZCapabilities.CAPABILITIES)) {
     window.LZCapabilities.CAPABILITIES.forEach(c => {
       seen.add(c.id);
@@ -4910,6 +5387,14 @@ async function send(){
   if (state.busy){ stop(); return; }
   const ta = $('#prompt'); const text = ta.value.trim();
   if (!text && !state.attachments.length) return;
+  if (state.attachments.some(a => a.kind === 'pending')){
+    toast('Finishing reading your file…');
+    try { await Promise.all([...(state.fileJobs || [])]); } catch(_){}
+    state.attachments = state.attachments.filter(a => a.kind !== 'pending');
+    renderTray();
+    if (!ta.value.trim() && !state.attachments.length) return;
+    return send();
+  }
 
   // Handle "/" Slash Command to open floating Lab UI (skip our inline chat capabilities & /test /quiz so send() runs them in chat!)
   const inlineCapHit = window.LZCapabilities && typeof LZCapabilities.detectCommand === 'function'
@@ -4920,6 +5405,13 @@ async function send(){
     const match = resolveSlashCommand(text);
     const menu = $('#slashMenu');
     if (menu) menu.hidden = true;
+    if (match && match.id === 'workspace'){
+      ta.value = '';
+      autosize();
+      updateSend();
+      if (window.LZEureka && typeof window.LZEureka.open === 'function') window.LZEureka.open(match.arg || '');
+      return;
+    }
     if (match && match.id !== 'quiz'){
       ta.value = '';
       autosize();
@@ -4941,7 +5433,12 @@ async function send(){
   c.messages.push(um);
   if (c.title === 'New chat') c.title = (text || um.attachments[0].name).replace(/\s+/g, ' ').slice(0, 48) || 'New chat';
   ta.value = ''; state.attachments = []; renderTray(); autosize();
-  const mode = state.mode; setMode(null); $('#prompt').placeholder = 'Message Lokizenith… (type / for tools)';
+  // BUI-50: a mode chip (Image, Web Search, …) stays on after a request until the user clears it (✕).
+  // Only a programmatic one-shot send (sendText with a mode) turns itself off again.
+  const mode = state.mode;
+  if (mode && !state._oneShotMode) setMode(mode);
+  else { setMode(null); $('#prompt').placeholder = 'Message Lokizenith… (type / for tools)'; }
+  state._oneShotMode = false;
   $('#messages').appendChild(renderMsg(um)); scrollDown(true);
   sound('send'); persist(c); renderHistory();
   await runAssistant(mode);
@@ -4958,15 +5455,32 @@ async function runAssistant(mode){
   if (isStarkLockedForUser() && state.model === 'stark'){
     setModel('fera', true);
   }
-  const tier = isStarkLockedForUser() ? 'fera' : state.model;
+  const tier = (state.model === 'stark' && isStarkLockedForUser()) ? 'fera' : state.model;
   const level = state.level;
   const turnId = uid();
   const hasImages = (um.attachments || []).some(a => a.kind === 'image');
   const hasVideo = (um.attachments || []).some(a => a.kind === 'video');
   const hasFiles = (um.attachments || []).some(a => a.kind === 'file');
   const isEdit = isPhotoEditRequest(um.content, hasImages);
-  const tool = mode ? (FEATURE_BUILTIN.includes(mode) ? null : findTool('', mode)) : findTool(um.content || '', null, hasImages);
-  const intent = tool ? 'tool' : (isEdit ? 'photo-edit' : (mode || detectIntent(um.content || '', hasImages, hasVideo)));
+  // BUI-50: the maps tools (places.js) are also there for signed-out visitors: load them on first location-like message.
+  if (!window.LZMaps && !hasImages && (!mode || mode === 'search') && window.LZ && LZ.loadScript && /(איפה|מסלול|ניווט|נווט|קרוב|ליד|מסעד|בית קפה|בתי קפה|כוכבים|near|route|directions|navigate|restaurant|cafe|where am i|nearby)/i.test(um.content || '')){
+    try { await Promise.race([LZ.loadScript('/places.js'), new Promise(r => setTimeout(r, 2500))]); } catch(_e){}
+  }
+  let tool = mode ? (FEATURE_BUILTIN.includes(mode) ? null : findTool('', mode)) : findTool(um.content || '', null, hasImages);
+  // BUI-50: a location question re-asks for location permission when it was dismissed, or explains how to unblock it.
+  if (!hasImages && window.LZLocAsk && /(איפה אני|מיקום|קרוב|ליד|בסביבה|מסלול|ניווט|נווט|near me|nearby|where am i|my location|directions|route to|around me)/i.test(um.content || '')){ try { window.LZLocAsk(); } catch(_e){} }
+  // BUI-50: where-am-I / route / nearby-places requests go to the maps tools even while a sticky Search mode is on.
+  if (!tool && (!mode || mode === 'search') && !hasImages && window.LZMaps && LZMaps.detectLocationIntent){
+    try { const li = LZMaps.detectLocationIntent(um.content || ''); if (li) tool = TOOLS.find(x => x.id === li) || null; } catch(_e){}
+  }
+  let intent = tool ? 'tool' : (isEdit ? 'photo-edit' : (mode || detectIntent(um.content || '', hasImages, hasVideo)));
+  // BUI-50: find real photos vs create an image vs search vs play, decided by strong rules and (only when the
+  // message is ambiguous) a fast classifier; follow-ups continue a previous web search / photo search.
+  let smart50 = null;
+  if (!tool && !isEdit && !hasImages && !hasVideo && !hasFiles){
+    try { smart50 = await refineIntent50(um.content || '', mode ? mode : intent, c, um, !!mode); } catch(_e){ smart50 = null; }
+    if (smart50) intent = smart50.intent;
+  }
 
   const candyHit = !hasImages && !hasVideo && !hasFiles ? detectCandyPromptClient(um.content || '') : null;
   if (candyHit){
@@ -4988,7 +5502,7 @@ async function runAssistant(mode){
     return;
   }
 
-  const gameHit = !hasImages && !hasVideo && !hasFiles && window.LZGames && LZGames.detectPrompt
+  const gameHit = (!intent || intent === 'game') && !(smart50 && smart50.forceImages) && !hasImages && !hasVideo && !hasFiles && window.LZGames && LZGames.detectPrompt
     ? LZGames.detectPrompt(um.content || '')
     : null;
   if (gameHit){
@@ -5017,7 +5531,7 @@ async function runAssistant(mode){
     ? LZCapabilities.detectCommand(um.content || '')
     : null;
   if (inlineCapHit && window.LZCapabilities && typeof LZCapabilities.runCapability === 'function'){
-    const bmCap = { id: uid(), role: 'assistant', content: '', ts: Date.now(), tier: state.model, pending: true };
+    const bmCap = { id: uid(), role: 'assistant', content: '', ts: Date.now(), tier: state.model, ultron: (window.LZRD41 && LZRD41.curModel() === 'ultron') || undefined, pending: true };
     c.messages.push(bmCap);
     const capRow = el('div', 'msg bot busy'); capRow.dataset.id = bmCap.id;
     capRow.innerHTML = `<div class="avatar">${LOGO_SVG}</div><div class="bubble-col"><div class="work-row"><span class="orb"></span><span class="work-status">${isHeb(um.content || '') ? 'מפעיל כלי AI אינטראקטיבי...' : 'Running interactive AI tool...'}</span></div></div>`;
@@ -5053,7 +5567,9 @@ async function runAssistant(mode){
     c.messages.push(m); $('#messages').appendChild(renderMsg(m)); scrollDown(true); persist(c); if (window.Mascot) Mascot.set('oops'); return;
   }
   // Fera trying a Stark feature → upgrade card (widgets work on both)
-  if (tier === 'fera' && intent && intent !== 'widget' && intent !== 'tool'){
+  if (intent === 'game') intent = null;
+  if (tier === 'fera' && smart50 && smart50.followUp) intent = null;
+  if (tier === 'fera' && intent && intent !== 'widget' && intent !== 'tool' && intent !== 'image-search'){
     const m = {id: uid(), role:'assistant', type:'upgrade', feature: (isEdit || intent === 'photo-edit') ? 'image' : intent, ts: Date.now(), mode: (isEdit || intent === 'photo-edit') ? 'image' : intent};
     c.messages.push(m); $('#messages').appendChild(renderMsg(m)); scrollDown(true); persist(c); return;
   }
@@ -5061,7 +5577,7 @@ async function runAssistant(mode){
   // Lock the composer and show a Working row BEFORE any network await.
   // Quota checks used to hang here with busy still false, so messages appeared
   // with no reply and the user could send more.
-  const bm = {id: uid(), role:'assistant', content:'', ts: Date.now(), tier: state.model, pending: true};
+  const bm = {id: uid(), role:'assistant', content:'', ts: Date.now(), tier: state.model, ultron: (window.LZRD41 && LZRD41.curModel() === 'ultron') || undefined, pending: true};
   c.messages.push(bm);
   const row = el('div', 'msg bot busy'); row.dataset.id = bm.id;
   const col = el('div', 'bubble-col'); row.append(el('div', 'avatar', LOGO_SVG), col);
@@ -5161,17 +5677,23 @@ async function runAssistant(mode){
   // busy + AbortController already set before quota awaits
   // Real-time live streaming render for answers/questions (never streams raw prose for creation tasks)
   let sb = null, latest = '', pend = 0, lastPaint = 0, rafId = 0, turnFinished = false;
+  // BUI-37: live typing pacer (finishes within ~4.6s) + photos picked at Send time and placed as the typing reaches them
+  const lzTurn = (!isCreationTask && window.LZInlineImages && LZInlineImages.beginTurn)
+    ? LZInlineImages.beginTurn({question: String(um.content || ''), msgId: bm.id, typing: S.typewriter !== false && !S.reduceMotion, images: !hasImages && !hasVideo && !hasFiles, force: !!(smart50 && smart50.forceImages), signal: turn.ctl.signal, onFrame: () => paint()})
+    : null;
   const paint = () => {
     pend = 0; rafId = 0; lastPaint = performance.now();
     if (turnFinished || !row.isConnected || isCreationTask) return;
     if (!sb){ sb = el('div', 'bubble streaming'); col.appendChild(sb); work.root.classList.add('streaming'); }
-    renderLiveStreamingBubble(sb, latest);
+    renderLiveStreamingBubble(sb, lzTurn ? lzTurn.text() : latest);
+    if (lzTurn) { try { lzTurn.afterPaint(sb); } catch(_e){} }
     if (S.autoScroll) scrollDown();
   };
   const onToken = isCreationTask ? undefined : (d, full) => {
     if (turnFinished) return;
     if (!latest && full && isFg()) sound('start');
     latest = full;
+    if (lzTurn) { lzTurn.push(full); return; }
     if (pend || rafId) return;
     const gap = level === 4 ? 16 : (latest.length > 8000 ? 60 : 22);
     pend = setTimeout(() => { pend = 0; if (turnFinished) return; if (document.hidden) { paint(); return; } rafId = requestAnimationFrame(paint); }, Math.max(0, gap - (performance.now() - lastPaint)));
@@ -5207,12 +5729,18 @@ async function runAssistant(mode){
       } catch(_e){}
     }
     const {msgs} = apiHistory(c, state.model, learnedKnowledgeCtx);
-    if (tool) result = await tool.run(um.content || '', ctx, msgs);
+    // BUI-50: when photos will be placed next to list items, ask for one heading per item with its exact name.
+    if (lzTurn && msgs[0] && typeof msgs[0].content === 'string' && window.LZInlineImages && LZInlineImages.wantsItemPhotos && LZInlineImages.wantsItemPhotos(String(um.content || ''), !!(smart50 && smart50.forceImages))){
+      msgs[0] = {...msgs[0], content: msgs[0].content + '\n\n[PHOTOS: The app places a real photo next to each item automatically. Write each item as its own markdown heading "## 1. Exact Name" (only the exact proper name of the place/thing on the heading line, no emoji), then its explanation paragraph below it. Never add image links, markdown images or [WEB_IMAGE] tags yourself. At most 7 items unless the user asked for more.]'};
+    }
+    if (!tool && !isEdit && window.LZAgent && LZAgent.wants(um.content || '')) result = await LZAgent.run(um.content || '', ctx);
+    else if (tool) result = await tool.run(um.content || '', ctx, msgs);
     else if (isEdit) {
       const srcImg = (um.attachments || []).find(a => a.kind === 'image')?.dataUrl || (um.attachments || []).find(a => a.kind === 'image')?.url;
       result = await toolEditPhoto(um.content, srcImg, ctx);
     }
     else if (intent === 'video') result = await toolVideo(um.content || '', ctx);
+    else if (intent === 'image-search') result = await toolFindImages50(um.content || '', ctx, smart50);
     else if (intent === 'image') result = await toolImage(um.content, ctx);
     else if (intent === 'slides') result = await toolSlides(um.content, ctx);
     else if (intent === 'model3d') result = await toolModel3d(um.content, ctx);
@@ -5222,7 +5750,9 @@ async function runAssistant(mode){
       result = await toolAnalyzePhoto(msgs, um, ctx);
     } else {
       let sources = null, m2 = msgs;
-      const implicitSearchHit = RX.liveFacts.test(um.content || '');
+      const officeHit = RX.officeHolder.test(um.content || '');
+      const implicitSearchHit = officeHit || RX.liveFacts.test(um.content || '');
+      const searchBudgetMs = thinkBudget(level).searchMs;
       if (hasImages || hasVideo) {
         const nImg = (um.attachments || []).filter(a => a.kind === 'image').length;
         work.log(hasVideo
@@ -5235,11 +5765,16 @@ async function runAssistant(mode){
         work.root.hidden = false;
         const explicitSearch = intent === 'search' || ctx.deep;
         ctx.explicitSearch = explicitSearch;
-        const implicitBudgetMs = (level === 0 || level === 4) ? 1000 : 1400;
+        const implicitBudgetMs = explicitSearch ? Math.max(searchBudgetMs, 3500) : searchBudgetMs;
+        // Turbo / Ultra: leave implicit live search to the server (capped at ~1s) so it is not paid twice.
+        // BUI-57: so does every implicit lookup — the server grounds it with Google in parallel and capped at ~2s, so the
+        // whole answer lands by ~5.5s; only an explicit "search the web" request runs the full client search.
         sources = explicitSearch
           ? await webResearch(um.content, ctx)
-          : await Promise.race([
-              turboResearch(um.content, ctx, {readMs: (level === 0 || level === 4) ? 550 : 900}).catch(() => []),
+          : (level === 0 || level === 4 || true)
+            ? []
+            : await Promise.race([
+              turboResearch(um.content, ctx, {readMs: Math.min(900, implicitBudgetMs)}).catch(() => []),
               new Promise(r => setTimeout(() => r([]), implicitBudgetMs))
             ]);
         const liveGrounding = ctx.deepConclusion || ctx.groundedAnswer || '';
@@ -5253,7 +5788,29 @@ async function runAssistant(mode){
       }
       if (hasFiles) work.log('Reading your file' + ((um.attachments || []).filter(x => x.kind === 'file').length > 1 ? 's' : '') + '…');
       let content;
-      if (hasImages || hasVideo) {
+      if (hasFiles && !hasVideo && LZ.analyzeFiles && !(sources && sources.length)) {
+        try {
+          const atts = um.attachments || [];
+          const fileAtts = atts.filter(a => a.kind === 'file');
+          const hist = msgs.slice(1, -1).filter(m => typeof m.content === 'string').slice(-6).map(m => ({role: m.role, content: String(m.content).slice(0, 3000)}));
+          content = await LZ.analyzeFiles({
+            question: um.content || '',
+            system: (m2[0] && m2[0].content) || '',
+            answerLength: normalizeAnswerLength(state.answerLength),
+            level, tier, turnId: turnId || '',
+            files: fileAtts.map(a => ({name: a.name, text: a.text, pages: a.pages, kindLabel: a.kindLabel, language: a.language, hash: a.hash, pageImages: a.pageImages || []})),
+            images: atts.filter(a => a.kind === 'image').map(a => ({name: a.name, dataUrl: a.dataUrl || a.url})),
+            history: hist
+          }, {signal: ctx.signal, onToken, onStatus: (st) => work.log(st)});
+          // Scanned PDFs: keep the OCR reading as text for follow-ups and drop the heavy page images.
+          fileAtts.forEach(a => { if (a.pageImages && a.pageImages.length){ a.text = (a.text || '') + '\n\n[AI reading of the scanned pages]\n' + String(content || '').slice(0, 20000); a.pageImages = []; } });
+        } catch(e){
+          if ((ctx.signal && ctx.signal.aborted) || (e && /LIMIT_REACHED$/.test(String(e.code || '')))) throw e;
+          content = null;
+        }
+      }
+      if (content) { /* answered by the file-analysis engine */ }
+      else if (hasImages || hasVideo) {
         const vAtt = (um.attachments || []).find(a => a.kind === 'video');
         const lengthId = normalizeAnswerLength(state.answerLength);
         const visMax = (typeof ANSWER_LENGTH_TOKENS !== 'undefined' && ANSWER_LENGTH_TOKENS[lengthId]) || 2400;
@@ -5267,6 +5824,9 @@ async function runAssistant(mode){
           files: (um.attachments || []).filter(a => a.kind === 'file').map(a => ({name: a.name, text: a.text, pages: a.pages})),
           video: vAtt ? {name: vAtt.name, durationSec: vAtt.duration, transcript: vAtt.transcript, keyframes: vAtt.keyframes} : undefined
         });
+      } else if (ctx.s2Answer) {
+        content = String(ctx.s2Answer).replace(/【\s*(\d{1,2})(?:\s*[^】]*)?】/g, '[$1]').replace(/\[(\d{1,2})[†‡*][^\]]*\]/g, '[$1]');
+        if (ctx.onToken && !ctx._s2Streamed) ctx.onToken('', content);
       } else {
         content = await deliberate(m2, ctx);
       }
@@ -5276,7 +5836,7 @@ async function runAssistant(mode){
       const webImageQueries = [];
       content = String(content || '').replace(/\[WEB_IMAGE:\s*([^\]]+?)\s*\]/gi, (_, q) => {
         const cleanQ = String(q || '').trim();
-        if (cleanQ && webImageQueries.length < 2 && !webImageQueries.includes(cleanQ)) {
+        if (cleanQ && webImageQueries.length < 7 && !webImageQueries.includes(cleanQ)) {
           webImageQueries.push(cleanQ);
         }
         return '';
@@ -5303,7 +5863,7 @@ async function runAssistant(mode){
           const seenUrls = new Set();
           for (const b of batches) {
             for (const im of (b.images || []).slice(0, 1)) {
-              if (im && im.url && !seenUrls.has(im.url) && webImages.length < 2) {
+              if (im && im.url && !seenUrls.has(im.url) && webImages.length < 7) {
                 seenUrls.add(im.url);
                 webImages.push(im);
               }
@@ -5314,6 +5874,10 @@ async function runAssistant(mode){
 
       if (!state.onReply) {
         content = autoComposeInteractiveBlocks(um.content || '', content);
+      }
+      if (window.LZDiagram && !state.onReply) {
+        // BUI-10: repair invalid diagram specs (≤2 fast retries) and add a figure when the question needs one
+        try { content = await LZDiagram.finalizeReply(um.content || '', content, (m) => work.log(m)); } catch (_e) {}
       }
       const verifiedSrcs = sources && sources.length
         ? dedupeAndVerifyClientSources(sources).map(s => ({
@@ -5360,13 +5924,19 @@ async function runAssistant(mode){
     if (e.name !== 'AbortError') console.warn(e);
     sound('error');
   }
+  if (lzTurn && !turn.ctl.signal.aborted){
+    // let the typing finish on screen (bounded) before the final bubble replaces the live one
+    const r0 = result && typeof result === 'object' ? result : {};
+    const plain = !r0.error && typeof r0.content === 'string' && !(r0.images && r0.images.length) && !r0.video && !r0.widget && !r0.slides && !r0.file && !r0.model3d && !(r0.cards && r0.cards.length);
+    try { await lzTurn.drain(plain ? r0.content : ''); } catch(_e){}
+  }
   turnFinished = true;
   window.__lzLastTurnFinishedAt = Date.now();
   clearTimeout(pend); pend = 0;
   if (rafId){ cancelAnimationFrame(rafId); rafId = 0; }
   // Never let an empty final result erase text that was already streamed live to the user
   if (!result || typeof result !== 'object') result = {};
-  const hasRichPayload = !!(result.error || (result.images && result.images.length) || result.video || result.slides || result.file || result.widget || result.model3d || result.candyButton || result.upgradePlanCard);
+  const hasRichPayload = !!(result.error || (result.images && result.images.length) || result.video || result.slides || result.file || result.widget || result.model3d || result.candyButton || result.upgradePlanCard || (result.cards && result.cards.length));
   if ((!result.content || !String(result.content).trim()) && !hasRichPayload){
     if (latest && latest.trim()){
       result.content = latest.replace(/\[WEB_IMAGE:[^\]]*\]?/gi, '').trim();
@@ -5378,6 +5948,7 @@ async function runAssistant(mode){
   work.root.hidden = false;
   work.root.classList.remove('streaming');
   Object.assign(bm, result, {worked: secs, log});
+  if (lzTurn) { try { bm.inlineImages = lzTurn.finish(); } catch(_e){ bm.inlineImages = []; } }
   delete bm.pending;
   // Record completed AI message in session-level anti-disappear safety vault
   try {
@@ -5651,6 +6222,62 @@ function speakBrowserVoice(text, lang, onEnd, opts = {}){
   if (speechSynthesis.paused) speechSynthesis.resume();
 }
 
+/* BUI-50: Settings > Voice uses the same 6 voices as the live voice call (call.js VOICES), and both stay in sync. */
+const CALL_VOICES = [
+  {id: 'ara', name: 'Ara', style: 'Warm and friendly', c1: '52,211,153', c2: '45,212,191'},
+  {id: 'rex', name: 'Rex', style: 'Confident and clear', c1: '16,185,129', c2: '59,130,246'},
+  {id: 'eve', name: 'Eve', style: 'Bright and upbeat', c1: '134,239,172', c2: '250,204,21'},
+  {id: 'leo', name: 'Leo', style: 'Deep British', c1: '5,150,105', c2: '99,102,241'},
+  {id: 'sol', name: 'Sol', style: 'Calm and relaxed', c1: '94,234,212', c2: '56,189,248'},
+  {id: 'nova', name: 'Nova', style: 'Crisp and modern', c1: '167,243,208', c2: '236,72,153'}
+];
+function selectedCallVoice(){
+  if (CALL_VOICES.some(v => v.id === S.voiceName)) return S.voiceName;
+  const ls = localStorage.getItem('lz.voice2');
+  return CALL_VOICES.some(v => v.id === ls) ? ls : 'ara';
+}
+function setCallVoice(id){
+  if (!CALL_VOICES.some(v => v.id === id)) return;
+  S.voiceName = id; saveSettings();
+  try { localStorage.setItem('lz.voice2', id); } catch(_){}
+  try { if (window.Call && Call._debug) Call._debug.voiceId = id; } catch(_){}
+}
+async function fetchCallVoiceAudio(text, id){
+  const r = await fetch('/api/voice/tts', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: text.slice(0, 900), voice: id, priority: 'high'})});
+  if (!r.ok) throw new Error('voice ' + r.status);
+  const ab = await r.arrayBuffer();
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!window.__lzAudioCtx) window.__lzAudioCtx = new Ctx();
+  const ctx = window.__lzAudioCtx;
+  if (ctx.state === 'suspended') await ctx.resume();
+  return {ctx, buf: await ctx.decodeAudioData(ab)};
+}
+function playCallVoiceBuffer(ctx, buf, onEnd){
+  const src = ctx.createBufferSource(); src.buffer = buf;
+  src.playbackRate.value = Math.max(0.6, Math.min(1.6, +S.voiceRate || 1));
+  src.connect(ctx.destination);
+  window.__lzActiveAudio = {stop: () => { try { src.stop(); } catch(_){} }};
+  src.onended = () => { window.__lzActiveAudio = null; onEnd && onEnd(); };
+  src.start(0);
+}
+async function playVoiceSample(id, btn){
+  const v = CALL_VOICES.find(x => x.id === id) || CALL_VOICES[0];
+  stopAudioOnly();
+  const he = S.lang === 'he';
+  const text = he ? `היי, אני ${v.name}. ככה אני נשמע בשיחה הקולית.` : `Hi, I'm ${v.name}. This is how I sound in a voice call.`;
+  btn && btn.classList.add('is-loading', 'loading');
+  try {
+    const my = __lzSpeakSeq;
+    const {ctx, buf} = await fetchCallVoiceAudio(text, v.id);
+    btn && btn.classList.remove('is-loading', 'loading');
+    if (my !== __lzSpeakSeq) return;
+    btn && btn.classList.add('playing');
+    playCallVoiceBuffer(ctx, buf, () => btn && btn.classList.remove('playing'));
+  } catch(_){
+    btn && btn.classList.remove('is-loading', 'loading');
+    toast(he ? 'הדגימה לא זמינה כרגע' : 'Voice sample unavailable right now', 'err');
+  }
+}
 function speak(md, onEnd, opts = {}){
   stopAudioOnly();
   const text = plain(md).replace(/https?:\/\/\S+/g, '').trim().slice(0, 2500);
@@ -5661,12 +6288,19 @@ function speak(md, onEnd, opts = {}){
     if (window.Mascot && Mascot.setSpeaking) Mascot.setSpeaking(false);
     if (onEnd) onEnd();
   };
-  speakCloudVoice(text, lang, done, opts).then(ok => {
+  const fallback = () => speakCloudVoice(text, lang, done, opts).then(ok => {
     if (!ok) speakBrowserVoice(text, lang, done, opts);
   });
+  // read-aloud uses the voice picked in Settings (same as the live call) when the text fits one request
+  if (!opts.voice && text.length <= 900){
+    const my = __lzSpeakSeq;
+    fetchCallVoiceAudio(text, selectedCallVoice()).then(({ctx, buf}) => { if (my === __lzSpeakSeq) playCallVoiceBuffer(ctx, buf, done); else done(); }).catch(() => { if (my === __lzSpeakSeq) fallback(); else done(); });
+  } else fallback();
 }
 
+let __lzSpeakSeq = 0;
 function stopAudioOnly(){
+  __lzSpeakSeq++;
   if (window.Mascot && Mascot.setSpeaking) Mascot.setSpeaking(false);
   if (window.__lzActiveAudio) {
     try { window.__lzActiveAudio.stop(); } catch(_){}
@@ -6067,6 +6701,10 @@ function bindBgLibrary(root){
       return;
     }
     S.bgStyle = pending;
+    try {
+      if (pending === 'off') { localStorage.removeItem('lz.rd41.bgApplied'); document.documentElement.classList.remove('rd41-bg-on'); }
+      else { localStorage.setItem('lz.rd41.bgApplied', '1'); document.documentElement.classList.add('rd41-bg-on'); }
+    } catch {}
     saveSettings(); applySettings();
     toast(t('Background applied'));
   };
@@ -6076,11 +6714,11 @@ function bindBgLibrary(root){
 
 /* ================= LABS ================= */
 const LABS = [
-  {id:'voice',    icon:'🎙', name:'Voice Mode',      desc:'Talk hands-free and hear replies aloud', both:true},
-  {id:'enhance',  icon:'✨', name:'Prompt Enhancer', desc:'Turn a rough idea into a pro prompt', both:true},
-  {id:'research', icon:'🔭', name:'Deep Research',   desc:'Multi-source cited report + .md export'},
-  {id:'site',     icon:'🏗', name:'Site Builder',    desc:'Full web page, live preview, download'},
-  {id:'chart',    icon:'📈', name:'Chart Studio',    desc:'Describe or paste CSV → beautiful chart'}
+  {id:'voice',    icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg>', name:'Voice Mode',      desc:'Talk hands-free and hear replies aloud', both:true},
+  {id:'enhance',  icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 13.8 9 19.5 10.8 13.8 12.6 12 18.5 10.2 12.6 4.5 10.8 10.2 9z"/><path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>', name:'Prompt Enhancer', desc:'Turn a rough idea into a pro prompt', both:true},
+  {id:'research', icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5M8.5 11h5M11 8.5v5"/></svg>', name:'Deep Research',   desc:'Multi-source cited report + .md export'},
+  {id:'site',     icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17M7 6.8h.01M9.5 6.8h.01M8 13l-2 2 2 2M16 13l2 2-2 2M13 12l-2 6"/></svg>', name:'Site Builder',    desc:'Full web page, live preview, download'},
+  {id:'chart',    icon:'<svg class="lab-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16M4 20V4"/><path d="m7 15 4-4 3 3 5-6"/><path d="M15.5 8H19v3.5"/></svg>', name:'Chart Studio',    desc:'Describe or paste CSV → beautiful chart'}
 ];
 function renderLabsMenu(){
   const m = $('#labsMenu'); m.innerHTML = '';
@@ -6160,7 +6798,7 @@ function labEnhance(body, preset){
   body.innerHTML = `<div class="lab-grid"><p class="lab-desc">Write a rough idea. I'll rewrite it into a precise, detailed prompt that gets much better answers.</p>
   <textarea class="lab-input" id="peIn" rows="4" dir="auto" placeholder="e.g. help me write an email to my boss about a raise"></textarea>
   <div class="lab-row"><button class="btn-primary" id="peGo">✨ Enhance</button></div><div id="peWork"></div><div class="lab-out md" id="peOut" hidden></div>
-  <div class="lab-row" id="peActs" hidden><button class="btn-primary" id="peUse">➜ Use in chat</button><button class="btn-ghost" id="peCopy">⧉ Copy</button></div></div>`;
+  <div class="lab-row" id="peActs" hidden><button class="btn-primary" id="peUse">➜ Use in chat</button><button class="btn-ghost" id="peCopy">📋 Copy</button></div></div>`;
   $('#peIn').value = preset || $('#prompt').value;
   $('#peGo').onclick = async () => {
     const t = $('#peIn').value.trim(); if (!t) return;
@@ -6200,7 +6838,7 @@ function labResearch(body){
   <div class="dr-engines" id="drEngines">${engList.map(e => `<button type="button" class="dr-eng on" data-eng="${e.id}">${e.icon} ${esc(e.name)}</button>`).join('')}</div>
   <div class="lab-row"><input class="lab-input" id="drIn" dir="auto" style="flex:1" placeholder="e.g. When was Israel founded? or State of solid-state batteries in 2026"><button class="btn-primary" id="drGo">🔭 Research</button></div>
   <div id="drWork"></div><div class="lab-out md bubble" id="drOut" hidden></div><div id="drSrc"></div>
-  <div class="lab-row" id="drActs" hidden><button class="btn-primary" id="drDl">⤓ Download .md</button><button class="btn-ghost" id="drCopy">⧉ Copy</button><button class="btn-ghost" id="drChat">➜ Send to chat</button></div></div>`;
+  <div class="lab-row" id="drActs" hidden><button class="btn-primary" id="drDl">⤓ Download .md</button><button class="btn-ghost" id="drCopy">📋 Copy</button><button class="btn-ghost" id="drChat">➜ Send to chat</button></div></div>`;
   $$('#drEngines .dr-eng', body).forEach(b => { b.onclick = () => { b.classList.toggle('on'); if (!$$('#drEngines .dr-eng.on', body).length) b.classList.add('on'); }; });
   $('#drIn').onkeydown = e => { if (e.key === 'Enter') $('#drGo').click(); };
   $('#drGo').onclick = async () => {
@@ -6302,16 +6940,16 @@ function labChart(body){
       w.log('Rendering chart'); w.done();
       $('#chBox').hidden = false; $('#chDl').hidden = false;
       const accRgb = getComputedStyle(document.documentElement).getPropertyValue('--acc-rgb').trim();
-      const pal = [`rgba(${accRgb},.85)`, 'rgba(125,255,207,.8)', 'rgba(0,170,110,.85)', 'rgba(180,255,120,.8)', 'rgba(60,220,255,.75)', 'rgba(255,209,102,.8)', 'rgba(255,123,147,.75)', 'rgba(170,140,255,.75)'];
+      const pal = ['rgba(232,232,232,.88)', 'rgba(138,180,255,.85)', 'rgba(242,179,111,.85)', 'rgba(199,155,255,.85)', 'rgba(255,143,143,.85)', 'rgba(127,211,230,.85)', 'rgba(244,224,122,.85)', 'rgba(180,180,180,.85)'];
       const round = ['pie', 'doughnut', 'polarArea'].includes(j.type);
-      const ds = (j.datasets || []).map((d, i) => ({label: d.label, data: (d.data || []).map(Number), backgroundColor: round ? pal : pal[i % pal.length], borderColor: round ? '#06100b' : pal[i % pal.length].replace(/[\d.]+\)$/, '1)'), borderWidth: 2, tension: .35, fill: j.type === 'line' ? false : true, borderRadius: j.type === 'bar' ? 8 : 0}));
+      const ds = (j.datasets || []).map((d, i) => ({label: d.label, data: (d.data || []).map(Number), backgroundColor: round ? pal : pal[i % pal.length], borderColor: round ? '#0d0d0d' : pal[i % pal.length].replace(/[\d.]+\)$/, '1)'), borderWidth: 2, tension: .35, fill: j.type === 'line' ? false : true, borderRadius: j.type === 'bar' ? 8 : 0}));
       if (chart) chart.destroy();
       Chart.defaults.color = '#cfeee0'; Chart.defaults.font.family = 'Inter';
       chart = new Chart($('#chCanvas'), {type: j.type || 'bar', data: {labels: j.labels || [], datasets: ds},
         options: {responsive:true, maintainAspectRatio:false, animation:{duration:1200, easing:'easeOutQuart'},
           plugins: {title:{display:!!j.title, text:j.title, font:{size:18, weight:'700'}, color:'#fff'}, legend:{labels:{color:'#cfeee0'}}},
           scales: round || j.type === 'radar' ? {} : {x:{grid:{color:'rgba(255,255,255,.06)'}, title:{display:!!j.xLabel, text:j.xLabel}}, y:{grid:{color:'rgba(255,255,255,.06)'}, title:{display:!!j.yLabel, text:j.yLabel}}}},
-        plugins: [{id:'bgfill', beforeDraw: c => { const x = c.ctx; x.save(); x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#06100b'; x.fillRect(0, 0, c.width, c.height); x.restore(); }}]});
+        plugins: [{id:'bgfill', beforeDraw: c => { const x = c.ctx; x.save(); x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#0d0d0d'; x.fillRect(0, 0, c.width, c.height); x.restore(); }}]});
       $('#chDl').onclick = () => download(chart.toBase64Image('image/png', 1), (j.title || 'chart').slice(0, 40) + '.png');
     } catch(e){
       w.done();
@@ -6377,11 +7015,13 @@ function renderSettings(){
         ${row('Reduce motion', 'Calmer UI, fewer animations', sw('reduceMotion'))}
         ${row('Font', '', seg('fontFamily', [['inter', 'Inter'], ['rubik', 'Rubik'], ['system', 'System'], ['mono', 'Mono']]))}
         ${row('Font size', S.fontSize + 'px', `<input type="range" min="13" max="19" step="1" data-k="fontSize" value="${S.fontSize}">`)}
-        ${row('Bubble style', '', seg('bubbleStyle', [['glass', 'Glass'], ['solid', 'Solid'], ['minimal', 'Minimal']]))}
-        ${row('Working indicator style', 'Choose from 3 new animated designs or the previous classic style', seg('workStyle', [['nebula', '🌌 Nebula Core'], ['cyber', '⚡ Cyber HUD'], ['aurora', '✨ Liquid Aurora'], ['classic', '🟢 Classic (Previous)']]))}
+        ${row('Your bubble style', 'How your messages look', seg('bubbleStyleUser', [['glass','Glass'],['solid','Solid'],['minimal','Minimal'],['ink','Ink'],['neon','Neon'],['soft','Soft'],['comic','Comic'],['crystal','Crystal']]))}
+        ${row('AI bubble style', 'How Lokizenith messages look', seg('bubbleStyleAi', [['glass','Glass'],['solid','Solid'],['minimal','Minimal'],['ink','Ink'],['neon','Neon'],['soft','Soft'],['comic','Comic'],['crystal','Crystal']]))}
+        ${row('Working indicator style', '8 animated styles for when the AI is thinking', seg('workStyle', [['nebula', '🌌 Nebula Core'], ['cyber', '⚡ Cyber HUD'], ['aurora', '✨ Liquid Aurora'], ['classic', '🟢 Classic'], ['helix', '🧬 Helix'], ['quasar', '🌀 Quasar'], ['spectrum', '🌈 Spectrum'], ['kaleido', '🌸 Kaleido']]))}
         <div id="setWorkPreview" class="set-work-preview"></div>
         ${row('Compact mode', 'Tighter spacing, more on screen', sw('compact'))}
         ${row('Chat width', '', seg('chatWidth', [['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide']]))}
+        ${row('Routines', 'Scheduled AI tasks that keep running on your account', `<button type="button" class="btn sm" id="openRoutinesBtn">⏰ Open routines</button>`)}
       </div>
       <div class="set-sec set-page ${activeSettingsTab === 2 ? 'active-page' : ''}" data-sec="2" ${activeSettingsTab === 2 ? '' : 'hidden'}><h3>⚡ Performance</h3>
         ${row('Performance mode', 'Lighter background, no blur or glow effects — best for older devices', sw('perfMode'))}
@@ -6390,7 +7030,7 @@ function renderSettings(){
       <div class="set-sec set-page ${activeSettingsTab === 3 ? 'active-page' : ''}" data-sec="3" ${activeSettingsTab === 3 ? '' : 'hidden'}><h3>🧠 Behavior</h3>
         ${row('Send with Enter', 'Shift+Enter for a new line', sw('sendOnEnter'))}
         ${row('Auto-scroll', 'Follow new text while it streams', sw('autoScroll'))}
-        ${row('Sounds', 'Soft chimes for send, answers, background answers, tools & LokiBot', sw('sounds'))}
+        ${row('Sounds', 'Soft chimes for send, answers, background answers, tools & routines', sw('sounds'))}
         ${row('Sound volume', Math.round((S.soundVolume ?? 0.6) * 100) + '%', `<input type="range" min="0" max="1" step="0.05" data-k="soundVolume" value="${S.soundVolume ?? 0.6}">`)}
         ${row('Default model', '', seg('defaultModel', [['fera', '3.5 Fera'], ['stark', '4.0 Stark']]))}
         ${row('Default thinking', '', seg('defaultLevel', LEVELS.map((l, i) => [i, (i === 4 && getUserPlanTier() !== 'ultimate' ? '🔒 ' : '') + l])))}
@@ -6398,7 +7038,7 @@ function renderSettings(){
       </div>
       <div class="set-sec set-page ${activeSettingsTab === 4 ? 'active-page' : ''}" data-sec="4" ${activeSettingsTab === 4 ? '' : 'hidden'}><h3>🎙️ Voice</h3>
         ${row('Read replies aloud', 'Auto text-to-speech', sw('autoSpeak'))}
-        ${row('Voice', 'Most natural voice is picked automatically', `<select data-k="voiceName"><option value="">Auto (best available)</option>${voices.map(v => `<option value="${esc(v.name)}">${esc(v.name)} · ${esc(v.lang)}</option>`).join('')}</select>`)}
+        ${row('Voice', 'The same voices as the live voice call. Tap one to hear it.', `<div class="lz50-voices" id="setVoicePick">${CALL_VOICES.map(v => `<button type="button" class="lz50-voice ${selectedCallVoice() === v.id ? 'on' : ''}" data-voice="${v.id}" style="--c1:${v.c1};--c2:${v.c2}"><span class="vo"></span><span><b>${esc(v.name)}</b><small>${esc(t(v.style))}</small></span></button>`).join('')}</div>`, true)}
         ${row('Voice speed', (+S.voiceRate).toFixed(1) + '×', `<input type="range" min="0.6" max="1.6" step="0.1" data-k="voiceRate" value="${S.voiceRate}">`)}
         ${row('Voice pitch', (+S.voicePitch).toFixed(1), `<input type="range" min="0.6" max="1.4" step="0.1" data-k="voicePitch" value="${S.voicePitch}">`)}
         ${row('Speech recognition language', '', `<select data-k="voiceLang"><option value="auto">Auto</option><option value="he-IL">עברית</option><option value="en-US">English</option><option value="ar-SA">العربية</option></select>`)}
@@ -6455,7 +7095,11 @@ function renderSettings(){
   </div>`;
   EXTRA_SECS.forEach(x => { try { x.render($(`[data-xsec="${x.id}"]`, b)); } catch(e){ console.warn(e); } });
   $('[data-k=voiceLang]', b).value = S.voiceLang;
-  $('[data-k=voiceName]', b).value = S.voiceName;
+  $$('#setVoicePick .lz50-voice', b).forEach(btn => btn.onclick = () => {
+    setCallVoice(btn.dataset.voice);
+    $$('#setVoicePick .lz50-voice', b).forEach(x => x.classList.toggle('on', x === btn));
+    playVoiceSample(btn.dataset.voice, btn);
+  });
   // Single-page switcher: only 1 section page open at a time!
   $('.set-tabs', b).onclick = e => {
     const x = e.target.closest('button[data-tab]');
@@ -6596,7 +7240,7 @@ function renderSettings(){
   }
   $$('.swatch', b).forEach(x => x.onclick = () => { S.accent = x.dataset.c; $$('.swatch', b).forEach(y => y.classList.toggle('on', y === x)); $('#setColor').value = S.accent; commit(); });
   $('#setColor').oninput = e => { S.accent = e.target.value; $$('.swatch', b).forEach(x => x.classList.remove('on')); commit(); };
-  $('#setTestVoice').onclick = () => speak({he:'שלום! ככה אני נשמע.', ar:'مرحبا! هكذا يبدو صوتي.', en:'Hi! This is how I sound.'}[S.lang] || 'Hi! This is how I sound.');
+  $('#setTestVoice').onclick = e => playVoiceSample(selectedCallVoice(), e.currentTarget);
   $('#setExport').onclick = () => download(JSON.stringify({exported: new Date().toISOString(), app:'Lokizenith AI', chats: state.convs, lessons: safeJSON(localStorage.getItem('lz.lessons'))}, null, 2), 'lokizenith-chats.json', 'application/json');
   $('#setReset').onclick = () => { S = Object.assign({}, DEFAULTS); saveSettings(); applySettings(); renderSettings(); toast(t('Settings reset')); };
   $('#setClear').onclick = async () => {
@@ -6619,7 +7263,11 @@ function bind(){
   $('#openLokiCode').onclick = () => { showView(state.view === 'code' ? 'chat' : 'code'); closeSidebarMobile(); };
   $('#openLessons') && ($('#openLessons').onclick = () => { showView(state.view === 'lessons' ? 'chat' : 'lessons'); closeSidebarMobile(); });
   $('#openTeamChat') && ($('#openTeamChat').onclick = () => { showView(state.view === 'teamchat' ? 'chat' : 'teamchat'); closeSidebarMobile(); });
-  $('#openLokiBot') && ($('#openLokiBot').onclick = () => { showView(state.view === 'lokibot' ? 'chat' : 'lokibot'); closeSidebarMobile(); });
+  document.addEventListener('click', (e) => {
+    const b = e.target && e.target.closest && e.target.closest('#openRoutinesBtn');
+    if (!b) return;
+    if (window.LZRoutines) LZRoutines.open();
+  });
   $('#openDownloadApp') && ($('#openDownloadApp').onclick = () => { showView(state.view === 'download' ? 'chat' : 'download'); closeSidebarMobile(); });
   $('#openSharedHub') && ($('#openSharedHub').onclick = () => { showView(state.view === 'sharedhub' ? 'chat' : 'sharedhub'); closeSidebarMobile(); });
   $('#benchesBtn') && ($('#benchesBtn').onclick = () => { showView(state.view === 'benches' ? 'chat' : 'benches'); closeSidebarMobile(); });
@@ -6634,7 +7282,7 @@ function bind(){
     if (window.Changelog) Changelog.open();
     document.body.classList.remove('sb-open');
   };
-  addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['code', 'lessons', 'benches', 'teamchat', 'sharedhub', 'event', 'download', 'lokibot'].includes(v)) showView(v); });
+  addEventListener('hashchange', () => { let v = location.hash.slice(1).split(/[/?]/)[0]; if (v === 'plans') v = 'benches'; if (v === 'chats') v = 'chat'; if (['chat','code', 'lessons', 'benches', 'teamchat', 'sharedhub', 'event', 'download'].includes(v)) showView(v); });
   $('#openSettings').onclick = () => { if (window.LZRoute) LZRoute.prefetchApps(); renderSettings(); openModal('settings'); closeSidebarMobile(); };
   $('#historySearch').oninput = renderHistory;
   $('#historySearchClear') && ($('#historySearchClear').onclick = () => {
@@ -6816,6 +7464,31 @@ function bind(){
   ['dragenter', 'dragover'].forEach(ev => comp.addEventListener(ev, e => { e.preventDefault(); comp.classList.add('drag'); }));
   ['dragleave', 'drop'].forEach(ev => comp.addEventListener(ev, e => { e.preventDefault(); comp.classList.remove('drag'); }));
   comp.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
+  // BUI-33: drop files anywhere on the page (desktop, tablets, phones with drag support)
+  (() => {
+    let depth = 0;
+    let ov = document.getElementById('lzDropOverlay');
+    if (!ov){
+      ov = document.createElement('div');
+      ov.id = 'lzDropOverlay';
+      ov.className = 'lz-drop-overlay';
+      ov.hidden = true;
+      ov.innerHTML = '<div class="lz-drop-card"><div class="lz-drop-ic">📎</div><b>Drop files to analyze</b><span>PDF · Word · Excel · PowerPoint · images · code · ZIP · audio</span></div>';
+      document.body.appendChild(ov);
+    }
+    const hasFiles = e => !!(e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files'));
+    window.addEventListener('dragenter', e => { if (!hasFiles(e)) return; depth++; ov.hidden = false; requestAnimationFrame(() => ov.classList.add('on')); });
+    window.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+    window.addEventListener('dragleave', e => { if (!hasFiles(e)) return; depth = Math.max(0, depth - 1); if (!depth){ ov.classList.remove('on'); setTimeout(() => { if (!depth) ov.hidden = true; }, 180); } });
+    window.addEventListener('drop', e => {
+      depth = 0; ov.classList.remove('on'); ov.hidden = true;
+      if (!hasFiles(e) || e.defaultPrevented) return;
+      if (e.target && e.target.closest && e.target.closest('.modal, .lab, input[type=file], [data-own-drop]')) return;
+      e.preventDefault();
+      const files = [...e.dataTransfer.files];
+      if (files.length) addFiles(files);
+    });
+  })();
   $('#micBtn').onclick = toggleDictation;
   $('#enhanceBtn') && ($('#enhanceBtn').onclick = () => openLab('enhance'));
   // Composer 1-click AI Prompt Enhancer button
@@ -6862,8 +7535,8 @@ function bind(){
       { ic: '💬', title: isH ? 'שיחה חדשה' : 'New Chat', sub: 'Start a fresh conversation', kbd: 'Ctrl+K', run: () => startNewChat() },
       { ic: '✨', title: isH ? 'התאמה אישית (Personalization)' : 'Open Personalization Studio', sub: 'Customize AI tone, persona & instructions', kbd: 'Settings', run: () => { activeSettingsTab = 5; renderSettings(); openModal('settings'); } },
       { ic: '🎨', title: isH ? 'יצירת תמונה עם AI' : 'Generate AI Image', sub: 'Switch composer to Image Generation mode', kbd: 'Stark', run: () => { setModel('stark'); setMode('image'); showView('chat'); $('#prompt').focus(); } },
-      { ic: '🎬', title: isH ? 'יצירת סרטון AI (LTX / Wan 2.1 / Veo)' : 'Generate AI Video', sub: 'Multi-provider neural video studio', kbd: 'Stark', run: () => { setModel('stark'); setMode('video'); showView('chat'); $('#prompt').focus(); } },
-      { ic: '</>', title: 'LokiCode Studio', sub: '11-language AI IDE + live compiler', kbd: 'Ctrl+Shift+L', run: () => showView('code') },
+      { ic: '🎬', title: isH ? 'יצירת סרטון AI' : 'Generate AI Video', sub: 'Lokizenith neural video studio', kbd: 'Stark', run: () => { setModel('stark'); setMode('video'); showView('chat'); $('#prompt').focus(); } },
+      { ic: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4"/><path d="m16 8 4 4-4 4"/><path d="m14 5-4 14"/></svg>', title: 'LokiCode', sub: 'Codex-style coding agent: environments, tasks, any file type', kbd: 'Ctrl+Shift+L', run: () => showView('code') },
       { ic: '💎', title: isH ? 'תוכניות ומחירים' : 'Subscription Plans', sub: 'Free, Pro & Ultimate features', kbd: 'Plans', run: () => showView('benches') },
       { ic: '⬇', title: 'Download App', sub: 'Windows Desktop & Android APK', kbd: 'App', run: () => showView('download') },
       { ic: '🌐', title: 'Shared Hub', sub: 'Community chats & code snippets', kbd: 'Hub', run: () => showView('sharedhub') },
@@ -7153,17 +7826,24 @@ registerSettings({
   sub: 'Themes, accent colors & font size',
   render(root){
     const themes = [
-      { id: 'emerald', name: 'Emerald Night', accent: '#00ff9c', blurb: 'Lokizenith default' },
-      { id: 'midnight', name: 'Midnight', accent: '#8eb4ff', blurb: 'Cooler contrast' },
-      { id: 'aurora', name: 'Aurora', accent: '#5eead4', blurb: 'Soft teal glow' }
+      { id: 'emerald', name: 'Emerald Night', accent: '#00ff9c', bg: '#07110d', blurb: 'Lokizenith default' },
+      { id: 'midnight', name: 'Midnight', accent: '#8eb4ff', bg: '#070d1d', blurb: 'Cooler contrast' },
+      { id: 'aurora', name: 'Aurora', accent: '#5eead4', bg: '#051416', blurb: 'Soft teal glow' },
+      { id: 'sakura', name: 'Sakura', accent: '#ff7eb6', bg: '#1a0a12', blurb: 'Cherry-blossom pink' },
+      { id: 'sunset', name: 'Sunset', accent: '#ff8a4c', bg: '#1c0c08', blurb: 'Warm orange dusk' },
+      { id: 'ocean', name: 'Deep Ocean', accent: '#38bdf8', bg: '#05101f', blurb: 'Calm sea blue' },
+      { id: 'royal', name: 'Royal Violet', accent: '#a78bfa', bg: '#0f0a1f', blurb: 'Rich purple night' },
+      { id: 'gold', name: 'Golden Hour', accent: '#fbbf24', bg: '#151006', blurb: 'Amber and gold' },
+      { id: 'crimson', name: 'Crimson', accent: '#ff4d6d', bg: '#190608', blurb: 'Bold ruby red' },
+      { id: 'mono', name: 'Graphite', accent: '#e5e7eb', bg: '#0e0e0e', blurb: 'Clean monochrome' }
     ];
-    const accents = ['#00ff9c', '#5eead4', '#8eb4ff', '#c4b5fd', '#f9a8d4', '#fbbf24'];
+    const accents = ['#00ff9c', '#5eead4', '#8eb4ff', '#c4b5fd', '#f9a8d4', '#fbbf24', '#ff8a4c', '#38bdf8', '#ff4d6d', '#e5e7eb'];
     const paint = () => {
       root.innerHTML = `<h3>Appearance</h3>
         <p style="color:var(--muted);font-size:.84rem;margin:0 0 12px">Choose a theme, an accent, and a reading size. The rest of the app keeps its layout.</p>
         <div class="set-row col"><div class="lbl"><b>Theme</b><small>Applied only when you pick one</small></div>
           <div class="set-theme-grid">${themes.map(th => `<button type="button" class="set-theme-card ${ (S.uiTheme || 'emerald') === th.id ? 'on' : '' }" data-theme="${th.id}">
-            <div class="set-theme-sw" style="background:linear-gradient(135deg,${th.accent},#07110d)"></div>
+            <div class="set-theme-sw" style="background:linear-gradient(135deg,${th.accent},${th.bg || '#07110d'})"></div>
             <b>${th.name}</b><small style="display:block;color:var(--muted)">${th.blurb}</small>
           </button>`).join('')}</div>
         </div>
@@ -7195,8 +7875,207 @@ registerSettings({
     paint();
   }
 });
+
+registerSettings({
+  id: 'accountSecurity25',
+  title: 'Account',
+  icon: '👤',
+  sub: 'Profile, email, sessions and security',
+  render(root){
+    const user = window.LZAuth && LZAuth.getUser ? LZAuth.getUser() : null;
+    const email = user && ((user.emailVerified || user.hasVerifiedEmail) ? (user.email || user.googleEmail) : (user.googleEmail || '')) || '';
+    const pendingEmail = (user && user.pendingEmail) || '';
+    const hasEmail = !!(user && (user.hasVerifiedEmail || user.emailVerified || email));
+    const plan = (user && (user.effectivePlan || user.plan)) || 'free';
+    const planTag = (window.LZAuth && LZAuth.getPlanTagHtml) ? LZAuth.getPlanTagHtml(plan, 'sm', user && user.username, user) : `<span class="lz-plan-tag sm">${esc(String(plan).toUpperCase())}</span>`;
+    const initial = user ? String(user.username || user.displayName || '?').slice(0,1).toUpperCase() : '?';
+    const avatar = user && user.avatarUrl
+      ? `<img class="acc-avatar" src="${esc(user.avatarUrl)}" alt="">`
+      : `<div class="acc-avatar" aria-hidden="true">${esc(initial)}</div>`;
+    const tosVer = user && user.tosAcceptedVersion ? esc(user.tosAcceptedVersion) : 'Not accepted yet';
+    const tosAt = user && user.tosAcceptedAt ? new Date(user.tosAcceptedAt).toLocaleString() : '';
+    root.innerHTML = `<div class="acc-studio">
+      <div class="acc-card acc-hero-card">
+        <div class="acc-hero">
+          ${avatar}
+          <div>
+            <h3>${user ? '@' + esc(user.username || '') : 'Sign in to manage your account'}</h3>
+            <small>${user && user.displayName ? esc(user.displayName) + ' · ' : ''}Your Lokizenith profile</small>
+            <div style="margin-top:8px">${user ? planTag : ''}</div>
+          </div>
+        </div>
+      </div>
+      <div class="acc-card">
+        <h4>Email</h4>
+        ${hasEmail
+          ? `<div class="acc-status"><span class="acc-dot"></span><b>Confirmed</b><span>${esc(email)}</span></div><p class="acc-lead">Password resets and account-change codes are sent here from Lokizenith Support.</p>`
+          : pendingEmail
+            ? `<div class="acc-status"><span class="acc-dot warn"></span><b>Pending confirmation</b><span>${esc(pendingEmail)}</span></div><p class="acc-lead">Click the green Confirm email button in the message from Lokizenith Support. Open tabs will update as soon as you confirm.</p>`
+            : `<div class="acc-status"><span class="acc-dot warn"></span><b>No confirmed email</b></div><p class="acc-lead">Add an email to change your username or password, and to use forgot password.</p>`}
+        <div class="acc-grid">
+          <input id="accNewEmail" type="email" placeholder="${hasEmail ? 'Change to a new email' : 'Add your email'}" ${user?'':'disabled'}>
+        </div>
+        <div class="acc-actions">
+          <button class="btn-primary" type="button" id="accStartEmail">${hasEmail ? 'Change email' : 'Add email'}</button>
+          ${pendingEmail ? '<button class="btn-ghost" type="button" id="accResendEmail">Resend confirmation</button>' : ''}
+        </div>
+      </div>
+      <div class="acc-card">
+        <h4>Username &amp; password</h4>
+        <p class="acc-lead">Each change is confirmed with a 6-digit code emailed by Lokizenith Support. ${hasEmail ? '' : 'Add a confirmed email first.'}</p>
+        <div class="acc-grid">
+          <input id="accNewUser" type="text" maxlength="28" placeholder="New username" ${user?'':'disabled'}>
+          <input id="accNewPass" type="password" minlength="8" autocomplete="new-password" placeholder="New password (at least 8 characters)" ${user?'':'disabled'}>
+          <input id="accNewPass2" type="password" minlength="8" autocomplete="new-password" placeholder="Confirm new password" ${user?'':'disabled'}>
+        </div>
+        <div class="acc-actions">
+          <button class="btn-primary" type="button" id="accStartUser">Change username</button>
+          <button class="btn-ghost" type="button" id="accStartPass">Change password</button>
+        </div>
+      </div>
+      <div class="acc-card">
+        <h4>Sessions &amp; devices</h4>
+        <p class="acc-lead" id="accSessionHint">Devices signed in on this account.</p>
+        <div id="accDeviceList"></div>
+        <div class="acc-actions"><button class="btn-ghost" type="button" id="accLogoutOthers">Log out other devices</button></div>
+      </div>
+      <div class="acc-card">
+        <h4>Terms acceptance</h4>
+        <p class="acc-lead">Version ${tosVer}${tosAt ? ' · accepted ' + esc(tosAt) : ''}.</p>
+        <div class="acc-actions">
+          <a class="btn-ghost" href="/terms" target="_blank" rel="noopener">Terms of Service</a>
+          <a class="btn-ghost" href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+        </div>
+      </div>
+      <div class="acc-card acc-danger">
+        <h4>Log out &amp; danger zone</h4>
+        <p class="acc-lead">Log out of this device, or sign every other session out and keep this one.</p>
+        <div class="acc-actions">
+          <button class="btn-primary" type="button" id="accLogout">Log out</button>
+          <button class="btn-danger" type="button" id="accLogoutOthers2">Log out other devices</button>
+        </div>
+      </div>
+      <p id="accMsg" class="acc-lead"></p>
+    </div>`;
+    if (!user) return;
+    const msg = root.querySelector('#accMsg');
+    const token = localStorage.getItem('lz.authToken') || '';
+    const api = async (path, body, method) => {
+      const r = await fetch(path, { method: method || 'POST', headers: { 'Content-Type': 'application/json', 'x-lz-token': token }, body: method === 'GET' ? undefined : JSON.stringify(body||{}) });
+      const j = await r.json().catch(()=>({}));
+      if (!r.ok) throw new Error(j.error || 'Request failed');
+      if (j.account && window.LZAuth?.updateAccountState) LZAuth.updateAccountState(j.account);
+      return j;
+    };
+    const openCode = (j, title, lead, confirmPath) => {
+      if (!j.challengeId) throw new Error('No confirmation code was issued.');
+      if (!window.LZCodeModal) throw new Error('The confirmation window could not be opened. Refresh and try again.');
+      LZCodeModal.open({
+        title,
+        lead,
+        challengeId: j.challengeId,
+        confirmPath: confirmPath || '/api/account/confirm-change',
+        expiresAt: j.expiresAt,
+        resendAt: j.resendAt,
+        sentToHint: j.sentToHint,
+        token,
+        onSuccess(res){
+          if (res.account && window.LZAuth?.updateAccountState) LZAuth.updateAccountState(res.account);
+          const text = res.message || 'Your account was updated.';
+          msg.textContent = text;
+          if (window.App?.toast) App.toast(text, 'ok');
+          try { if (window.App?.renderSettings) App.renderSettings(); } catch {}
+        }
+      });
+    };
+    const loadSessions = async () => {
+      try {
+        const j = await fetch('/api/auth/sessions', { headers: { 'x-lz-token': token, 'Cache-Control': 'no-store' } }).then(r => r.json());
+        const hint = root.querySelector('#accSessionHint');
+        if (hint && j && typeof j.others === 'number') hint.textContent = j.others === 0 ? 'Only this device is signed in.' : ('This device plus ' + j.others + ' other session' + (j.others === 1 ? '' : 's') + '.');
+        const list = root.querySelector('#accDeviceList');
+        if (list && Array.isArray(j.devices) && j.devices.length){
+          list.innerHTML = j.devices.map((d, i) => `<div class="acc-session"><span>${esc(d.deviceType || 'Device')}${d.os ? ' · ' + esc(d.os) : ''}${d.browser ? ' · ' + esc(d.browser) : ''}</span><small>${i===0?'Recent': (d.updatedAt ? new Date(d.updatedAt).toLocaleString() : '')}</small></div>`).join('');
+        }
+      } catch {}
+    };
+    loadSessions();
+    const logoutOthers = async () => {
+      if (!token){ toast('Sign in first', 'err'); return; }
+      const okLogout = await confirmDanger({ title: t('Sign out every other device? This browser stays signed in.'), confirmLabel: t('Sign out'), cancelLabel: t('Cancel') });
+      if (!okLogout) return;
+      try {
+        const r = await fetch('/api/auth/logout-others', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-lz-token': token } });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || 'Could not sign out other devices');
+        toast(j.revokedCount ? 'Signed out ' + j.revokedCount + ' other session' + (j.revokedCount === 1 ? '' : 's') : 'No other devices were signed in');
+        loadSessions();
+      } catch(err){ toast(err.message || 'Could not sign out other devices', 'err'); }
+    };
+    const startEmail = async (em, purpose, useCode) => {
+      const j = await api('/api/account/email/start', { email: em, purpose, mode: useCode ? 'code' : undefined });
+      if (j.account && window.LZAuth?.updateAccountState) LZAuth.updateAccountState(j.account);
+      if (useCode && j.challengeId){
+        openCode(j, purpose === 'change_email' ? 'Confirm your email change' : 'Confirm your email', 'We sent a 6-digit code', '/api/account/email/confirm');
+        msg.textContent = 'Enter the 6-digit code we sent to ' + (j.sentToHint || 'your email') + '.';
+        return j;
+      }
+      msg.textContent = j.message || (j.mailConfigured === false
+        ? 'Your email was saved and is pending confirmation. Email sending is not connected yet.'
+        : 'We sent a confirmation email with a Confirm email button.');
+      if (window.App?.toast) App.toast(msg.textContent, 'ok');
+      try { if (window.App?.renderSettings) App.renderSettings(); } catch {}
+      return j;
+    };
+    root.querySelector('#accStartEmail').onclick = async () => {
+      msg.textContent = '';
+      try {
+        const em = (root.querySelector('#accNewEmail').value || '').trim();
+        if (!em){ msg.textContent = 'Enter an email first.'; root.querySelector('#accNewEmail').focus(); return; }
+        await startEmail(em, hasEmail ? 'change_email' : 'add_email', !!hasEmail);
+      } catch(err){ msg.textContent = err.message || 'Could not start the change.'; }
+    };
+    const resend = root.querySelector('#accResendEmail');
+    if (resend) resend.onclick = async () => {
+      msg.textContent = '';
+      try {
+        await startEmail(pendingEmail, 'add_email');
+      } catch(err){ msg.textContent = err.message || 'Could not resend the email.'; }
+    };
+    root.querySelector('#accStartUser').onclick = async () => {
+      msg.textContent = '';
+      try {
+        const newUser = (root.querySelector('#accNewUser').value || '').trim();
+        if (!newUser || newUser === user.username){ msg.textContent = 'Enter a new username first.'; return; }
+        if (!hasEmail){ msg.textContent = 'Add and confirm an email first. Then you can change your username.'; root.querySelector('#accNewEmail').focus(); return; }
+        const j = await api('/api/account/username/start', { username: newUser });
+        openCode(j, 'Confirm your new username', 'We sent a 6-digit code');
+        msg.textContent = 'Enter the 6-digit code we sent to ' + (j.sentToHint || 'your email') + '.';
+      } catch(err){ msg.textContent = err.message || 'Could not start the change.'; }
+    };
+    root.querySelector('#accStartPass').onclick = async () => {
+      msg.textContent = '';
+      try {
+        const pw = root.querySelector('#accNewPass').value || '';
+        const pw2 = root.querySelector('#accNewPass2').value || '';
+        if (!pw){ msg.textContent = 'Enter a new password first.'; return; }
+        if (!hasEmail){ msg.textContent = 'Add and confirm an email first. Then you can change your password.'; root.querySelector('#accNewEmail').focus(); return; }
+        const j = await api('/api/account/password/start', { password: pw, confirm: pw2 });
+        openCode(j, 'Confirm your new password', 'We sent a 6-digit code');
+        msg.textContent = 'Enter the 6-digit code we sent to ' + (j.sentToHint || 'your email') + '.';
+      } catch(err){ msg.textContent = err.message || 'Could not start the change.'; }
+    };
+    root.querySelector('#accLogoutOthers').onclick = logoutOthers;
+    root.querySelector('#accLogoutOthers2').onclick = logoutOthers;
+    root.querySelector('#accLogout').onclick = () => {
+      if (window.LZAuth && typeof LZAuth.logout === 'function') LZAuth.logout();
+      else document.getElementById('lzLogoutBtn')?.click();
+    };
+  }
+});
 registerSettings({
   id: 'privacy12',
+
   title: 'Data & Privacy',
   icon: '🔒',
   sub: 'Export data & sign out other devices',
@@ -7209,6 +8088,12 @@ registerSettings({
       </div>
       <div class="set-row"><div class="lbl"><b>Log out other devices</b><small id="setSessionHint">Other sessions on this account</small></div>
         <button class="btn-primary" id="setLogoutOthers" type="button">Log out other devices</button>
+      </div>
+      <div class="set-row col"><div class="lbl"><b>Legal</b><small>Read the documents that apply to your account.</small></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a class="btn-ghost" href="/terms" target="_blank" rel="noopener">Terms of Service</a>
+          <a class="btn-ghost" href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>
+        </div>
       </div>
       <div class="set-row col"><div class="lbl"><b>What is included</b><small>Username ${user ? '@' + esc(user.username || '') : '(sign in to export a profile)'}, plan, chats on this account, and settings. Passwords are never exported. Team Chat messages stay on the server for the other members of those rooms.</small></div></div>`;
     root.querySelector('#setPrivacyExport').onclick = () => {
@@ -7246,11 +8131,12 @@ window.LZRoute = {
   hydrate(){
     const v = document.body.dataset.view || 'chat';
     if (!lzSignedIn()) return;
-    if (v === 'code') ensureRouteScript('/lokicode.js').then(() => ensureRichText()).then(() => { if (window.LokiCode) LokiCode.onShow(); });
+    if (v === 'code') ensureRouteScript('/rd41-code.js?v=4').then(() => ensureRichText()).then(() => { if (window.LokiCode) LokiCode.onShow(); });
     if (v === 'benches') ensureRouteScript('/benches.js').then(() => { if (window.LokiBenches) LokiBenches.onShow(); });
     this.prefetchApps();
   },
   prefetchApps(){
+    if (!lzSignedIn() && window.LZ && LZ.loadScript && !window.__lzPlaces){ window.__lzPlaces = true; setTimeout(() => LZ.loadScript('/places.js').catch(() => {}), 900); }
     if (!lzSignedIn() || !window.LZ || window.__lzPrefetch) return;
     window.__lzPrefetch = true;
     const run = () => {
@@ -7263,6 +8149,7 @@ window.LZRoute = {
 };
 async function init(){
   applySettings(); bind();
+  setTimeout(() => { try { if (!window.LZMaps && window.LZ && LZ.loadScript) LZ.loadScript('/places.js').catch(() => {}); } catch(_e){} }, 1800);
   setModel(MODELS[state.model] ? state.model : 'fera', true);
   setLevel(Math.max(0, Math.min(4, state.level ?? 2)), true);
   setAnswerLength(normalizeAnswerLength(state.answerLength), true);
@@ -7283,8 +8170,7 @@ async function init(){
   }
   ensureRichText();
   updateSend();
-  if (/^\/lokibot\/?$/.test(location.pathname)) history.replaceState(null, '', '/#lokibot');
-  const hv = location.hash.slice(1); if (['code', 'benches', 'teamchat', 'sharedhub', 'event', 'download', 'lokibot'].includes(hv)) showView(hv);
+  let hv = location.hash.slice(1).split(/[/?]/)[0]; if (hv === 'plans') hv = 'benches'; if (['lessons', 'benches', 'teamchat', 'sharedhub', 'event', 'download'].includes(hv)) showView(hv); else showView(lzSavedMode()==='code'?'code':'chat');
   if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => {};
   if (document.fonts) document.fonts.ready.then(() => setLevel(state.level, true));
   // Answers that kept generating on the server while the app was closed or on another device.
@@ -7328,8 +8214,8 @@ function renderFeatureChips(){
   const bar = document.getElementById('featureChips');
   if (bar){ bar.hidden = true; bar.innerHTML = ''; }
 }
-function registerLab(l){ LABS.push(l); renderLabsMenu(); }
+function registerLab(l){ if (!l || LABS.some(x => x.id === l.id)) return; LABS.push(l); renderLabsMenu(); }
 function addConversation(title, messages){ const c = newConv(); c.title = title; c.messages = messages; state.convs.unshift(c); persist(c); renderHistory(); return c; }
-window.App = {onGenEvent, refreshRemoteGens, registerBackground, BG, BGX, registerSettings, grow, registerTool, registerCard, cardEl, persistMsg, sendText, scrollDown, renderMessages, renderHistory, openLab, newConv, persist, deliberate, webResearch, sourcesContext, imagesEl, FEATURE_INFO, MODELS, LABS, ANSWER_LENGTHS, renderLabsMenu, renderSettings, startNewChat, state, settings: () => S, saveSettings, applySettings, toast, download, copyText, mdToHtml, renderMarkdown, enhance, Work, showView, upgradeCard, setModel, setLevel, setAnswerLength, setDeepSearch, exportCurrentChat, isHeb, esc, el, $, $$, sound, systemPrompt, openModal, closeModal, confirmDanger, backgroundCatalog, registerLab, addConversation, selectConv, plain, speak, utter, bestVoice, langOfText, BCP, LANG_NAME, uid, widgetEl, safeJSON, lightbox, sourcesEl, fmtDur, applyServerUserData, clearLocalAccountState, importSharedConversation, getUserPlanTier, refreshPlanLocks, getDeletedConvIds};
+window.App = {onGenEvent, refreshRemoteGens, registerBackground, BG, BGX, registerSettings, grow, registerTool, registerCard, cardEl, persistMsg, sendText, scrollDown, renderMessages, renderHistory, openLab, newConv, persist, deliberate, webResearch, sourcesContext, imagesEl, FEATURE_INFO, MODELS, LABS, ANSWER_LENGTHS, renderLabsMenu, renderSettings, startNewChat, state, settings: () => S, saveSettings, applySettings, toast, download, copyText, mdToHtml, renderMarkdown, enhance, Work, showView, upgradeCard, setModel, setLevel, setAnswerLength, setDeepSearch, exportCurrentChat, isHeb, esc, el, $, $$, sound, systemPrompt, openModal, closeModal, confirmDanger, backgroundCatalog, registerLab, addConversation, selectConv, plain, speak, utter, bestVoice, langOfText, BCP, LANG_NAME, uid, widgetEl, safeJSON, lightbox, sourcesEl, fmtDur, applyServerUserData, clearLocalAccountState, importSharedConversation, getUserPlanTier, refreshPlanLocks, isAdminUser, isModelLockedForUser, getDeletedConvIds};
 init();
 })();

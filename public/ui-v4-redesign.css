@@ -5,7 +5,7 @@
    - Redesigned AI & User Chat Bubbles, Markdown, Tables, Code Blocks & Working UI
    - Unified Button, Control, Menu, Input & Focus System
    - Complete LokiCode IDE & Compiler Modals Redesign
-   - Complete Plans, Team Chat, Shared Hub, Download App, LokiBot, Events,
+   - Complete Plans, Team Chat, Shared Hub, Download App, Events,
      Settings, Personalization, Auth Overlay & Admin Suite Redesign
    ========================================================================== */
 
@@ -750,7 +750,8 @@ select:focus-visible {
   pointer-events: none;
 }
 
-.lc-title-row h1 {
+.lc-title-row h1,
+.lc-title-row h2 {
   font-family: var(--font);
   font-weight: 800;
   letter-spacing: -0.025em;
@@ -1095,7 +1096,7 @@ select:focus-visible {
 }
 
 /* ==========================================================================
-   6. TEAM CHAT, SHARED HUB, DOWNLOAD APP, LOKIBOT & EVENTS VIEWS
+   6. TEAM CHAT, SHARED HUB, DOWNLOAD APP & EVENTS VIEWS
    ========================================================================== */
 #teamChatView .tc-shell,
 #teamChatView .tc-sidebar,
@@ -1103,8 +1104,6 @@ select:focus-visible {
 #sharedHubView .sh-shell,
 #sharedHubView .sh-card,
 #sharedHubView .sh-hero,
-#lokiBotView .lb-hero,
-#lokiBotView .lb-card,
 #eventView .ev-hero,
 #eventView .ev-card {
   background: var(--v4-panel) !important;

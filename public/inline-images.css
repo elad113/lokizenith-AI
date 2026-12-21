@@ -1,0 +1,51 @@
+/* BUI-15 inline answer images: clean rounded photos, no overlays/text */
+.bubble.lz-ifig-host{display:flow-root}
+.lz-ifig{margin:.7em 0;padding:0;border-radius:16px;overflow:hidden;cursor:zoom-in;position:relative;
+  width:100%;max-width:560px;aspect-ratio:var(--lz-r,1.5);max-height:340px;
+  background:linear-gradient(110deg,rgba(255,255,255,.05) 8%,rgba(255,255,255,.12) 18%,rgba(255,255,255,.05) 33%);background-size:200% 100%;animation:lzIfShim 1.3s linear infinite;
+  box-shadow:0 6px 22px rgba(0,0,0,.28);outline:none;-webkit-tap-highlight-color:transparent}
+.lz-ifig.ready{animation:none;background:rgba(255,255,255,.04)}
+.bubble .lz-ifig img,.lz-ifig img{position:absolute;inset:0;display:block;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;margin:0!important;border-radius:0!important;object-fit:cover;opacity:0;transform:scale(1.02);transition:opacity .35s ease,transform .5s ease;user-select:none;-webkit-user-drag:none}
+.lz-ifig.ready img{opacity:1;transform:none}
+.lz-ifig:hover img,.lz-ifig:focus-visible img{transform:scale(1.025)}
+.lz-ifig:focus-visible{box-shadow:0 0 0 2px rgba(var(--acc-rgb,0,255,156),.7)}
+@keyframes lzIfShim{to{background-position-x:-200%}}
+/* BUI-50: a photo always sits beside its own text (alternating sides), never alone on a row */
+.bubble.lz-has-ifig .lz-ifig,.lz-ifig{float:inline-end;clear:inline-end;width:min(300px,40%);min-width:116px;max-height:240px;aspect-ratio:var(--lz-r,1.5);margin:.25em 0 .45em 1em}
+[dir=rtl] .lz-ifig,.bubble[dir=rtl] .lz-ifig{margin:.25em 1em .45em 0}
+.bubble.lz-has-ifig .lz-ifig.lz-alt{float:inline-start;clear:inline-start;margin:.25em 1em .45em 0}
+[dir=rtl] .lz-ifig.lz-alt,.bubble[dir=rtl] .lz-ifig.lz-alt{margin:.25em 0 .45em 1em}
+li:has(> .lz-ifig)::after{content:"";display:block;clear:both}
+.bubble.lz-has-ifig :is(h1,h2,h3,h4,pre,table,hr){clear:both}
+.bubble.lz-has-ifig :is(p,li){overflow-wrap:anywhere}
+@media (max-width:520px){.lz-ifig,.bubble.lz-has-ifig .lz-ifig{width:44%;max-height:150px;border-radius:12px}}
+.lz-ilb{position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.9);display:grid;place-items:center;padding:24px;cursor:zoom-out;animation:fade .2s}
+.lz-ilb.out{opacity:0;transition:opacity .18s}
+.lz-ilb img{max-width:100%;max-height:100%;border-radius:16px;object-fit:contain;box-shadow:0 30px 80px rgba(0,0,0,.7)}
+.lz-ilb-x{position:fixed;top:14px;inset-inline-end:14px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.14);color:#fff;font-size:24px;line-height:1;cursor:pointer}
+/* BUI-37: photos arrive already decoded, exactly when the typing reaches them */
+.lz-ifig.instant{animation:none;background:rgba(255,255,255,.04)}
+.lz-ifig.instant img{opacity:1;transform:none;transition:transform .5s ease}
+.lz-ifig.broken{display:none}
+.bubble.streaming>.lz-ifig:last-child::after{content:none;display:none}
+
+/* BUI-50: real-photo gallery for "find me pictures of …" (1-7 photos) */
+.lz-fgal{display:grid;gap:8px;margin:10px 0 2px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));max-width:640px}
+.lz-fgal.n1{grid-template-columns:minmax(0,520px)}
+.lz-fgal.n2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.lz-fgal-it{position:relative;margin:0;border-radius:14px;overflow:hidden;cursor:zoom-in;aspect-ratio:3/2;
+  background:linear-gradient(110deg,rgba(var(--acc-rgb,0,255,156),.08) 8%,rgba(var(--acc-rgb,0,255,156),.18) 18%,rgba(var(--acc-rgb,0,255,156),.08) 33%);background-size:200% 100%;
+  border:1px solid rgba(var(--acc-rgb,0,255,156),.22);
+  opacity:0;transform:translateY(6px) scale(.98);animation:lzFgalShimmer 1.2s linear infinite,lzFgalIn .38s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:0s,calc(var(--i,0)*60ms)}
+.lz-fgal.n1 .lz-fgal-it{aspect-ratio:16/10}
+.lz-fgal-it img{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .3s ease,transform .35s ease}
+.lz-fgal-it.ready{animation:none;opacity:1;transform:none;background:#06110c}
+.lz-fgal-it.ready img{opacity:1}
+.lz-fgal-it:hover img,.lz-fgal-it:focus-visible img{transform:scale(1.04)}
+.lz-fgal-it:focus-visible{outline:2px solid var(--acc,#00ff9c);outline-offset:2px}
+.lz-fgal-it figcaption{position:absolute;left:0;right:0;bottom:0;padding:14px 8px 5px;font-size:.68rem;color:#eafff5;
+  background:linear-gradient(transparent,rgba(0,0,0,.72));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+@keyframes lzFgalIn{to{opacity:1;transform:none}}
+@keyframes lzFgalShimmer{to{background-position:-200% 0}}
+@media (max-width:560px){.lz-fgal{grid-template-columns:repeat(2,minmax(0,1fr))}.lz-fgal.n1{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.lz-fgal-it,.lz-fgal-it.ready{animation:none;opacity:1;transform:none}}

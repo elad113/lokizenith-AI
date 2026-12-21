@@ -29,7 +29,15 @@ export function getFirestoreDb(): Firestore {
     app = initializeApp({ projectId, credential: applicationDefault() });
   }
   cachedDb = !databaseId || databaseId === '(default)' ? getFirestore(app) : getFirestore(app, databaseId);
+  try { cachedDb.settings({ ignoreUndefinedProperties: true }); } catch {}
   return cachedDb;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
 }
 
 async function listDocs(db: Firestore, name: string): Promise<QueryDocumentSnapshot[]> {
@@ -104,7 +112,7 @@ async function commitOps(
       if (op.kind === 'delete') batch.delete(ref);
       else batch.set(ref, op.data || {});
     }
-    await batch.commit();
+    await withTimeout(batch.commit(), 8_000, 'Firestore batch.commit');
   }
 }
 
@@ -178,6 +186,8 @@ export async function applyFlush(payload: FlushPayload): Promise<{ writes: numbe
         token,
         userId: String(parsed?.userId || ''),
         createdAt: Number(parsed?.createdAt || 0),
+        lastSeenAt: Number(parsed?.lastSeenAt || 0) || undefined,
+        expiresAt: Number(parsed?.expiresAt || 0) || undefined,
       },
     });
   }
@@ -212,7 +222,7 @@ export async function loadEntireStore(): Promise<{ store: Record<string, any> }>
       ? sectionRecords.meta
       : {};
   delete sectionRecords.meta;
-  const sessions: Record<string, { token: string; userId: string; createdAt: number }> = {};
+  const sessions: Record<string, { token: string; userId: string; createdAt: number; lastSeenAt?: number; expiresAt?: number }> = {};
   for (const doc of sessionDocs) {
     const data = doc.data() || {};
     const token = String(data.token || '');
@@ -221,6 +231,8 @@ export async function loadEntireStore(): Promise<{ store: Record<string, any> }>
       token,
       userId: String(data.userId || ''),
       createdAt: Number(data.createdAt || 0),
+      lastSeenAt: Number(data.lastSeenAt || 0) || undefined,
+      expiresAt: Number(data.expiresAt || 0) || undefined,
     };
   }
   return {
@@ -250,7 +262,7 @@ export async function loadEntireStore(): Promise<{ store: Record<string, any> }>
 }
 
 export async function lookupSession(token: string): Promise<{
-  session: { token: string; userId: string; createdAt: number } | null;
+  session: { token: string; userId: string; createdAt: number; lastSeenAt?: number; expiresAt?: number } | null;
   user: any;
   userData: any;
 } | null> {
@@ -265,6 +277,8 @@ export async function lookupSession(token: string): Promise<{
     token: clean,
     userId: String(data.userId || ''),
     createdAt: Number(data.createdAt || 0),
+    lastSeenAt: Number(data.lastSeenAt || 0) || undefined,
+    expiresAt: Number(data.expiresAt || 0) || undefined,
   };
   if (!session.userId) return { session, user: null, userData: null };
   const [user, userData] = await Promise.all([
@@ -304,7 +318,7 @@ async function deleteAllDocs(db: Firestore, name: string): Promise<void> {
     if (snap.empty) return;
     const batch = db.batch();
     snap.docs.forEach((doc) => batch.delete(doc.ref));
-    await batch.commit();
+    await withTimeout(batch.commit(), 8_000, 'Firestore batch.commit');
     if (snap.size < 400) return;
   }
 }

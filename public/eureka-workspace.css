@@ -31,3 +31,14 @@
 .ew-fs-bottom{background:rgba(5,15,11,.92);border-top:1px solid rgba(0,255,156,.2);padding-bottom:env(safe-area-inset-bottom)}
 .ew-fs-bottom .ew-log{max-height:110px}
 @media (max-width:640px){.ew-tile{margin:10px 0;border-radius:14px}.ew-chips button{font-size:11.5px}}
+
+/* Separate Windows app stream. Keep one iframe mounted during fullscreen. */
+.ew-win{width:min(100%,760px);box-sizing:border-box;margin:16px auto;overflow:hidden}
+.ew-win-preview{display:grid;place-items:center;position:relative;aspect-ratio:16/9;min-height:130px;background:#080b12;border-radius:12px;overflow:hidden}
+.ew-win-preview iframe{width:100%;height:100%;border:0;display:block}
+.ew-win-status,.ew-win-log{margin:0;padding:12px;text-align:center;font-size:14px}
+.ew-win-log:empty{display:none}
+.ew-win [hidden]{display:none!important}
+.ew-win-expanded,.ew-win:fullscreen{box-sizing:border-box;position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;z-index:2147483000;margin:0;border-radius:0;background:#10131c;color:#f0f3ff;display:flex;flex-direction:column;overflow:auto}
+.ew-win-expanded .ew-win-preview,.ew-win:fullscreen .ew-win-preview{flex:1;aspect-ratio:auto;min-height:0}
+.ew-win-full:disabled,.ew-win-close:disabled,.ew-win button:disabled{opacity:.48;cursor:default}

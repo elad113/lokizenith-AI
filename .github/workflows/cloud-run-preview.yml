@@ -16,6 +16,9 @@ on:
       - 'public/model3d*'
       - 'src/server/model3d*.ts'
       - 'scripts/model3d-collada-test.mjs'
+      - 'public/lokibot*'
+      - 'src/server/lokiBot.ts'
+      - 'scripts/lokibot*-test.mjs'
 
 permissions: {}
 

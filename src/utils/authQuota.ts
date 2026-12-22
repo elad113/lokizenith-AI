@@ -104,6 +104,8 @@ export interface AccountRecord {
   email?: string;
   emailVerified?: boolean;
   emailVerifiedAt?: number;
+  /** Only set by a mailbox confirmation or verified website Google OAuth. */
+  adminInviteEmailProof?: { email: string; googleSubject?: string };
   pendingEmail?: string;
   tosAcceptedVersion?: string;
   tosAcceptedAt?: number;

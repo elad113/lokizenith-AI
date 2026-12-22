@@ -402,10 +402,18 @@ function openCodesModal(initialTab = 'gift'){
   const title = $('#codesModalTitle');
   if (!modal || !body) return;
 
-  let activeTab = initialTab === 'dev' ? 'dev' : 'gift';
+  let activeTab = initialTab === 'admin' && state.token && state.user ? 'admin' : initialTab === 'dev' ? 'dev' : 'gift';
 
   function render(){
-    if (title) title.textContent = activeTab === 'dev' ? '🛠 DEV CODE Redemption' : '🎁 Gift Code Redemption';
+    if (title) title.textContent = activeTab === 'admin' ? 'Admin Dev Code' : activeTab === 'dev' ? '🛠 DEV CODE Redemption' : '🎁 Gift Code Redemption';
+    if(activeTab==='admin'){
+      body.innerHTML = '<div class="lz-code-tabs" role="tablist"><button type="button" class="lz-code-tab" data-t="gift">Gift Code</button><button type="button" class="lz-code-tab" data-t="dev">DEV CODE</button><button type="button" class="lz-code-tab on" data-t="admin">Admin Dev Code</button></div><div data-admin-invite-root></div>';
+      $$('[data-t]',body).forEach(btn=>btn.onclick=()=>{activeTab=btn.dataset.t;render();});
+      const panel=$('[data-admin-invite-root]',body);
+      import('/admin-invitations.js').then(m=>{if(panel?.isConnected)m.mountAdminInvitationPanel(panel,api);})
+        .catch(()=>{if(panel?.isConnected)panel.textContent='Admin invitations could not be loaded.';});
+      return;
+    }
     const isUnlim = usage.isUnlimited();
     const rem = usage.remaining();
     const lim = usage.limit();
@@ -419,6 +427,7 @@ function openCodesModal(initialTab = 'gift'){
       <div class="lz-code-tabs" role="tablist">
         <button type="button" class="lz-code-tab ${activeTab === 'gift' ? 'on' : ''}" data-t="gift">🎁 Gift Code</button>
         <button type="button" class="lz-code-tab ${activeTab === 'dev' ? 'on' : ''}" data-t="dev">🛠 DEV CODE</button>
+        ${state.token && state.user ? '<button type="button" class="lz-code-tab" data-t="admin">Admin Dev Code</button>' : ''}
       </div>
       ${activeTab === 'gift' ? `
         <div class="lz-code-panel">

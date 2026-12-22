@@ -19,6 +19,7 @@ import {
   findUserByInviteCode,
   getUserByToken,
   getSessionAuthState,
+  getPersistenceStatus,
   refreshSession,
   restoreOrGetSessionUser,
   registerAccount,
@@ -204,6 +205,8 @@ import { registerAdminV3Routes, registerAdminV3Middleware, adminDirectiveFor, pu
 import { registerEurekaWorkspaceRoutes } from './src/server/eurekaWorkspace.ts';
 import { registerBatch1126, tierOf as tierOfUser, subjectOf as subjectOfReq } from './src/server/batch1126.ts';
 import { registerLokiBot } from './src/server/lokiBot.ts';
+import { getFirestoreDb } from './src/server/firestoreIo.ts';
+import { firestoreAdminInvitationStore, invitationVerifiedEmail, registerAdminInvitations } from './src/server/adminInvitations.ts';
 import { registerSandbox } from './src/server/sandbox.ts';
 import { registerBui11 } from './src/server/bui11.ts';
 import { registerAdminBui18 } from './src/server/adminBui18.ts';
@@ -2179,6 +2182,32 @@ How you work:
   // Feature batch 2026-11-26: skills, tier limits, admin API-call log (src/server/batch1126.ts)
   registerBatch1126(app, { getAuthUser });
   registerLokiBot(app, req => getUserByToken(String(req.headers['x-lz-token'] || '')));
+  registerAdminInvitations(app, {
+    authenticate: req => {
+      const token = req.get('x-lz-token');
+      if (!token) return null;
+      const state = getSessionAuthState(token);
+      const sessionUser = state.status === 'ok' ? getUserByToken(token) : undefined;
+      if (state.status !== 'ok' || !sessionUser || getBanInfo(sessionUser)) return null;
+      return { uid: sessionUser.id, verifiedEmail: invitationVerifiedEmail(sessionUser),
+        verifiedOwner: Boolean(state.session.ownerGoogleSubject) && isRootAdminAccount(sessionUser),
+        sessionCreatedAt: state.session.createdAt };
+    },
+    targetByVerifiedEmail: email => {
+      const matches = Object.values(store.users).filter(user => invitationVerifiedEmail(user) === email);
+      if (matches.length !== 1 || getBanInfo(matches[0])) return null;
+      return { uid: matches[0].id, verifiedEmail: email };
+    },
+    storage: () => {
+      const health = getPersistenceStatus();
+      return health.mode === 'firestore' && health.ready && health.fullStoreLoaded
+        ? firestoreAdminInvitationStore(getFirestoreDb()) : null;
+    },
+    overview: () => ({
+      accounts: Object.keys(store.users).length,
+      online: getOnlineUsernames().length,
+    }),
+  });
   registerSandbox(app, { getUser: getAuthUser, tierOf: tierOfUser, subjectOf: subjectOfReq }); // BUI-19 AI computer
   registerBui11(app, { getAuthUser });
 

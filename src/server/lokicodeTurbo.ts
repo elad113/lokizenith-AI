@@ -1,3 +1,4 @@
+import { lslEventErrors } from './lslEvents.ts';
 /**
  * BUI-36 LokiCode Turbo: parallel sectioned generation across every hot key/model lane.
  *
@@ -304,6 +305,7 @@ const LANG_NAMES: Record<string, string> = {
 };
 
 const LSL_RULES = [
+  'Eureka World / OpenSimulator: use portable LSL. Never assume OSSL is enabled. Correlate dataserver and HTTP replies by request key, bound queues and multiplex concurrent deadlines on one timer. Test owner change, re-rez, timeout and simultaneous touches.',
   'LSL RULES (strict, the script is checked by an LSL compiler):',
   '- Types only: integer, float, string, key, vector, rotation, list. No bool, no arrays, no classes, no structs.',
   '- Only real documented ll* functions and events from the Second Life wiki. Never invent ll* names (e.g. no llDialogClose, llStringToInteger, llSleepMs).',
@@ -420,7 +422,7 @@ function parsePlan(raw: string, lang: string): PlanSection[] {
   const out: PlanSection[] = [];
   for (const line of String(raw || '').split('\n')) {
     const m = line.match(/^\s*(?:S|Section\s*)?(\d+)\s*[|:.)-]\s*([^|]{2,90})\|\s*(.+?)(?:\|\s*~?\s*(\d+)\s*(?:lines)?)?\s*$/i);
-    if (m) out.push({ title: m[2].trim(), spec: m[3].trim(), lines: Math.min(200, Math.max(20, Number(m[4] || 80))) });
+    if (m) out.push({ title: m[2].trim(), spec: m[3].trim(), lines: Math.min(440, Math.max(20, Number(m[4] || 80))) });
   }
   if (lang === 'html' && out.length !== 3) return [];
   return out.length >= 1 && out.length <= 8 ? out : [];
@@ -907,7 +909,7 @@ function sizeHint(lang: string, prompt: string, explicit?: number): { maxSection
   if (explicit && explicit > 0) {
     const h = Math.min(4000, explicit);
     if (h <= 220) return { maxSections: 1, single: true };
-    return { maxSections: Math.min(6, Math.max(2, Math.round(h / 180))), single: false };
+    return { maxSections: Math.min(8, Math.max(2, Math.ceil(h / 180))), single: false };
   }
   if (lang === 'html') return { maxSections: 3, single: false };
   const words = prompt.trim().split(/\s+/).filter(Boolean).length;
@@ -952,7 +954,7 @@ export async function runLokiCodeTurbo(opts: {
       comments: opts.comments,
       signal: opts.signal,
       events: ev,
-      maxTokens: 3500,
+      maxTokens: 6400,
     });
   }
 
@@ -1016,7 +1018,7 @@ export async function runLokiCodeTurbo(opts: {
       comments: opts.comments,
       signal: opts.signal,
       events: ev,
-      maxTokens: 3500,
+      maxTokens: 6400,
     });
     if (single) return { ...single, planMs };
     return single;
@@ -1309,6 +1311,7 @@ export async function checkCodeFull(lang: string, code: string): Promise<{
   const real = await realCompileCheck(lang, src);
   const errs = mergeVerifyErrs(fast, real);
   if (lang === 'lsl') {
+    errs.push(...lslEventErrors(src));
     for (const u of findUnknownLslFunctions(src)) {
       const s = `Line ${u.line}: Unknown LSL built-in \`${u.name}()\` — not in official Second Life LSL library`;
       if (!errs.includes(s)) errs.push(s);
@@ -1596,10 +1599,9 @@ export async function runLokiCodeTurboSingle(opts: {
     launch();
     setTimeout(() => { if (!settled && !best && live < 2) launch(); }, 1500);
     // BUI-50 deadline: a slow lane (a few tokens/s) must not hold the answer. After 4.5s a compiled draft with errors goes
-    // straight to the repair gate; without one, one more lane joins the race. At 12s anything usable is taken.
+    // straight to the repair gate; without one, one more lane joins the race. Never submit a still-streaming partial draft as a finished file.
     const fallBack = () => { if (settled || !best) return false; winner = -1; text = best.text; done(best.text); return true; };
     setTimeout(() => { if (!settled && !fallBack() && live < 3) launch(); }, 4500);
-    setTimeout(() => { if (!settled && !fallBack() && winner >= 0 && text.trim().length > 200) { const t = text; winner = -1; done(t); } }, 12_000);
   });
   if (process.env.LZ_LC_DEBUG === '1') console.log('[lc-debug] single lanes', JSON.stringify(laneTrace), Date.now() - t0, 'ms');
   if (!result.trim()) return null;

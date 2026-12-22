@@ -47,7 +47,7 @@
     'Finally a line "SUMMARY:" with 1-3 sentences on what you built and how to use or test it.',
     'IMAGES: when a visual asset would genuinely help the task (hero image, mockup, logo, icon, texture, illustration) or the user asks for a picture, emit a line of its own, exactly: IMAGE: <one detailed image prompt>. Place IMAGE lines mid-task where the image belongs (after PLAN, between files, or before SUMMARY) - never inside a code fence and never as a ### FILE. At most 3 per reply. The app generates each one, shows it inline in the thread and attaches it to this environment; never invent image URLs or markdown image syntax. If code needs the asset, reference it by a sensible file name and say so in SUMMARY.',
     'When the user continues a task, output the COMPLETE updated version of every file you change (same path), and only the files you change.',
-    'LSL and OpenSimulator expert: write valid Linden Scripting Language for Second Life and OpenSimulator. Use only real LSL functions/events/constants; OSSL os* functions only when the user targets OpenSimulator and mention the required threat level. Always declare state default, keep within the 64KB script memory, avoid busy loops, use timers and listen handles responsibly (llListenRemove), check permissions (llRequestPermissions + run_time_permissions), validate chat input, and never write griefing, spam, self-replicating, data-harvesting or permission-abusing scripts. Prefer .lsl file extension (or .ossl for OSSL-specific).',
+    'LSL and OpenSimulator expert: write valid Linden Scripting Language for Second Life and OpenSimulator. Use only real LSL functions/events/constants; OSSL os* functions only when the user targets OpenSimulator and mention region permission requirements. Always include a default state, respect simulator-specific memory limits, avoid busy loops, use timers and listen handles responsibly (llListenRemove), check permissions (llRequestPermissions + run_time_permissions), validate chat input, and never write griefing, spam, self-replicating, data-harvesting or permission-abusing scripts. Prefer .lsl file extension (or .ossl for OSSL-specific).',
     'Safety: refuse malware, credential theft, exploits against systems the user does not own, and harmful automation; explain briefly instead.',
     'PLUGINS: connected plugins work inside LokiCode. The user can type @github, @gmail, @calendar, @drive (and more) in the task box; the app runs the plugin BEFORE you answer and gives you the live result under PLUGIN RESULTS. If a GitHub repository is selected for this environment, its live file listing is included and every file you output gets a Commit button that pushes it to that repo. When PLUGIN RESULTS or a selected repo are present you DO have that access — never say you cannot access GitHub or the user accounts. For a commit/issue the user confirms first.',
     'Never mention which AI company, provider or underlying model powers you. You are LokiCode by Lokizenith.'
@@ -112,7 +112,7 @@
 
   function parse(text){
     const files = []; const re = new RegExp('###\\s*FILE:\\s*([^\\n]+)\\n' + FENCE + '([\\w+.#-]*)\\n([\\s\\S]*?)(?:\\n' + FENCE + '|$)', 'g'); let m;
-    while ((m = re.exec(text))){ const path = m[1].trim().replace(/[*\x60]/g, ''); files.push({ path, lang: m[2] || extOf(path), code: m[3], open: !/\n$/.test(m[0]) && !m[0].endsWith(FENCE) }); }
+    while ((m = re.exec(text))){ const path = m[1].trim().replace(/[*\x60]/g, ''); files.push({ path, lang: m[2] || extOf(path), code: m[3], open: !m[0].endsWith(FENCE) }); }
     const plan = stripImageLines(((text.match(/PLAN:\s*([\s\S]*?)(?=###\s*FILE:|SUMMARY:|$)/) || [])[1] || '')).trim();
     const summary = stripImageLines(((text.match(/SUMMARY:\s*([\s\S]*)$/) || [])[1] || '')).trim();
     if (!files.length){ const re2 = new RegExp(FENCE + '([\\w+.#-]*)\\n([\\s\\S]*?)' + FENCE, 'g'); let k = 0; while ((m = re2.exec(text))){ const e = { python: 'py', javascript: 'js', typescript: 'ts', csharp: 'cs', 'c++': 'cpp', bash: 'sh', shell: 'sh' }[m[1]] || m[1] || 'txt'; files.push({ path: 'file' + (++k) + '.' + e, lang: m[1], code: m[2] }); } }
@@ -132,7 +132,7 @@
     V.atts = [];
     const am = { role: 'assistant', content: '', files: [], ts: now(), mode: V.mode, status: 'running', log: ['Reading the task'] };
     t.thread.push(am); t.status = 'running'; t.updated = now(); save(); V.busy = true; paint();
-    const ctx = Object.keys(prev).length ? '\n\nCURRENT FILES IN THIS TASK:\n' + Object.entries(prev).map(([p, c]) => '### FILE: ' + p + '\n' + FENCE + '\n' + String(c).slice(0, 12000) + '\n' + FENCE).join('\n') : '';
+    const ctx = Object.keys(prev).length ? '\n\nCURRENT FILES IN THIS TASK:\n' + Object.entries(prev).map(([p, c]) => '### FILE: ' + p + '\n' + FENCE + '\n' + String(c).slice(0, 60000) + '\n' + FENCE).join('\n') : '';
     const msgs = [{ role: 'system', content: V.mode === 'ask' ? SYS_ASK : V.mode === 'plan' ? SYS_PLAN : SYS }];
     t.thread.slice(0, -2).slice(-6).forEach(m => msgs.push({ role: m.role, content: m.role === 'assistant' ? (m.summary || m.content).slice(0, 4000) : m.content }));
     let userText = 'Environment: ' + e.name + '\nTask: ' + prompt + ctx;
@@ -160,6 +160,7 @@
     } catch(_){}
     const fileBits = atts.filter(a => a.kind !== 'image' && a.text).map(a => '\n\n[Attached file: ' + a.name + ']\n"""\n' + String(a.text).slice(0, 40000) + '\n"""').join('');
     userText += fileBits;
+    msgs[0].content += '\n' + window.LokiCode41.guidance(userText + ' ' + Object.keys(prev).join(' '));
     const imgs = atts.filter(a => a.kind === 'image' && a.dataUrl);
     if (imgs.length) msgs.push({ role: 'user', content: [{ type: 'text', text: userText }].concat(imgs.map(a => ({ type: 'image_url', image_url: { url: a.dataUrl } }))) });
     else msgs.push({ role: 'user', content: userText });
@@ -167,16 +168,34 @@
     try {
       if (!window.LZ || typeof LZ.chat !== 'function') throw new Error('The coding engine is still loading, try again in a second.');
       am.log.push(V.mode === 'ask' ? 'Thinking about your question' : 'Planning the work');
-      const out = await LZ.chat(msgs, { tier: 'stark', ultron: model() === 'ultron', level: model() === 'ultron' ? 2 : 1, signal: V.ctl.signal, maxTokens: 12000, turnId: t.id,
+      const out = await LZ.chat(msgs, { tier: 'stark', ultron: model() === 'ultron', level: model() === 'ultron' ? 2 : 1, signal: V.ctl.signal, maxTokens: V.mode === 'code' ? 16384 : 12000, turnId: t.id,
         onToken: (_d, full) => { am.content = typeof full === 'string' ? full : (am.content + (_d || '')); const p = parse(am.content); am.files = p.files; if (p.files.length) am.log[am.log.length - 1] !== 'Writing ' + p.files[p.files.length - 1].path && am.log.push('Writing ' + p.files[p.files.length - 1].path); paintThread(true); } });
       am.content = typeof out === 'string' ? out : (out && (out.text || out.content)) || am.content;
-      const p = parse(am.content); am.plan = p.plan; am.summary = p.summary; am.files = p.files.map(f => ({ path: f.path, lang: f.lang, code: f.code }));
+      for (let pass = 0; am.mode === 'code' && pass < 2; pass++) {
+        const pending = parse(am.content).files.at(-1);
+        if (!pending?.open) break;
+        const anchor = am.content.trimEnd().split('\n').slice(-3).join('\n');
+        am.log.push('Continuing ' + pending.path);
+        paintThread(true);
+        const more = await LZ.chat([...msgs, {role:'assistant', content:am.content.slice(-32000)},
+          {role:'user', content:'Continue the unfinished file. Begin with these exact last three lines, then finish the file, close the fence and complete remaining files and SUMMARY. No introduction.\n' + anchor}],
+          {tier:'stark', ultron:model() === 'ultron', level:2, signal:V.ctl.signal, maxTokens:16384});
+        const joined = window.LokiCode41.joinDraft(am.content, String(more?.text || more?.content || more || ''));
+        if (!joined) break;
+        am.content = joined;
+      }
+      const p = parse(am.content);
+      if (p.files.some(f => f.open)) {
+        am.files = p.files.filter(f => !f.open);
+        throw new Error('Output ended inside a file. The incomplete file was withheld. Ask for that file separately.');
+      }
+      am.plan = p.plan; am.summary = p.summary; am.files = p.files.map(f => ({ path: f.path, lang: f.lang, code: f.code }));
       if (!am.files.length && V.mode !== 'plan') { const raw = stripImageLines(String(am.content || '')); if (/(^|\n)\s*(\/\/|default\s*\{|state\s+\w+|integer\s+|string\s+|ll[A-Z]\w*\s*\(|function\s+\w+\s*\(|def\s+\w+\s*\()/.test(raw) && raw.split('\n').length >= 4) { const ext = /\b(ll[A-Z]|default\s*\{)/.test(raw) ? 'lsl' : 'txt'; am.files = [{ path: 'code.' + ext, lang: ext, code: raw.trim(), isNew: true }]; } }
       for (const f of am.files){ const d = diffCount(prev[f.path], f.code); f.add = d.add; f.del = d.del; f.isNew = prev[f.path] == null; }
       // safety + syntax check for supported languages
       for (const f of am.files){ const lid = VERIFY[extOf(f.path)]; if (!lid) continue; am.log.push('Checking ' + f.path); paintThread(true);
-        try { const r = await fetch('/api/lokicode/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang: lid, code: f.code }) }); const j = await r.json().catch(() => ({}));
-          if (j && typeof j.code === 'string' && j.code.trim()) f.code = j.code; f.check = { ok: !!j.valid, errors: (j.errors || []).length, warnings: (j.warnings || []).length, fixes: (j.fixes || []).length, by: 'LokiCode checker' }; } catch(_){ f.check = null; } }
+        try { const r = await fetch('/api/lokicode/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: V.ctl.signal, body: JSON.stringify({ lang: lid, code: f.code, context: userText.slice(0, 2400) }) }); const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error('Check failed'); if (j && typeof j.code === 'string' && j.code.trim()) f.code = j.code; f.check = { ok: !!j.valid, errors: (j.errors || []).length, warnings: (j.warnings || []).length, fixes: (j.fixes || []).length, by: [j.compiler || 'LokiCode checker', ...(j.errors || [])].join('\n') }; } catch(err){ if (V.ctl.signal.aborted) throw err; f.check = null; } }
       /* IMAGE: lines from the reply: generate each, show inline, attach to the environment */
       const imgPrompts = V.mode === 'plan' ? [] : imagePrompts(am.content);
       if (imgPrompts.length) await genTaskImages(e, t, am, imgPrompts);
@@ -209,7 +228,7 @@
   const stIc = s => s === 'running' ? '<span class="lc2-st run">' + IC.spin + '</span>' : s === 'done' ? '<span class="lc2-st ok">' + IC.done + '</span>' : '<span class="lc2-st bad">' + IC.fail + '</span>';
   function home(r){ const e = env(); const tasks = e.tasks;
     r.innerHTML = '<div class="lc2-home"><h1>What should we code next?</h1>' + modelTools() + composer('Describe a task, e.g. "an LSL door that swings open on touch and closes after 10 s"') +
-      '<div class="lc2-sugs">' + ['LSL teleporter with a destination menu', 'OpenSim NPC greeter (OSSL)', 'Landing page in one HTML file', 'Python CSV cleaner script'].map(s => '<button type="button" class="lc2-sug" data-sug="' + esc(s) + '">' + esc(s) + '</button>').join('') + '</div>' +
+      '<div class="lc2-sugs">' + ['Eureka World LSL gallery lamp with a touch timer and reset', 'OpenSim NPC greeter (OSSL)', 'Landing page in one HTML file', 'Python CSV cleaner script'].map(s => '<button type="button" class="lc2-sug" data-sug="' + esc(s) + '">' + esc(s) + '</button>').join('') + '</div>' +
       '<div class="lc2-tasks"><div class="lc2-th"><b>Tasks</b><small>' + tasks.length + ' in ' + esc(e.name) + '</small></div>' +
       (tasks.length ? tasks.map(t => { const fc = Object.keys(lastFiles(t)).length; return '<button type="button" class="lc2-task" data-task="' + t.id + '">' + stIc(t.status) + '<span class="lc2-tt"><b dir="auto">' + esc(t.title) + '</b><small>' + esc(e.name) + (fc ? ' · ' + fc + ' file' + (fc === 1 ? '' : 's') : '') + ' · ' + (t.status === 'running' ? 'Working' : t.status === 'done' ? 'Done' : t.status === 'stopped' ? 'Stopped' : 'Failed') + '</small></span><time>' + ago(t.updated || t.created) + '</time></button>'; }).join('') : '<div class="lc2-empty">No tasks yet. Describe one above. LokiCode plans it, writes every file, and checks the code.</div>') + '</div></div>';
   }

@@ -12,6 +12,7 @@
     ['users', 'Users', '<path d="M16 11a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.7 0-8 1.3-8 4v3h8v-3c0-1 .4-2 1.2-2.8A12 12 0 0 0 8 13zm8 0c-2.7 0-8 1.3-8 4v3h16v-3c0-2.7-5.3-4-8-4z"/>'],
     ['chats', 'Chats', '<path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2zm3 5v2h10V9zm0 4v2h7v-2z" transform="translate(-1 -1)"/>'],
     ['support', 'Support', '<path d="M12 2a9 9 0 0 0-9 9v6a3 3 0 0 0 3 3h2v-8H5v-1a7 7 0 0 1 14 0v1h-3v8h3v1h-6v2h6a2 2 0 0 0 2-2v-9a9 9 0 0 0-9-9z"/>'],
+    ['popups', 'Pop ups', '<path d="M2 3h20v16H6l-4 3V3zm2 2v11h16V5H4zm3 3h10v2H7zm0 4h6v2H7z"/>'],
     ['broadcast', 'Broadcast', '<path d="M3 10v4a1 1 0 0 0 1 1h3l5 4V5L7 9H4a1 1 0 0 0-1 1zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/>'],
     ['api', 'API', '<path d="M7 14a2 2 0 1 1 2-2 2 2 0 0 1-2 2zm5.6-4A6 6 0 1 0 12.6 14H17v4h4v-4h2v-4z"/>'],
     ['calls', 'API Calls', '<path d="M3 5h18v2H3zm0 6h12v2H3zm0 6h18v2H3zm15-6.5 4 2.5-4 2.5z"/>'],
@@ -158,7 +159,7 @@
     const v = $('#a2View'); if (!v) return;
     const ext = window.LZAdminExt && window.LZAdminExt[S.tab];
     if (ext) return ext(v, window.LZAdmin2.h);
-    ({dash: renderDash, analytics: renderAnalytics, users: renderUsers, chats: renderChats, support: renderSupport, broadcast: renderBroadcast, api: renderApi, controls: renderControls, tools: renderTools, system: renderSystem, audit: renderAudit}[S.tab] || renderDash)(v);
+    ({dash: renderDash, analytics: renderAnalytics, users: renderUsers, chats: renderChats, support: renderSupport, popups: renderPopups, broadcast: renderBroadcast, api: renderApi, controls: renderControls, tools: renderTools, system: renderSystem, audit: renderAudit}[S.tab] || renderDash)(v);
   }
 
   /* ---------- data ---------- */
@@ -460,6 +461,28 @@
   }
 
   /* ---------- broadcast ---------- */
+  function renderPopups(v){
+    v.innerHTML = `<div class="a2-card"><div class="a2-card-h"><b>Ultron 4.1</b></div>
+      <div class="a2-form">Every account sees this automatically once. A replay includes everyone online, even if they’ve seen it.
+      <div class="a2-row"><button class="a2-btn" id="preview41">Preview</button><button class="a2-btn pri" id="send41">Replay for everyone online</button></div></div></div>
+      <div class="a2-card"><div class="a2-card-h"><b>New pop up</b></div><form class="a2-form">
+      <label class="a2-lbl">Title<input class="a2-in" name="title" required maxlength="120"></label>
+      <label class="a2-lbl">Video URL (optional, direct HTTPS MP4)<input class="a2-in" type="url" pattern="https://.+" name="video" maxlength="2048"></label>
+      <label class="a2-lbl">Article<textarea class="a2-in" rows="8" name="article" required maxlength="12000"></textarea></label>
+      <div class="a2-row"><button class="a2-btn" type="button" id="previewCustom">Preview</button>
+      <button class="a2-btn pri">Send to everyone online</button></div></form></div>`;
+    const form = v.querySelector('form');
+    const draft = () => Object.fromEntries(new FormData(form));
+    function send(button, body){
+      if (confirm('Show this pop up to everyone online now?')) {
+        act(button, () => post('/api/admin/popups', body), 'Pop up sent');
+      }
+    }
+    v.querySelector('#preview41').onclick = () => window.showLaunch41();
+    v.querySelector('#send41').onclick = e => send(e.currentTarget, {launch:true});
+    v.querySelector('#previewCustom').onclick = () => { if (form.reportValidity()) window.showLaunch41(draft()); };
+    form.onsubmit = e => { e.preventDefault(); send(e.submitter, draft()); };
+  }
   function renderBroadcast(v){
     const ov = S.overview || {}; const cfg = ov.platformConfig || {};
     v.innerHTML = `<div class="a2-card"><div class="a2-card-h"><b>Send a notification</b></div><div class="a2-form">

@@ -1,0 +1,9 @@
+dialog.launch41 { position:fixed; inset:0; margin:auto; padding:0; width:min(880px,94vw); max-height:90dvh; overflow:auto; overscroll-behavior:contain; background:linear-gradient(155deg,#191937,#090b18 75%); color:#fbfbff; border:1px solid #ffffff29; border-radius:22px; box-shadow:0 30px 120px #0009; }
+.launch41::backdrop { background:#030419bc; backdrop-filter:blur(10px) }
+.launch41 video { display:block; width:100%; max-height:56dvh; aspect-ratio:16/9; background:black }
+.launch41 article { padding:clamp(24px,5vw,60px); line-height:1.7; font-size:17px }
+.launch41 h2 { font-size:clamp(28px,5vw,48px); line-height:1.1; margin:0 0 24px; letter-spacing:-.04em }
+.launch41 p { white-space:pre-wrap; overflow-wrap:anywhere; color:#d0d3eb; margin:1em 0 }
+.launch41 h3 { color:#a8caff; margin:2em 0 .5em }
+.launch41 button { position:sticky; float:right; top:12px; margin:12px 12px -56px 0; z-index:2; width:44px; height:44px; border-radius:50%; background:#080926df; color:white; border:1px solid #fff5; font-size:26px; cursor:pointer }
+@media(prefers-reduced-motion:no-preference){.launch41[open]{animation:launchIn .35s ease-out}@keyframes launchIn{from{opacity:0;transform:translateY(18px)}}}

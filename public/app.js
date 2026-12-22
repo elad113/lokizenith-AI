@@ -2260,7 +2260,7 @@ function ensureRouteScript(src){
   if (!src || !window.LZ || !LZ.loadScript) return Promise.resolve();
   return LZ.loadScript(src).catch(() => {});
 }
-const ROUTE_SCRIPT = { code: '/rd41-code.js?v=4', benches: '/benches.js' };
+const ROUTE_SCRIPT = { code: '/rd41-code.js?v=ultron41', benches: '/benches.js' };
 /* BUI-38: animate view switches with the View Transitions API (CSS in /page-transitions.css); plain switch otherwise */
 function lzCanViewTransition(){
   try {
@@ -8131,7 +8131,7 @@ window.LZRoute = {
   hydrate(){
     const v = document.body.dataset.view || 'chat';
     if (!lzSignedIn()) return;
-    if (v === 'code') ensureRouteScript('/rd41-code.js?v=4').then(() => ensureRichText()).then(() => { if (window.LokiCode) LokiCode.onShow(); });
+    if (v === 'code') ensureRouteScript('/rd41-code.js?v=ultron41').then(() => ensureRichText()).then(() => { if (window.LokiCode) LokiCode.onShow(); });
     if (v === 'benches') ensureRouteScript('/benches.js').then(() => { if (window.LokiBenches) LokiBenches.onShow(); });
     this.prefetchApps();
   },

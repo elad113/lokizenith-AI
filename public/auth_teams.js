@@ -1146,6 +1146,7 @@ function applyPayloadAfterAuth(res){
     renderPlatformMotd(res.platformConfig);
   }
   updateAccount(res.user);
+  checkLaunch41();
   state.teamChats = Array.isArray(res.teamChats) ? res.teamChats : [];
   state.lokiTeams = Array.isArray(res.lokiTeams) ? res.lokiTeams : [];
   state.notifications = Array.isArray(res.notifications) ? res.notifications : [];
@@ -2305,6 +2306,20 @@ async function playVoiceBroadcast(audioDataUrl, voiceFilter = 'normal', label = 
 }
 
 /* ---------------- WebSocket Real-Time Client ---------------- */
+let launchCheckedFor;
+async function checkLaunch41(){
+  const id = state.user?.id;
+  if (!id || !state.token || id === launchCheckedFor || !window.showLaunch41) return;
+  if (document.hidden) {
+    document.addEventListener('visibilitychange', checkLaunch41, {once:true});
+    return;
+  }
+  launchCheckedFor = id;
+  try {
+    const result = await api('/api/popups/claim', {method:'POST'});
+    if (result.show && state.user?.id === id) window.showLaunch41();
+  } catch { launchCheckedFor = null; }
+}
 function applyRoomSync(msg){
   if (msg.account) updateAccount(msg.account);
   if (msg.platformConfig) renderPlatformMotd(msg.platformConfig);
@@ -2357,6 +2372,9 @@ function connectWS(){
 
     if (msg.type === 'auth:ok' || msg.type === 'sync:state'){
       applyRoomSync(msg);
+      checkLaunch41();
+    } else if (msg.type === 'admin:popup'){
+      window.showLaunch41(msg.popup);
     } else if (msg.type === 'chat:gen'){
       if (A() && typeof A().onGenEvent === 'function') A().onGenEvent(msg);
     } else if (msg.type === 'user:data_updated' && msg.data){

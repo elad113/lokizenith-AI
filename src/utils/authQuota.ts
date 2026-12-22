@@ -77,6 +77,7 @@ export interface DeviceMetadata {
 }
 
 export interface AccountRecord {
+  ultron41SeenAt?: number;
   id: string;
   username: string;
   usernameLower: string;

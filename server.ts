@@ -1,4 +1,6 @@
 import express from 'express';
+import { publishPopup } from './src/server/popups.ts';
+import { createHash } from 'node:crypto';
 import { sendWorkspaceJson } from './src/server/workspaceJson.ts';
 import http from 'http';
 import fs from 'fs';
@@ -303,6 +305,7 @@ async function startServer() {
     if (
       p.startsWith('/api/auth') ||
       p.startsWith('/api/account') ||
+      p.startsWith('/api/popups') ||
       p.startsWith('/api/admin') ||
       p.startsWith('/api/support') ||
       p.startsWith('/api/routines')
@@ -3757,6 +3760,23 @@ How you work:
   });
 
   // Admin: Pure Live System Broadcast Announcement (Global Message ONLY — never resets tokens!)
+  app.post('/api/popups/claim', (req, res) => {
+    const user = getUserByToken(extractTokenFromReq(req));
+    if (!user) return res.sendStatus(401);
+    if (user.ultron41SeenAt) return res.json({ show: false });
+    user.ultron41SeenAt = Date.now();
+    persistStore();
+    res.json({ show: true });
+  });
+
+  app.post('/api/admin/popups', (req, res) => {
+    const user = getUserByToken(extractTokenFromReq(req));
+    if (!user) return res.sendStatus(401);
+    if (!hasAdminModulePermission(user, 'broadcast')) return res.sendStatus(403);
+    const result = publishPopup(req.body || {}, clientsByUserId.keys(), sendToUser);
+    res.status(result.error ? 400 : 200).json(result);
+  });
+
   app.post('/api/admin/broadcast', (req, res) => {
     const user = getAuthUser(req);
     if (!user) return res.status(401).json({ error: 'Unauthorized' });
@@ -6616,7 +6636,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
     let streamedAcc = '';
     const cacheKey =
       parsedImages.length === 0 && reqErrors.length === 0
-        ? `${langId}|${modeId}|${comments ? 1 : 0}|${effectivePrompt.toLowerCase().replace(/\s+/g, ' ').slice(0, 260)}|${rawPreviousCode.length}:${rawPreviousCode.slice(0, 80)}`
+        ? createHash('sha256').update(JSON.stringify([langId, modeId, comments, effectivePrompt, rawPreviousCode, req.body?.targetLines])).digest('hex')
         : '';
 
     const synthesizeInstantSpecialist = (): string => {
@@ -7004,11 +7024,11 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       const code = String(req.body?.code || '');
       const prompt = String(req.body?.prompt || '');
       const ac = new AbortController();
-      req.on('close', () => ac.abort());
+      res.on('close', () => { if (!res.writableEnded) ac.abort(); });
       const gated = await verifyAndGateCode({
         lang,
         code,
-        prompt,
+        prompt: prompt || String(req.body?.context || '').slice(0, 2400),
         comments: true,
         signal: ac.signal,
         maxRounds: 4,
@@ -7022,7 +7042,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
         compiler: v.compiler,
         valid: gated.ok,
         code: gated.ok ? gated.code : code,
-        errors: gated.ok ? [] : [],
+        errors: gated.ok ? [] : v.errors,
         warnings: v.warnings,
         fixes: v.fixes,
         verifyMs: v.verifyMs,

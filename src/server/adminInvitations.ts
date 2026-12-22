@@ -27,7 +27,12 @@ type Dependencies = {
   now?(): number;
 };
 class InviteError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
 }
 const normalizeEmail = (value: unknown) => typeof value === 'string' ? value.trim().toLowerCase().slice(0, 254) : '';
 export function invitationVerifiedEmail(user: {

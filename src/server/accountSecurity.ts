@@ -392,6 +392,7 @@ export function confirmEmailWithToken(rawToken: string): { ok: true; user: Accou
   (matched as any).email = email;
   (matched as any).emailVerified = true;
   (matched as any).emailVerifiedAt = now;
+  matched.adminInviteEmailProof = { email };
   (matched as any).pendingEmail = undefined;
   (matched as any).emailConfirmHash = undefined;
   (matched as any).emailConfirmSalt = undefined;
@@ -591,6 +592,7 @@ export function registerAccountSecurityRoutes(
     (user as any).email = email;
     (user as any).emailVerified = true;
     (user as any).emailVerifiedAt = Date.now();
+    user.adminInviteEmailProof = { email };
     (user as any).pendingEmail = undefined;
     persistStore();
     notify(user);

@@ -2284,6 +2284,13 @@ export function loginOrRegisterGoogleAccount(
     }
   }
 
+  // Unlike the compatibility Google credential path, this callback already
+  // checked Google's explicit email_verified claim. Preserve a separately
+  // confirmed linked address when the Google address differs.
+  if (verifiedWebsiteCallback && email && googleId &&
+      (!user.adminInviteEmailProof || user.adminInviteEmailProof.googleSubject)) {
+    user.adminInviteEmailProof = { email, googleSubject: googleId };
+  }
   const token = crypto.randomBytes(24).toString('hex');
   store.sessions[token] = { token, userId: user.id, createdAt: now, lastSeenAt: now, expiresAt: now + SESSION_TTL_MS,
     ...(verifiedWebsiteCallback && email === ADMIN_EMAIL_LOWER ? { ownerGoogleSubject: googleId } : {}) };

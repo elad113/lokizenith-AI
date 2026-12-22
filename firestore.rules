@@ -456,6 +456,13 @@ service cloud.firestore {
         allow read, write: if false;
       }
     }
+    // Admin Dev Code digests, grants, and audit records are server-only.
+    match /lz_admin_invitation_grants/{docId} {
+      allow read, write: if false;
+    }
+    match /lz_admin_invitation_audit/{docId} {
+      allow read, write: if false;
+    }
     match /lz_sections/{docId} {
       allow read, write: if false;
       match /{sub=**} {

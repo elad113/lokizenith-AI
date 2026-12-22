@@ -50,8 +50,9 @@ export function validateWorkspace(w:any) {
 
 // The client cannot supply or overwrite provider IDs. Atomic updates also serialize
 // provisioning claims across Cloud Run instances without doing network I/O in a transaction.
-type Resource = {vm?:string; inbox?:string; email?:string; lease?:number};
-type RecordData = {revision?:number; workspace?:any; resources?:Record<string,Resource>; sent?:number[]};
+type Mailbox = {inbox?:string; email?:string; lease?:number};
+type Resource = Mailbox & {vm?:string};
+type RecordData = {revision?:number; workspace?:any; resources?:Record<string,Resource>; mailbox?:Mailbox; sent?:number[]};
 async function account(uid:string, update?:(data:RecordData)=>void):Promise<RecordData> {
   const name=key(uid);
   if(getDurableStorageMode()==='firestore'){
@@ -79,13 +80,32 @@ function resource(d:RecordData, bot:string) {
   d.resources ||= {};
   return d.resources[key(bot)] ||= {};
 }
+// Account-owned mail lives separately from per-bot desktop resources. Existing
+// single-inbox accounts keep their address. Multiple legacy inboxes require
+// the account owner to select one; no provider inbox is deleted or transferred.
+function legacyMailboxes(d:RecordData):Mailbox[] {
+  const unique=new Map<string,Mailbox>();
+  for(const r of Object.values(d.resources||{})) {
+    if(r.inbox && r.email) unique.set(r.inbox,{inbox:r.inbox,email:r.email});
+  }
+  return [...unique.values()];
+}
+function mailbox(d:RecordData):Mailbox {
+  if(d.mailbox?.inbox) return d.mailbox;
+  const legacy=legacyMailboxes(d);
+  return legacy.length===1 ? legacy[0] : d.mailbox||{};
+}
+async function connectMail(){
+  const {AgentMailClient}=await import('agentmail');
+  return new AgentMailClient({apiKey:process.env.AGENTMAIL_API_KEY});
+}
 function enabled(uid:string){
   // Explicit entitlement for metered providers. Never launch paid resources on login.
   const allow=(process.env.LOKIBOT_USERS || '').split(',').map(x=>x.trim());
   const ok=allow.includes(uid) || allow.includes('*');
   return {vm:ok && !!process.env.E2B_API_KEY,mail:ok && !!process.env.AGENTMAIL_API_KEY,domain:DOMAIN};
 }
-export function registerLokiBot(app:Express, identify:(req:Request)=>{id:string}|undefined|null){
+export function registerLokiBot(app:Express, identify:(req:Request)=>{id:string}|undefined|null, getMailClient=connectMail){
   app.post('/api/lokibot',async(req,res)=>{
     res.set('Cache-Control','private, no-store');
     try{
@@ -110,45 +130,62 @@ export function registerLokiBot(app:Express, identify:(req:Request)=>{id:string}
       const bot=str(p.bot,48);
       const d=await account(uid);
       const r=resource(d,bot);
-      if(action==='status') return res.json({access,email:r.email,computer:!!r.vm});
+      const shared=mailbox(d);
+      if(action==='status') return res.json({access,email:shared.email,computer:!!r.vm,
+        mailChoices:!shared.inbox ? legacyMailboxes(d).map(m=>m.email) : []});
       // No cross-origin forms or implicit tool effects from model replies.
       requireInput(req.is('application/json') && p.approved===true && req.headers['x-lz-token']);
       const mail=action?.startsWith('mail.');
       if(!(mail?access.mail:access.vm)) throw new Problem(503,'This provider is not enabled for this account.');
-      if(action==='mail.create'||action==='vm.create'){
-        const handle=mail?str(p.handle,32):'';
-        if(mail) requireInput(/^[a-z][a-z0-9_]{2,31}$/.test(handle) && !/^(support|admin|abuse|postmaster|security|noreply|billing|lokizenith)$/.test(handle),'Choose a different handle.');
+      if(action==='mail.select'){
+        const chosen=str(p.email,254);
+        await account(uid,data=>{
+          if(mailbox(data).inbox || (data.mailbox?.lease||0)>Date.now())
+            throw new Problem(409,'Account mailbox already linked or provisioning.');
+          const choices=legacyMailboxes(data);
+          const selected=choices.find(m=>m.email===chosen);
+          requireInput(choices.length>1 && selected,'Choose an existing mailbox owned by this account.');
+          data.mailbox={...selected,lease:0};
+        });
+        return res.json({ok:true});
+      }
+      if(action==='mail.create'){
+        const handle=str(p.handle,32);
+        requireInput(/^[a-z][a-z0-9_]{2,31}$/.test(handle) && !/^(support|admin|abuse|postmaster|security|noreply|billing|lokizenith)$/.test(handle),'Choose a different handle.');
+        await account(uid,data=>{
+          if(mailbox(data).inbox || legacyMailboxes(data).length || (data.mailbox?.lease||0)>Date.now())
+            throw new Problem(409,'Account mailbox already linked or provisioning.');
+          data.mailbox={lease:Date.now()+180000};
+        });
+        const client=await getMailClient();
+        const inbox=await client.inboxes.create({username:handle,domain:DOMAIN,
+          clientId:key('lokibot-mail-account|'+uid).slice(0,32)});
+        await account(uid,data=>{
+          data.mailbox={inbox:inbox.inboxId,email:inbox.email,lease:0};
+        });
+        return res.json({ok:true,email:inbox.email});
+      }
+      if(action==='vm.create'){
         await account(uid,data=>{
           const slot=resource(data,bot);
-          if((slot.lease||0)>Date.now() || (mail?slot.inbox:slot.vm)) throw new Problem(409,'Already linked or provisioning.');
+          if((slot.lease||0)>Date.now() || slot.vm) throw new Problem(409,'Already linked or provisioning.');
           slot.lease=Date.now()+180000;
         });
-        let result:Resource;
-        if(mail){
-          const {AgentMailClient}=await import('agentmail');
-          const inbox=await new AgentMailClient({apiKey:process.env.AGENTMAIL_API_KEY}).inboxes.create({
-            username:handle,domain:DOMAIN,clientId:key(uid+'|'+bot).slice(0,32)
-          });
-          result={inbox:inbox.inboxId,email:inbox.email};
-        }else{
-          const {Sandbox}=await import('@e2b/desktop');
-          const vm=await Sandbox.create({timeoutMs:600000,secure:true,allowInternetAccess:true,
-            network:{allowPublicTraffic:false},lifecycle:{onTimeout:'pause'}});
-          result={vm:vm.sandboxId};
-        }
-        await account(uid,data=>Object.assign(resource(data,bot),result,{lease:0}));
-        return res.json({ok:true,email:result.email});
+        const {Sandbox}=await import('@e2b/desktop');
+        const vm=await Sandbox.create({timeoutMs:600000,secure:true,allowInternetAccess:true,
+          network:{allowPublicTraffic:false},lifecycle:{onTimeout:'pause'}});
+        await account(uid,data=>Object.assign(resource(data,bot),{vm:vm.sandboxId,lease:0}));
+        return res.json({ok:true});
       }
       if(mail){
-        requireInput(r.inbox,'Create a mailbox first');
-        const {AgentMailClient}=await import('agentmail');
-        const messages=new AgentMailClient({apiKey:process.env.AGENTMAIL_API_KEY}).inboxes.messages;
+        requireInput(shared.inbox,'Create or choose your account mailbox first.');
+        const messages=(await getMailClient()).inboxes.messages;
         if(action==='mail.list'){
-          const page=await messages.list(r.inbox,{limit:25});
+          const page=await messages.list(shared.inbox,{limit:25});
           return res.json({messages:page.messages.map(m=>({id:m.messageId,from:m.from,subject:m.subject,preview:m.preview}))});
         }
         if(action==='mail.read'){
-          const m=await messages.get(r.inbox,str(p.message,512));
+          const m=await messages.get(shared.inbox,str(p.message,512));
           return res.json({from:m.from,subject:m.subject,text:(m.extractedText||m.text||m.preview||'').slice(0,16000)});
         }
         requireInput(action==='mail.send');
@@ -159,7 +196,7 @@ export function registerLokiBot(app:Express, identify:(req:Request)=>{id:string}
           if(data.sent.length>=30) throw new Problem(429,'Daily mail limit reached');
           data.sent.push(Date.now());
         });
-        await messages.send(r.inbox,{to:[to],subject,text:body});
+        await messages.send(shared.inbox,{to:[to],subject,text:body});
         return res.json({ok:true});
       }
       requireInput(r.vm && ['vm.pause','vm.run','vm.screen','vm.click','vm.type','vm.key','vm.scroll'].includes(action));

@@ -56,7 +56,7 @@ export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list}){
   return async function tools(kind){
     const s=++session;
     if(kind==='vault')return vault();
-    const owner=bot(),title=owner.name+(kind==='mail'?' · Mailbox':' · Computer');
+    const owner=bot(),title=kind==='mail'?'Your LokiBots mailbox':owner.name+' · Computer';
     if(!token)return show(title,'<p>Sign in to use connected tools.</p>');
     if(kind==='routine'){
       if(!token)return show('Schedule a task','Sign in to schedule tasks.');
@@ -93,7 +93,14 @@ export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list}){
       const last=list().filter(m=>m.by===owner.id).at(-1)?.text||'';
       if(kind==='mail'){
         if(!state.email){
-          show(title,`<label>Choose a permanent address<input id="handle" maxlength="32" placeholder="handle"></label>@${esc(state.access.domain)}<button class="primary" id="link">Create mailbox</button>`);
+          if(state.mailChoices?.length){
+            show(title,`<p>Choose one of your existing addresses to share across your bots. No inbox will be deleted.</p>
+              <label>Existing mailbox<select id="existingMailbox">${state.mailChoices.map(email=>`<option value="${esc(email)}">${esc(email)}</option>`).join('')}</select></label>
+              <button class="primary" id="selectMailbox">Use this address</button>`);
+            bind('#selectMailbox',async()=>{await call('mail.select',{email:$('#existingMailbox').value});await tools(kind);});
+            return;
+          }
+          show(title,`<p>Create one address for your account. Every bot you own uses the same mailbox. Nothing is created at sign-in.</p><label>Choose a permanent address<input id="handle" maxlength="32" placeholder="handle"></label>@${esc(state.access.domain)}<button class="primary" id="link">Create mailbox</button>`);
           bind('#link',async()=>{await call('mail.create',{handle:$('#handle').value.trim()});await tools(kind);});
           return;
         }
@@ -108,7 +115,7 @@ export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list}){
           });
         }
         const page=await call('mail.list');
-        show(title,`<p>${esc(state.email)}</p><button class="primary" id="compose">Compose</button>${last?'<button id="draft">Use last bot answer as draft</button>':''}
+        show(title,`<p>${esc(state.email)} · Shared by your bots</p><button class="primary" id="compose">Compose</button>${last?'<button id="draft">Use last bot answer as draft</button>':''}
           <h4>Recent mail</h4>${page.messages.map((m,i)=>`<button class="letter" id="letter${i}">${esc(m.subject||'No subject')}<small>${esc(m.from)}</small></button>`).join('')||'<p>No messages yet.</p>'}`);
         bind('#compose',()=>compose());bind('#draft',()=>compose('','',last));
         page.messages.forEach((m,i)=>bind('#letter'+i,async()=>{

@@ -1,4 +1,6 @@
 import {mountTools} from './lokibot-tools.js';
+import {mountShopping,looksLikeShopping} from './lokibot-shopping.js';
+import {formatLokiBotReply} from './lokibot-markdown.js';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths={
  clock:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M12 6v6l4 2', menu:'M3 6h18M3 12h18M3 18h18', close:'M6 6l12 12M18 6 6 18', add:'M12 5v14M5 12h14',
@@ -18,6 +20,22 @@ const defaults=()=>({bots:[
  {id:'moss',name:'Moss',kind:'cloud',color:'#67bff7',hat:'none',skills:'Software engineering, testing and debugging.'}],
  groups:[{id:'crew',name:'The Workshop',members:['lumi','pip','moss']}],messages:[]});
 let active;
+// Use the site's existing session sources, never a cached user identifier as
+// authentication. The server still validates the actual token on every request.
+export function readLokiBotToken(scope=window){
+  try{
+    const token=scope.LZAuth?.getToken?.();
+    if(typeof token==='string' && token.trim())return token.trim();
+  }catch{}
+  try{
+    const token=scope.localStorage?.getItem('lz.authToken');
+    if(typeof token==='string' && token.trim())return token.trim();
+  }catch{}
+  try{
+    const match=scope.document?.cookie?.match(/(?:^|;\s*)lz_token=([^;]*)/);
+    return match?decodeURIComponent(match[1]).trim():'';
+  }catch{return '';}
+}
 export async function open(){
   if(active?.isConnected)return;
   const host=active=document.createElement('dialog');
@@ -25,18 +43,18 @@ export async function open(){
   const container=document.createElement('div');host.append(container);container.style.height='100%';
   const root=container.attachShadow({mode:'open'});
   const $=s=>root.querySelector(s);
-  root.innerHTML=`<link rel="stylesheet" href="/lokibot.css"><div id="shell"><aside></aside><main>Opening LokiBot…</main><div id="toast" role="status" hidden></div><dialog id="sheet"></dialog></div>`;
+  root.innerHTML=`<link rel="stylesheet" href="/lokibot.css"><link rel="stylesheet" href="/lokibot-shopping.css"><div id="shell"><aside></aside><main>Opening LokiBot…</main><div id="toast" role="status" hidden></div><dialog id="sheet"></dialog></div>`;
   document.body.append(host);host.showModal();
-  const token=window.LZAuth?.getToken?.()||'';
+  const token=readLokiBotToken();
   const api=async(action,body={})=>{
-    if(!token||token!==window.LZAuth?.getToken?.())throw Error('Sign in to use account tools.');
+    if(!token||token!==readLokiBotToken())throw Object.assign(Error('Your session changed. Reopen LokiBot.'),{status:401});
     const res=await fetch('/api/lokibot',{method:'POST',headers:{'Content-Type':'application/json','x-lz-token':token},body:JSON.stringify({action,...body})});
     const data=await res.json();
-    if(!res.ok)throw Error(data.error||'Request failed');
+    if(!res.ok)throw Object.assign(Error(data.error||'Request failed'),{status:res.status});
     return data;
   };
-  let w=defaults(),revision=0,room='lumi',busy,clock,petModule,noticeTimer,mode='chat',file=null,pending=false;
-  const guard=setInterval(()=>{if((window.LZAuth?.getToken?.()||'')!==token)host.close();},1000);
+  let w=defaults(),revision=0,accountId='',room='lumi',busy,clock,petModule,noticeTimer,mode='chat',file=null,pending=false;
+  const guard=setInterval(()=>{if(readLokiBotToken()!==token)host.close();},1000);
   host.onclose=()=>{clearInterval(guard);clearInterval(clock);busy?.abort();petModule?.stopPet();host.remove();};
   host.oncancel=e=>{if(busy){e.preventDefault();busy.abort();}};
   host.addEventListener('keydown',e=>e.stopPropagation());
@@ -67,12 +85,17 @@ export async function open(){
     if(token){
       const state=await api('load');
       revision=state.revision;
+      accountId=state.accountId||window.LZAuth?.getUser?.()?.id||'';
       if(state.workspace)w=state.workspace;
       else await save();
     }
   }catch(e){
-    $('main').textContent=e.message+' — Press Escape to close';
-    const close=document.createElement('button');close.textContent='Close';close.onclick=()=>host.close();$('main').append(close);return;
+    $('main').textContent=e.status===401?'Your sign-in session is no longer valid. Sign in again to load your bots.':(e.message+' — Try again.');
+    const close=document.createElement('button');close.textContent='Close';close.onclick=()=>host.close();$('main').append(close);
+    const recover=document.createElement('button');
+    recover.textContent=e.status===401?'Sign in':'Try again';
+    recover.onclick=()=>{host.close();host.remove();if(e.status===401)window.LZAuth?.openAuth?.('login');else open();};
+    $('main').append(recover);return;
   }
   room=w.bots[0].id;
   const find=id=>w.bots.find(b=>b.id===id);
@@ -82,6 +105,7 @@ export async function open(){
   const portrait=b=>b.portrait||('/lokibot-'+b.kind+'.webp');
   const avatar=b=>`<img class="avatar" style="--t:${b.color}" src="${esc(portrait(b))}" alt="">`;
   const list=()=>w.messages.filter(m=>m.room===room);
+  const shopping=mountShopping({$,sheet,modal,token}),shoppingPlans=new Map();
   const stack=g=>`<span class="stack">${g.members.slice(0,3).map(id=>avatar(find(id))).join('')}</span>`;
   const canvas='<canvas width="480" height="480" aria-hidden="true"></canvas>';
   function sidebar(){
@@ -108,6 +132,7 @@ export async function open(){
       <textarea dir="auto" maxlength="6000" rows="2" placeholder="Message ${esc(title())}${g?' or @mention a bot':''}…" aria-label="Message"></textarea>
       <div class="bar">${btn('file','attach','Attach text file')}<input hidden type="file" accept=".txt,.csv,.md,.json,.py,.js,.ts,.lsl">
       ${btn('search','search','Search',true)}${btn('coding','code','Code',true)}${btn('shopping','bag','Shop',true)}
+      <button type="button" data-do="shopping-plan" ${shoppingPlans.has(room)?'':'hidden'}>Open plan</button>
       <button id="send" data-do="send" aria-label="Send">${icon('send')}</button></div></div>
       <small class="note">${token?'Check important results before acting.':'Guest session · Sign in to keep chats and connect tools.'}</small></div>`;
     history();setMode('chat');
@@ -120,16 +145,6 @@ export async function open(){
       $('#attachment').innerHTML=`<button data-do="detach">${esc(file.name)} ×</button>`;
     };
   }
-  function formatReply(text){
-    const chunks=text.split(/\x60\x60\x60([\w.+#-]*)\n([\s\S]*?)\x60\x60\x60/g);
-    const linkify=t=>t.split(/(https?:\/\/[^\s<>"']+)/g).map((part,i)=>i%2?`<a href="${esc(part)}" target="_blank" rel="noopener noreferrer">${esc(part)}</a>`:esc(part)).join('');
-    let html=linkify(chunks[0]);
-    for(let i=1;i<chunks.length;i+=3){
-      const lang=chunks[i]||'txt';
-      html+=`<span class="snippet"><span class="label">${esc(lang)}<button data-do="copy-code">Copy</button><button data-do="save-code" data-lang="${esc(lang)}">Download</button></span><code dir="ltr">${esc(chunks[i+1])}</code></span>`+linkify(chunks[i+2]);
-    }
-    return html;
-  }
   function download(name,text){
     const link=document.createElement('a');
     link.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));
@@ -139,8 +154,8 @@ export async function open(){
     const stream=$('#stream'),messages=list(),g=group(),b=roster()[0];
     stream.innerHTML=messages.length?messages.map(m=>{
       const bot=find(m.by);
-      const content=formatReply(m.text);
-      return `<article class="${bot?'':'self'}">${bot?avatar(bot):''}<div>${bot?`<b style="color:${bot.color}">${esc(bot.name)}</b>`:''}<p dir="auto">${content}</p></div></article>`;
+      const content=formatLokiBotReply(m.text);
+      return `<article class="${bot?'':'self'}">${bot?avatar(bot):''}<div>${bot?`<b style="color:${bot.color}">${esc(bot.name)}</b>`:''}<div class="reply" dir="auto">${content}</div></div></article>`;
     }).join(''):`<div class="welcome"><div class="stage">${g?roster().slice(0,3).map(avatar).join(''):canvas}</div>
       <h1>${g?esc(g.name):'Hey, I’m '+esc(b.name)+'.'}</h1>
       <p>${g?'Message everyone, or use @ to bring a bot in.':esc(b.skills||'What can I help you with?')}</p>
@@ -178,8 +193,16 @@ export async function open(){
     const tags=[...prompt.matchAll(/(?:^|\s)@([\p{L}\p{N}_-]+)/gu)].map(m=>m[1].toLowerCase());
     const bots=tags.length&&group()?roster().filter(b=>tags.includes(b.name.toLowerCase())):roster();
     if(!bots.length)return toast('Mention a bot from this group.');
+    const selected=mode,shop=selected==='shopping'||(selected==='chat'&&looksLikeShopping(prompt));
+    let area='';
+    if(shop){
+      pending=true;
+      try{area=await shopping.askArea(prompt);}finally{pending=false;}
+      if(area===null||!host.isConnected)return;
+      if(area)modal('Shopping plan','<p>Checking live sources…</p>');
+    }
     const ctl=busy=new AbortController();
-    const selected=mode,search=selected==='search'||selected==='shopping'||/^(search for|look up|חפש )/i.test(prompt);
+    const search=selected==='search'||/^(search for|look up|חפש )/i.test(prompt);
     const request=prompt+(file?'\nFile '+file.name+'\n'+file.text:'');
     const add=(by,text)=>{w.messages.push({room,by,text:text.slice(0,20000)});w.messages=w.messages.slice(-250);history();};
     input.value='';file=null;$('#attachment').textContent='';mentions();
@@ -187,6 +210,15 @@ export async function open(){
     $('#send').innerHTML=icon('stop');$('#send').ariaLabel='Stop';
     try{
       if(!window.LZ?.chat)throw Error('The chat engine is still loading.');
+      if(shop){
+        activity(bots,'finding offers');
+        const plan=await shopping.build(prompt,area,ctl.signal);
+        shoppingPlans.set(room,plan);
+        $('[data-do=shopping-plan]').hidden=false;
+        add(bots[0].id,'Shopping plan drafted. Select Open plan to adjust quantities, review estimates, and check store pages. No order placed.');
+        shopping.showPlan(plan);
+        return;
+      }
       let context='';
       if(search){
         activity(bots,'searching');
@@ -233,7 +265,7 @@ export async function open(){
       busy=null;
     }
   }
-  const tools=mountTools({$,sheet,api,modal,toast,esc,token,uid:window.LZAuth?.getUser?.()?.id,bot:()=>find(room),list});
+  const tools=mountTools({$,sheet,api,modal,toast,esc,token,uid:accountId,bot:()=>find(room),list,signIn:()=>{host.close();window.LZAuth?.openAuth?.('login');}});
   async function modify(fn){
     const before=structuredClone(w), old=room;
     pending=true;
@@ -299,6 +331,7 @@ export async function open(){
     if(mention){const t=$('textarea');t.value=t.value.replace(/@[^@\s]*$/,'@'+mention+' ');mentions();t.focus();return;}
     if(['coding','shopping','search'].includes(a)){setMode(mode===a?'chat':a);$('textarea').focus();}
     if(a==='send')send();
+    if(a==='shopping-plan'&&shoppingPlans.has(room))shopping.showPlan(shoppingPlans.get(room));
     if(a==='edit'||a==='create'||a==='newgroup')editor(a==='newgroup'||(a==='edit'&&group()),a==='edit');
     if(a==='file')$('input[type=file]').click();
     if(a==='detach'){file=null;$('#attachment').textContent='';}
@@ -319,7 +352,7 @@ export async function open(){
         download('LokiBot.'+(/^[a-z0-9]{1,10}$/i.test(ext)?ext:'txt'),text);
       }
     }
-    if(a==='clear'&&confirm('Clear this conversation?'))modify(()=>w.messages=w.messages.filter(m=>m.room!==room));
+    if(a==='clear'&&confirm('Clear this conversation?'))modify(()=>{shoppingPlans.delete(room);w.messages=w.messages.filter(m=>m.room!==room);});
     if(['vault','mail','vm','routine'].includes(a))tools(a).catch(e=>toast(e.message));
   });
   render();

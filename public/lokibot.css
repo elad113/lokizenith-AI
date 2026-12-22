@@ -61,10 +61,20 @@ h1{font-size:clamp(28px,3.3vw,46px);line-height:1.14;letter-spacing:-.055em;marg
 .ideas button:nth-child(3) svg{color:#ffa7ce}
 article{display:flex;gap:12px;margin:18px 0 26px;align-items:flex-start;overflow-wrap:anywhere}
 article>div{min-width:0}
-article p{white-space:pre-wrap;font-size:15px;line-height:1.72;margin:5px 0}
+article .reply{white-space:normal;font-size:15px;line-height:1.72;margin:5px 0;overflow-wrap:anywhere}
+article .reply p{margin:.4em 0;white-space:pre-wrap}
+article .reply h2,article .reply h3,article .reply h4{display:block;letter-spacing:-.025em;height:auto;color:#f6f5fa;line-height:1.35;margin:1em 0 .4em;font-weight:650}
+article .reply h2{font-size:21px}
+article .reply h3{font-size:18px}
+article .reply h4{font-size:16px}
+article .reply :first-child{margin-top:0}
+article .reply strong{display:inline;font-size:inherit;letter-spacing:inherit;line-height:inherit;font-weight:700}
+article .reply ul,article .reply ol{margin:.45em 0;padding-inline-start:1.5em}
+article .reply li{margin:.18em 0}
+article .reply .inline-code{background:#ffffff12;border-radius:5px;padding:2px 5px;font-size:.9em}
 article a{color:#9dcaff}
 article.self{justify-content:flex-end}
-.self p{background:#29292f;padding:12px 18px;border-radius:20px 20px 5px 20px;margin:0;max-width:600px}
+.self .reply{background:#29292f;padding:12px 18px;border-radius:20px 20px 5px 20px;margin:0;max-width:600px}
 .dock{width:min(800px,94%);margin:0 auto;padding:6px 0 max(17px,env(safe-area-inset-bottom))}
 .compose{position:relative;border-radius:25px;background:#1f1f24;border:1px solid #ffffff20;box-shadow:0 7px 35px #0003;padding:15px}
 .compose textarea{font-size:16px;padding:3px 6px}

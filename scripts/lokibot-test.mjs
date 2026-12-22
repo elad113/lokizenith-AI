@@ -59,6 +59,14 @@ test('duplicate handles, arbitrary avatar URLs and dangling memberships rejected
 });
 test('provider actions need a saved bot, consent and an entitled user',async()=>{
   await request('user3','save',{workspace,revision:0});
+  const disabled=await request('user3','status',{bot:'lumi'});
+  assert.equal(disabled.access.mailState,'disabled');
+  assert.equal(disabled.access.vmState,'disabled');
+  process.env.LOKIBOT_USERS='user3';
+  const configRequired=await request('user3','status',{bot:'lumi'});
+  assert.equal(configRequired.access.mailState,'unconfigured');
+  assert.equal(configRequired.access.vmState,'unconfigured');
+  process.env.LOKIBOT_USERS='';
   const input={bot:'lumi',approved:true};
   await request('user3','vm.create',{...input,bot:'unknown'},400);
   await request('user3','vm.create',{...input,approved:false},400);
@@ -80,6 +88,8 @@ test('one explicit account mailbox, shared by all bots; separate tenants and con
     assert.equal((await request(uid,'status',{bot:'pip'})).email,undefined);
   }
   assert.equal(created.length,0,'login and status must not create inboxes');
+  assert.equal((await request('mail-a','load')).accountId,'mail-a');
+  assert.equal((await request('mail-a','status',{bot:'lumi'})).access.mailState,'ready');
   await request('mail-a','mail.create',{bot:'lumi',handle:'maila',approved:false},400);
   await request('mail-a','mail.create',{bot:'missing',handle:'maila',approved:true},400);
   // Two separate bot panels cannot race to allocate additional inboxes.

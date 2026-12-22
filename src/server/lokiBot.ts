@@ -103,7 +103,10 @@ function enabled(uid:string){
   // Explicit entitlement for metered providers. Never launch paid resources on login.
   const allow=(process.env.LOKIBOT_USERS || '').split(',').map(x=>x.trim());
   const ok=allow.includes(uid) || allow.includes('*');
-  return {vm:ok && !!process.env.E2B_API_KEY,mail:ok && !!process.env.AGENTMAIL_API_KEY,domain:DOMAIN};
+  const vm=ok && !!process.env.E2B_API_KEY,mail=ok && !!process.env.AGENTMAIL_API_KEY;
+  return {vm,mail,domain:DOMAIN,
+    vmState:!ok?'disabled':vm?'ready':'unconfigured',
+    mailState:!ok?'disabled':mail?'ready':'unconfigured'};
 }
 export function registerLokiBot(app:Express, identify:(req:Request)=>{id:string}|undefined|null, getMailClient=connectMail){
   app.post('/api/lokibot',async(req,res)=>{
@@ -114,7 +117,7 @@ export function registerLokiBot(app:Express, identify:(req:Request)=>{id:string}
       const uid=user.id, access=enabled(uid), p=req.body || {}, action=p.action;
       if(action==='load'){
         const d=await account(uid);
-        return res.json({revision:d.revision||0,workspace:d.workspace,access});
+        return res.json({revision:d.revision||0,workspace:d.workspace,access,accountId:uid});
       }
       if(action==='save'){
         validateWorkspace(p.workspace);

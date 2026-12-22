@@ -7,7 +7,7 @@ async function derive(password,salt){
   const base=await crypto.subtle.importKey('raw',bytes(password),'PBKDF2',false,['deriveKey']);
   return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
-export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list}){
+export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list,signIn}){
   let session=0;
   const errors=msg=>{
     const p=$('#toolFeedback');
@@ -57,7 +57,12 @@ export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list}){
     const s=++session;
     if(kind==='vault')return vault();
     const owner=bot(),title=kind==='mail'?'Your LokiBots mailbox':owner.name+' · Computer';
-    if(!token)return show(title,'<p>Sign in to use connected tools.</p>');
+    if(!token){
+      const description=kind==='mail'?'Sign in to choose your account mailbox. All your bots share it.':kind==='vm'?'Sign in to connect a private Linux desktop.': 'Sign in to schedule a task.';
+      show(title,`<p>${description}</p><button class="primary" id="toolSignIn">Sign in</button>`);
+      bind('#toolSignIn',()=>signIn?.());
+      return;
+    }
     if(kind==='routine'){
       if(!token)return show('Schedule a task','Sign in to schedule tasks.');
       show('Schedule a task',`<p>Run with ${esc(owner.name)}’s instructions. Results appear in Lokizenith Routines. No mail or desktop actions are authorized.</p>
@@ -89,7 +94,15 @@ export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list}){
     };
     try{
       const state=await call('status');
-      if(!state.access[kind])return show(title,`<p>${kind==='mail'?'Email at '+esc(state.access.domain)+' needs a verified domain and AgentMail':'Linux desktops require an E2B connection'}. This account does not have access yet.</p>`);
+      if(!state.access[kind]){
+        const service=kind==='mail'?'Mailbox':'Linux desktop';
+        const stateKey=kind==='mail'?'mailState':'vmState';
+        const reason=state.access[stateKey]==='unconfigured'?`${service} service is not connected yet. Your account is signed in.`:
+          `${service} is not enabled for this account. Contact the site owner if you need access.`;
+        show(title,`<p>${esc(reason)}</p><button id="retryConnection">Check again</button>`);
+        bind('#retryConnection',()=>tools(kind));
+        return;
+      }
       const last=list().filter(m=>m.by===owner.id).at(-1)?.text||'';
       if(kind==='mail'){
         if(!state.email){
@@ -194,6 +207,15 @@ export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list}){
         });
         await screen();
       }
-    }catch(e){if(s===session)errors(e.message);}
+    }catch(e){
+      if(s!==session)return;
+      if(e.status===401){
+        show(title,'<p>Your session expired. Sign in again to continue.</p><button class="primary" id="toolSignIn">Sign in</button>');
+        bind('#toolSignIn',()=>signIn?.());
+      }else{
+        show(title,`<p>${esc(e.message||'Could not connect right now.')}</p><button id="retryConnection">Try again</button>`);
+        bind('#retryConnection',()=>tools(kind));
+      }
+    }
   };
 }

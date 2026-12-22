@@ -74,6 +74,41 @@ const STR = {
     typeAll:'All 4 Types (Recommended)', typeMc:'Multiple Choice Only', typeTf:'True / False Only', typeFill:'Fill in the Blank Only', typeOpen:'Open Questions Only',
     startQuizBtn:'🚀 Launch Test Now', scrollBottom:'⬇ Scroll to latest'
   },
+  ru:{
+    title:'LokiLessons', sub:'Интерактивная студия учёбы · Все предметы', back:'‹ Назад в чат',
+    quiz:'Тест (4 типа)', explain:'Подробное объяснение', cards:'3D-карточки', summary:'Кратко и карта мыслей',
+    steps:'Урок по шагам', match:'Игра на соответствие', mistake:'Найди ошибку', feynman:'Метод Фейнмана', worked:'Разобранный пример', socratic:'Вопросы Сократа', cmap:'Карта понятий',
+    plan:'План учёбы', hints:'Режим подсказок', review:'Повторение', due:'к повторению', clear:'Очистить чат',
+    placeholder:'Спросите что угодно, выберите тему выше или напишите «сделай тест»…', send:'Отправить',
+    check:'Проверить', next:'Далее', finish:'Завершить', hint:'Подсказка', letterHint:'Подсказка по буквам',
+    correct:'Правильно! 🎉', wrong:'Не совсем', rightAnswer:'Правильный ответ:', yourAnswer:'Ваш ответ:', why:'Объяснение:',
+    question:'Вопрос', of:'из', typeAnswer:'Напишите ответ здесь…', fillPlaceholder:'Введите пропущенное слово или термин…',
+    grading:'Проверяем…', score:'Ваш результат', retryWrong:'🔁 Повторить ошибки', newQuiz:'✨ Новый тест',
+    reviewTitle:'Полный разбор ответов', perfect:'Идеально! Чемпион 🏆', great:'Отличная работа! 💪',
+    ok:'Хорошее направление — ещё немного практики 📚', low:'Ничего страшного — повторим материал 🌱',
+    makingQuiz:'Собираем интерактивный тест из 4 типов вопросов…', makingCards:'Делаем 3D-карточки…',
+    makingSummary:'Пишем краткое содержание и карту мыслей…', makingSteps:'Собираем урок по шагам…',
+    makingMatch:'Создаём игру на соответствие понятий…', makingMistake:'Готовим задание «Найди ошибку»…',
+    makingFeynman:'Готовим тренировку по методу Фейнмана…',
+    flip:'Нажмите, чтобы перевернуть карточку', again:'Снова', hard:'Трудно', good:'Хорошо', easy:'Легко',
+    deckDone:'Все карточки пройдены! 🎉', cardOf:'Карточка', quizzes:'тестов', avg:'средний',
+    mastery:'Освоение', noDue:'Сейчас нет карточек к повторению', topics:'Быстрые темы', difficulty:'Сложность',
+    easyL:'Лёгкий', mediumL:'Средний', hardL:'Сложный',
+    welcome:'Добро пожаловать в интерактивную студию учёбы: **{s}** 👋\nВыберите быструю тему выше или запустите интерактивный режим ниже — урок по шагам, игру на соответствие, 3D-карточки или полный тест из **4 типов вопросов** (выбор ответа, правда/ложь, пропущенное слово и открытые вопросы)!',
+    err:'Что-то пошло не так — попробуйте ещё раз.', keyTerms:'Ключевые термины', mindmap:'Карта мыслей',
+    topicPrompt:'Напишите тему ниже или нажмите одну из быстрых тем выше',
+    explainAsk:'Объясни эту тему ясно и подробно: ',
+    planAsk:'Составь мне план учёбы на 7 дней к тесту по предмету {s}, с короткими ежедневными заданиями и практикой.',
+    open:'Открытый вопрос', mc:'Выбор ответа', tf:'Правда / Ложь', fill:'Пропущенное слово',
+    trueOpt:'Правда', falseOpt:'Ложь',
+    copy:'Копировать', speak:'Читать вслух', minQ:'Не удалось собрать достаточно вопросов — попробуйте ещё раз',
+    working:'Работает', worked:'Работал', verifying:'Проверяем ответы…',
+    quizOnThis:'📝 Проверь меня по этому', stepsOnThis:'🎯 По шагам', matchOnThis:'🎮 Игра на соответствие', cardsOnThis:'🃏 Карточки',
+    quizBuilderTitle:'Конструктор интерактивного теста', qCountLbl:'Вопросов:', qTypeLbl:'Типы вопросов:',
+    typeAll:'Все 4 типа (рекомендуется)', typeMc:'Только выбор ответа', typeTf:'Только правда/ложь', typeFill:'Только пропущенное слово', typeOpen:'Только открытые вопросы',
+    startQuizBtn:'🚀 Начать тест', scrollBottom:'⬇ К последнему'
+  },
+
   ar:{
     title:'LokiLessons', sub:'استوديو التعلم التفاعلي · جميع المواد', back:'‹ الدردشة',
     quiz:'اختبار (4 أنواع)', explain:'شرح مفصل', cards:'بطاقات 3D', summary:'ملخص وخريطة ذهنية',
@@ -115,60 +150,60 @@ const LL = () => {
   return 'he';
 };
 const L = k => (STR[LL()][k] ?? STR.en[k] ?? k);
-const LANGN = {he:'Hebrew', en:'English', ar:'Arabic'};
+const LANGN = {he:'Hebrew', en:'English', ar:'Arabic', ru:'Russian'};
 
 /* ---------- subjects (Israeli MoE curriculum) ---------- */
 const SUBJECTS = [
-  {id:'tanach', icon:'📜', hue:34, name:{he:'תנ״ך ומקרא', en:'Bible / Tanakh', ar:'دراسات الكتاب المقدس'},
+  {id:'tanach', icon:'📜', hue:34, name:{he:'תנ״ך ומקרא', en:'Bible / Tanakh', ar:'دراسات الكتاب المقدس', ru:'Танах'},
    topics:{
      he:['מלכים א׳ י״ז – אליהו והבצורת','מלכים א׳ י״ח – אליהו בהר הכרמל','מלכים א׳ כ״א – כרם נבות היזרעאלי','ספר שמואל – שאול ודוד','פילוג הממלכה – רחבעם וירבעם','עמוס – נבואות צדק חברתי','ישעיהו – חזון אחרית הימים','ירמיהו – חורבן וגלות','בראשית – בריאת העולם והמבול','מילים מנחות ואמצעים ספרותיים'],
      en:['1 Kings 17 – Elijah & the Drought','1 Kings 18 – Mount Carmel','1 Kings 21 – Naboth’s Vineyard','Samuel – Saul & David','Division of the Kingdom','Amos – Social Justice Prophecies','Isaiah – Vision of Peace','Jeremiah – Exile & Resilience','Genesis – Creation & Flood','Literary Motifs & Leitwords'],
      ar:['ملوك الأول 17 – إيليا والجفاف','ملوك الأول 18 – جبل الكرمل','سفر صموئيل – شاول وداود','انقسام المملكة','عاموس – نبوءات العدالة','إشعياء – رؤى السلام']
    },
    prompt:'You teach Biblical Studies (תנ״ך): Former and Latter Prophets & Torah — Samuel, Kings (Elijah, Ahab, Naboth, Carmel), Amos, Isaiah, Jeremiah, Genesis; skills: reading verses precisely, key words (מילים מנחות / שורש מנחה), literary devices (תקבולת, אירוניה, אנלוגיה), characters & motives, moral/social messages, and commentary comparisons.'},
-  {id:'math', icon:'📐', hue:152, name:{he:'מתמטיקה', en:'Mathematics', ar:'رياضيات'},
+  {id:'math', icon:'📐', hue:152, name:{he:'מתמטיקה', en:'Mathematics', ar:'رياضيات', ru:'Математика'},
    topics:{
      he:['פונקציה קווית ושיפוע','מערכת משוואות','פונקציה ריבועית ופרבולה','נוסחאות הכפל המקוצר','פירוק לגורמים','משוואות ריבועיות','אי-שוויונות','משפט פיתגורס','דמיון משולשים','טריגונומטריה במשולש ישר-זווית','סטטיסטיקה והסתברות'],
      en:['Linear Functions & Slope','Systems of Equations','Quadratic Functions & Parabolas','Short Multiplication Formulas','Factoring Polynomials','Quadratic Equations','Inequalities','Pythagorean Theorem','Similar Triangles','Right-Triangle Trigonometry','Statistics & Probability'],
      ar:['الدالة الخطية والميل','هيئة معادلات','الدالة التربيعية والقطع المكافئ','قوانين الضرب المختصر','التحليل إلى عوامل','المعادلات التربيعية','نظرية فيثاغورس','حساب المثلثات']
    },
    prompt:'You teach Mathematics: linear functions & slope, systems of equations, quadratic functions & parabolas, short multiplication formulas, factoring, quadratic equations, inequalities, Pythagoras, similar triangles, right-triangle trigonometry, statistics & probability. Show clear step-by-step solutions with plain math (^ and √), verify results, and give a practice exercise.'},
-  {id:'history', icon:'🏛️', hue:42, name:{he:'היסטוריה', en:'History', ar:'تاريخ'},
+  {id:'history', icon:'🏛️', hue:42, name:{he:'היסטוריה', en:'History', ar:'تاريخ', ru:'История'},
    topics:{
      he:['לאומיות ותנועות לאומיות','הציונות וראשיתה – הרצל','מלחמת העולם הראשונה','בין שתי המלחמות','משטרים טוטליטריים','עליית הנאציזם בגרמניה','מלחמת העולם השנייה','השואה','המאבק להקמת המדינה','הכרזת העצמאות ומלחמת העצמאות'],
      en:['Nationalism & National Movements','Rise of Zionism & Herzl','World War I','The Interwar Period','Totalitarian Regimes','Rise of Fascism & Nazism','World War II','The Holocaust','Struggle for Statehood','Declaration of Independence'],
      ar:['القومية والحركات القومية','الحرب العالمية الأولى','فترة ما بين الحربين','الأنظمة الشمولية','الحرب العالمية الثانية','الهولوكوست']
    },
    prompt:'You teach History: nationalism, Zionism, World War I, the interwar period, totalitarian regimes, World War II, the Holocaust, and state formation. Emphasize causes and consequences (גורמים ותוצאות), historical timeline, primary sources, and structured exam answers.'},
-  {id:'science', icon:'🔬', hue:175, name:{he:'מדעים וביולוגיה', en:'Science & Biology', ar:'علوم وأحياء'},
+  {id:'science', icon:'🔬', hue:175, name:{he:'מדעים וביולוגיה', en:'Science & Biology', ar:'علوم وأحياء', ru:'Наука и биология'},
    topics:{
      he:['מבנה התא ואברוניו','מיטוכונדריה ונשימה תאית','פוטוסינתזה','תורשה, דנ״א וגנטיקה','מערכת העצבים וההורמונים','מבנה האטום והטבלה המחזורית','קשרים ותגובות כימיות','חומצות ובסיסים','חשמל ומעגלים חשמליים','כוחות, תנועה ואנרגיה','אקולוגיה ומערכות אקולוגיות'],
      en:['Cell Structure & Organelles','Mitochondria & Cellular Respiration','Photosynthesis','Heredity, DNA & Genetics','Nervous & Endocrine Systems','Atomic Structure & Periodic Table','Chemical Bonds & Reactions','Acids & Bases','Electricity & Circuits','Forces, Motion & Energy','Ecology'],
      ar:['مبنى الخلية','التنفس الخلوي والتمثيل الضوئي','الوراثة والجينات','مبنى الذرة والجدول الدوري','الكهرباء والدوائر','القوى والحركة']
    },
    prompt:'You teach Science, Biology, Chemistry & Physics: cell structure, photosynthesis, cellular respiration, genetics & DNA, nervous/hormonal systems, atom structure, periodic table, chemical bonds/reactions, electricity, forces & energy, ecology. Use clear everyday examples and accurate scientific terminology.'},
-  {id:'english', icon:'🇬🇧', hue:205, name:{he:'אנגלית', en:'English', ar:'إنجليزية'},
+  {id:'english', icon:'🇬🇧', hue:205, name:{he:'אנגלית', en:'English', ar:'إنجليزية', ru:'Английский'},
    topics:{
      he:['Present Perfect vs Past Simple','Passive Voice','Conditionals 1, 2 & 3','Reported Speech','Relative Clauses','Reading Comprehension (HOTS)','Writing an Opinion Essay','Vocabulary Band II & III','Modal Verbs'],
      en:['Present Perfect vs Past Simple','Passive Voice','Conditionals 1, 2 & 3','Reported Speech','Relative Clauses','Reading Comprehension (HOTS)','Opinion Essay Writing','Academic Vocabulary','Modal Verbs'],
      ar:['المضارع التام مقابل الماضي البسيط','المبني للمجهول (Passive Voice)','الجمل الشرطية','الكلام المنقول','جمل الوصل','كتابة مقال']
    },
    prompt:'You are an English teacher: teach grammar (tenses, passive, conditionals, reported speech, relative clauses, modals), reading comprehension with HOTS, vocabulary, and essay writing. Explain clearly in the student\'s chosen language with English examples and exercises.'},
-  {id:'lashon', icon:'✍️', hue:125, name:{he:'לשון והבעה', en:'Language & Grammar', ar:'اللغة والقواعد'},
+  {id:'lashon', icon:'✍️', hue:125, name:{he:'לשון והבעה', en:'Language & Grammar', ar:'اللغة والقواعد', ru:'Иврит: язык и грамматика'},
    topics:{
      he:['חלקי המשפט ותחביר','משפט פשוט, מאוחה ומורכב','שורש, משקל וגזרות','שבעת הבניינים','שם המספר','סמיכות וצירופים','מילות קישור ויחסי משמעות','כללי פיסוק','כתיבה טיעונית וסיכום ממזג','הבנת הנקרא'],
      en:['Parts of a Sentence & Syntax','Simple, Compound & Complex Sentences','Word Roots & Patterns','Verb Binyanim & Voice','Construct State & Noun Phrases','Logical Connectors','Punctuation Rules','Argumentative Writing','Reading Comprehension'],
      ar:['أقسام الجملة','الجملة البسيطة والمركبة','الجذر والوزن الصرفي','أوزان الأفعال','الإضافة','أدوات الربط','الكتابة الحجاجية']
    },
    prompt:'You teach Hebrew Language, Grammar & Composition (לשון והבעה): syntax (חלקי המשפט, משפט פשוט/מאוחה/מורכב), morphology (שורש, משקל, בניינים, גזרות), שם המספר, logical connectors, reading comprehension, and argumentative writing.'},
-  {id:'literature', icon:'📚', hue:280, name:{he:'ספרות', en:'Literature', ar:'أدب'},
+  {id:'literature', icon:'📚', hue:280, name:{he:'ספרות', en:'Literature', ar:'أدب', ru:'Литература'},
    topics:{
      he:['אמצעים אומנותיים בשירה','דובר ונמען בשירה','שירי ביאליק','רחל המשוררת ולאה גולדברג','יהודה עמיחי','הסיפור הקצר – מבנה ודמויות','נקודת תצפית וקונפליקט','דרמה וטרגדיה','כתיבת תשובה ספרותית מלאה'],
      en:['Literary Devices & Figurative Language','Speaker & Addressee in Poetry','Bialik Poetry','Modern Lyric Poetry','Short Story Structure & Characters','Conflict & Point of View','Drama & Tragedy','Writing a Complete Literary Analysis'],
      ar:['الأساليب البلاغية','المتكلم والمخاطب في الشعر','القصة القصيرة','الصراع ووجهة النظر','المسرح والدراما']
    },
    prompt:'You teach Literature (ספרות): poetry, short stories, and drama; literary devices (מטאפורה, דימוי, האנשה, מוטיב, אירוניה, אנלוגיה), speaker/addressee, structure, theme, characters, and how to write a complete exam-grade literary analysis (טענה, נימוק, ביסוס וציטוט).'},
-  {id:'civics', icon:'🌍', hue:190, name:{he:'אזרחות וגאוגרפיה', en:'Civics & Geography', ar:'مدنيات وجغرافيا'},
+  {id:'civics', icon:'🌍', hue:190, name:{he:'אזרחות וגאוגרפיה', en:'Civics & Geography', ar:'مدنيات وجغرافيا', ru:'Гражданское воспитание и география'},
    topics:{
      he:['מגילת העצמאות','מדינה יהודית ודמוקרטית','זכויות האדם והאזרח','הפרדת רשויות בישראל','שלטון החוק ובג״ץ','שיטת הבחירות בישראל','אוכלוסייה והגירה','עיור וערים חכמות','אקלים ומשאבי מים'],
      en:['Declaration of Independence','Democratic Principles','Human & Civil Rights','Separation of Powers','Rule of Law & Supreme Court','Electoral Systems','Population & Migration','Urbanization','Climate & Water Resources'],
@@ -211,7 +246,7 @@ let busy = false, ctl = null, quizTrayOpen = false, activeTopicChip = '';
 
 function render(){
   if (!view) return;
-  const l = LL(); const rtl = l !== 'en';
+  const l = LL(); const rtl = (l === 'he' || l === 'ar');
   view.dataset.noi18n = '1'; view.dir = rtl ? 'rtl' : 'ltr'; view.lang = l;
   view.innerHTML = `<div class="ls-wrap">
     <aside class="ls-side" aria-label="Subjects">

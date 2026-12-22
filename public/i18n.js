@@ -1,4 +1,4 @@
-/* Lokizenith i18n — English / עברית / العربية. Made by Lokiz Studios. */
+/* Lokizenith i18n — English / עברית / العربية / Русский. Made by Lokiz Studios. */
 (function(){
 'use strict';
 // en | he | ar
@@ -534,20 +534,330 @@ Windows 10 or later · 64-bit installer|Windows 10 ומעלה · קובץ התק
 Android 8.0 or later · signed APK|אנדרואיד 8.0 ומעלה · APK חתום|أندرويد 8.0 أو أحدث · APK موقّع
 What's new · v2.7|מה חדש · v2.7|ما الجديد · v2.7
 `;
+const RU_RAW = `
+API Keys|Ключи API
+Design|Дизайн
+Design assistant|Помощник по дизайну
+Undo|Отменить
+Reset to default|Сбросить
+New chat|Новый чат
+Search chats…|Поиск чатов…
+Settings|Настройки
+⚙ Settings|⚙ Настройки
+Labs|Лаборатория
+✦ Labs|✦ Лаборатория
+Lab|Лаборатория
+Today|Сегодня
+Yesterday|Вчера
+Previous 7 days|Предыдущие 7 дней
+Previous 30 days|Предыдущие 30 дней
+Older|Ранее
+Pinned|Закреплено
+Pin|Закрепить
+Unpin|Открепить
+Rename|Переименовать
+Delete|Удалить
+Delete this chat?|Удалить этот чат?
+Apply|Применить
+None|Нет
+Sign out|Выйти
+Chat deleted|Чат удалён
+No chats yet.|Чатов пока нет.
+Start a conversation ✦|Начать разговор ✦
+Message Lokizenith…|Сообщение Lokizenith…
+Lokizenith can make mistakes. Check important info.|Lokizenith может ошибаться. Проверяйте важную информацию.
+Send|Отправить
+Stop|Стоп
+Voice|Голос
+Dictate|Диктовать
+Live voice call|Голосовой звонок
+Upload image or file|Загрузить изображение или файл
+Create image|Создать изображение
+Search the web|Поиск в интернете
+Make a PowerPoint|Создать презентацию
+Create a file|Создать файл
+Thinking|Думает
+Medium|Средний
+High|Высокий
+Extra High|Очень высокий
+Ultra|Ультра
+Open menu|Открыть меню
+Close menu|Закрыть меню
+made by|сделано
+Output|Результат
+Preview|Предпросмотр
+Interface language|Язык интерфейса
+Menus, buttons and labels|Меню, кнопки и подписи
+Reply in my language|Отвечать на моём языке
+The assistant answers in the interface language by default|Ассистент по умолчанию отвечает на языке интерфейса
+Language|Язык
+Appearance|Внешний вид
+Performance|Производительность
+Behavior|Поведение
+Personalization|Персонализация
+Account|Аккаунт
+Profile|Профиль
+Save|Сохранить
+Cancel|Отмена
+Close|Закрыть
+Back|Назад
+Next|Далее
+Search|Поиск
+History|История
+Models|Модели
+Plugins|Плагины
+Connected|Подключено
+Connect|Подключить
+Disconnect|Отключить
+Free|Бесплатно
+Upgrade|Улучшить
+Download|Скачать
+Copy|Копировать
+Copied|Скопировано
+Edit|Изменить
+Share|Поделиться
+Export|Экспорт
+Import|Импорт
+Help|Помощь
+About|О программе
+Version|Версия
+Dark|Тёмная
+Light|Светлая
+Auto|Авто
+On|Вкл
+Off|Выкл
+Yes|Да
+No|Нет
+OK|ОК
+Loading…|Загрузка…
+Error|Ошибка
+Try again|Попробовать снова
+Speech recognition language|Язык распознавания речи
+Tutor language|Язык учителя
+LokiLessons answers in this language|LokiLessons отвечает на этом языке
+Auto language|Автоязык
+Detect language|Определить язык
+Call language|Язык звонка
+Read replies aloud|Читать ответы вслух
+Voice speed|Скорость голоса
+Voice pitch|Высота голоса
+Font|Шрифт
+Font size|Размер шрифта
+Compact mode|Компактный режим
+Chat width|Ширина чата
+Sounds|Звуки
+Auto-scroll|Автопрокрутка
+Send with Enter|Отправлять по Enter
+Default model|Модель по умолчанию
+Accent color|Акцентный цвет
+Animated backgrounds|Анимированные фоны
+Reduce motion|Уменьшить анимацию
+Animation speed|Скорость анимации
+Animation intensity|Интенсивность анимации
+Your name|Ваше имя
+Memory|Память
+Privacy|Конфиденциальность
+Notifications|Уведомления
+Keyboard shortcuts|Сочетания клавиш
+Log in|Войти
+Sign up|Зарегистрироваться
+Create account|Создать аккаунт
+Email|Эл. почта
+Password|Пароль
+Username|Имя пользователя
+Guest|Гость
+Admin|Администратор
+Users|Пользователи
+Chats|Чаты
+Images|Изображения
+Files|Файлы
+Code|Код
+Lessons|Уроки
+Learn|Учиться
+Practice|Практика
+Quiz|Тест
+Flashcards|Карточки
+Summary|Краткое содержание
+Generate|Создать
+Generating…|Создание…
+Thinking…|Думает…
+Working…|Работает…
+Done|Готово
+Welcome|Добро пожаловать
+Hello|Привет
+Good morning|Доброе утро
+Good evening|Добрый вечер
+What can I help with?|Чем могу помочь?
+Ask anything|Спросите что угодно
+Attach|Прикрепить
+Microphone|Микрофон
+Camera|Камера
+Gallery|Галерея
+Documents|Документы
+Presentations|Презентации
+Spreadsheets|Таблицы
+Websites|Сайты
+Games|Игры
+Music|Музыка
+Video|Видео
+Audio|Аудио
+Translate|Перевести
+Translation|Перевод
+Explain|Объяснить
+Summarize|Кратко изложить
+Rewrite|Переписать
+Continue|Продолжить
+Regenerate|Сгенерировать заново
+Like|Нравится
+Dislike|Не нравится
+Report|Сообщить
+Feedback|Отзыв
+Support|Поддержка
+Terms|Условия
+Pricing|Цены
+Plans|Тарифы
+Ultimate|Ultimate
+Pro|Pro
+Energy|Энергия
+Quota|Квота
+Usage|Использование
+Limit|Лимит
+Unlimited|Безлимитно
+Fast|Быстрый
+Smart|Умный
+Creative|Креативный
+Balanced|Сбалансированный
+Precise|Точный
+Detailed|Подробный
+Short|Краткий
+Long|Длинный
+Simple|Простой
+Advanced|Продвинутый
+Custom|Пользовательский
+Default|По умолчанию
+Recommended|Рекомендуется
+New|Новое
+Popular|Популярное
+Recent|Недавнее
+Favorites|Избранное
+Archive|Архив
+Trash|Корзина
+Restore|Восстановить
+Permanently delete|Удалить навсегда
+Are you sure?|Вы уверены?
+This cannot be undone.|Это действие нельзя отменить.
+Saved|Сохранено
+Saving…|Сохранение…
+Sync|Синхронизация
+Synced|Синхронизировано
+Offline|Нет сети
+Online|В сети
+Reconnect|Переподключиться
+Update available|Доступно обновление
+Update now|Обновить сейчас
+Later|Позже
+Remind me|Напомнить
+Skip|Пропустить
+Finish|Завершить
+Start|Начать
+Pause|Пауза
+Resume|Продолжить
+Restart|Перезапуск
+Play|Играть
+Record|Запись
+Stop recording|Остановить запись
+Listen|Слушать
+Speak|Говорить
+Read aloud|Читать вслух
+Pronunciation|Произношение
+Dictionary|Словарь
+Vocabulary|Словарный запас
+Grammar|Грамматика
+Reading|Чтение
+Writing|Письмо
+Listening|Аудирование
+Speaking|Говорение
+Hebrew|Иврит
+Russian|Русский
+English|Английский
+Arabic|Арабский
+Mathematics|Математика
+Science|Наука
+Literature|Литература
+Geography|География
+Civics|Гражданское воспитание
+Bible / Tanakh|Танах
+Language & Grammar|Язык и грамматика
+Science & Biology|Наука и биология
+Subjects|Предметы
+My subjects|Мои предметы
+Progress|Прогресс
+Streak|Серия дней
+Level|Уровень
+Points|Очки
+Stars|Звёзды
+Rewards|Награды
+Daily mission|Ежедневное задание
+Continue learning|Продолжить обучение
+Start now|Начать сейчас
+Play now|Играть сейчас
+Hint|Подсказка
+Check|Проверить
+Correct!|Правильно!
+Wrong|Неправильно
+Try again!|Попробуй ещё!
+Great job!|Отличная работа!
+Well done!|Молодец!
+Score|Счёт
+Question|Вопрос
+Answer|Ответ
+Answers|Ответы
+Explanation|Объяснение
+Example|Пример
+Examples|Примеры
+Exercise|Упражнение
+Exercises|Упражнения
+Lesson|Урок
+Course|Курс
+Chapter|Глава
+Topic|Тема
+Topics|Темы
+Difficulty|Сложность
+Easy|Лёгкий
+Hard|Сложный
+Beginner|Начальный
+Intermediate|Средний
+Expert|Эксперт
+Parent mode|Родительский режим
+Teacher|Учитель
+Student|Ученик
+Class|Класс
+School|Школа
+Homework|Домашнее задание
+Exam|Экзамен
+Test|Тест
+Grade|Оценка
+Certificate|Сертификат
+Achievement|Достижение
+Achievements|Достижения
+`;
 const DICT = new Map();
-RAW.trim().split('\n').forEach(l => { const p = l.split('|'); if (p.length === 3) DICT.set(p[0].trim(), {he: p[1].trim(), ar: p[2].trim()}); });
+const RU_MAP = new Map();
+RU_RAW.trim().split('\n').forEach(l => { const i = l.indexOf('|'); if (i > 0) RU_MAP.set(l.slice(0, i).trim(), l.slice(i + 1).trim()); });
+RAW.trim().split('\n').forEach(l => { const p = l.split('|'); if (p.length === 3) DICT.set(p[0].trim(), {he: p[1].trim(), ar: p[2].trim(), ru: RU_MAP.get(p[0].trim()) || p[0].trim()}); });
 
+RU_MAP.forEach((v, k) => { if (!DICT.has(k)) DICT.set(k, {he: k, ar: k, ru: v}); });
 // dynamic strings
 const PAT = [
-  [/^Switched to (.+)$/, {he:'עברת ל-$1', ar:'تم التبديل إلى $1'}],
-  [/^Thinking: (.+)$/, {he:'חשיבה: $1', ar:'التفكير: $1'}],
-  [/^Downloaded (.+)$/, {he:'הורד: $1', ar:'تم التنزيل: $1'}],
+  [/^Switched to (.+)$/, {he:'עברת ל-$1', ar:'تم التبديل إلى $1', ru:'Переключено на $1'}],
+  [/^Thinking: (.+)$/, {he:'חשיבה: $1', ar:'التفكير: $1', ru:'Мышление: $1'}],
+  [/^Downloaded (.+)$/, {he:'הורד: $1', ar:'تم التنزيل: $1', ru:'Скачано: $1'}],
   [/^No chats match “(.+)”$/, {he:'אין צ׳אטים שתואמים ל-“$1”', ar:'لا محادثات تطابق “$1”'}],
   [/^Delete “(.+)”\?$/, {he:'למחוק את “$1”?', ar:'حذف “$1”؟'}],
   [/^Rendering details… \((\d+)\/(\d+)\)$/, {he:'מרנדר פרטים… ($1/$2)', ar:'أرسم التفاصيل… ($1/$2)'}],
   [/^Reading (\d+) sources & writing a cited answer$/, {he:'קורא $1 מקורות וכותב תשובה עם הפניות', ar:'أقرأ $1 مصادر وأكتب إجابة موثّقة'}],
   [/^Mic: (.+)$/, {he:'מיקרופון: $1', ar:'الميكروفون: $1'}],
-  [/^Failed: (.+)$/, {he:'נכשל: $1', ar:'فشل: $1'}],
+  [/^Failed: (.+)$/, {he:'נכשל: $1', ar:'فشل: $1', ru:'Ошибка: $1'}],
   [/^Could not run the code: (.+)$/, {he:'לא ניתן להריץ את הקוד: $1', ar:'تعذّر تشغيل الكود: $1'}],
   [/^Writing code · (.+)$/, {he:'כותב קוד · $1', ar:'أكتب الكود · $1'}],
   [/^Visiting (.+)$/, {he:'מבקר ב-$1', ar:'أزور $1'}],
@@ -562,11 +872,11 @@ function tr(s){
   if (lang === 'en' || s == null) return s;
   const k = String(s).trim(); if (!k) return s;
   const hit = DICT.get(k);
-  if (hit) return String(s).replace(k, hit[lang]);
-  for (const [re, rep] of PAT){ if (re.test(k)) return String(s).replace(k, k.replace(re, rep[lang])); }
+  if (hit && hit[lang]) return String(s).replace(k, hit[lang]);
+  for (const [re, rep] of PAT){ if (re.test(k) && rep[lang]) return String(s).replace(k, k.replace(re, rep[lang])); }
   return s;
 }
-function t(s){ if (lang === 'en') return s; const h = DICT.get(s); return h ? h[lang] : tr(s); }
+function t(s){ if (lang === 'en') return s; const h = DICT.get(s); return h && h[lang] ? h[lang] : tr(s); }
 function skip(n){ const e = n.nodeType === 1 ? n : n.parentElement; return !e || !!e.closest(SKIP) || e.tagName === 'SCRIPT' || e.tagName === 'STYLE' || e.tagName === 'CANVAS'; }
 function doText(n){
   if (skip(n)) return;
@@ -636,11 +946,11 @@ function observe(){
   obs.observe(document.body, {childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS});
 }
 function setLang(l){
-  l = ['en', 'he', 'ar'].includes(l) ? l : 'en';
+  l = ['en', 'he', 'ar', 'ru'].includes(l) ? l : 'en';
   const changed = l !== lang; lang = l;
   const html = document.documentElement;
-  html.lang = l; html.dir = l === 'en' ? 'ltr' : 'rtl';
-  document.body && document.body.classList.toggle('rtl', l !== 'en');
+  html.lang = l; html.dir = (l === 'he' || l === 'ar') ? 'rtl' : 'ltr';
+  document.body && document.body.classList.toggle('rtl', l === 'he' || l === 'ar');
   if (!document.body) return;
   if (changed || l !== 'en'){ obs && obs.disconnect(); walk(document.body); }
   if (l === 'en'){ obs && obs.disconnect(); } else observe();

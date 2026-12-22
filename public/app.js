@@ -127,11 +127,11 @@ const DEFAULTS = {
   quizDifficulty:'medium', quizLength:8, lessonLang: detectLang(), workStyle:'nebula', uiTheme:'emerald',
   answerLength:'medium'
 };
-function detectLang(){ const l = (navigator.language || 'en').toLowerCase(); return l.startsWith('he') || l.startsWith('iw') ? 'he' : l.startsWith('ar') ? 'ar' : 'en'; }
-const LANG_NAME = {en:'English', he:'Hebrew', ar:'Arabic'};
+function detectLang(){ const l = (navigator.language || 'en').toLowerCase(); return l.startsWith('he') || l.startsWith('iw') ? 'he' : l.startsWith('ar') ? 'ar' : l.startsWith('ru') ? 'ru' : 'en'; }
+const LANG_NAME = {en:'English', he:'Hebrew', ar:'Arabic', ru:'Russian'};
 const t = s => (window.I18N ? I18N.t(s) : s);
 let S = Object.assign({}, DEFAULTS, safeJSON(localStorage.getItem('lz.settings')) || {});
-if (S.lang && ['en', 'he', 'ar'].includes(S.lang)) S.lessonLang = S.lang;
+if (S.lang && ['en', 'he', 'ar', 'ru'].includes(S.lang)) S.lessonLang = S.lang;
 function safeJSON(s){ try { return JSON.parse(s); } catch(_){ return null; } }
 function saveSettings(){ localStorage.setItem('lz.settings', JSON.stringify(S)); window.LZAuth && LZAuth.scheduleSync && LZAuth.scheduleSync(); }
 const state = {
@@ -174,7 +174,7 @@ function applySettings(){
   if (S.fontFamily === 'rubik' && !document.getElementById('rubikFont')){ const l = document.createElement('link'); l.id = 'rubikFont'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap'; document.head.appendChild(l); }
   r.setProperty('--spd', String(1 / Math.max(.25, +S.animSpeed || 1)));
   document.documentElement.dataset.lzTheme = S.uiTheme || 'emerald';
-  if (S.lang && ['en', 'he', 'ar'].includes(S.lang)) S.lessonLang = S.lang;
+  if (S.lang && ['en', 'he', 'ar', 'ru'].includes(S.lang)) S.lessonLang = S.lang;
   if (window.I18N) I18N.setLang(S.lang);
   if (window.Lessons && Lessons.refresh) Lessons.refresh();
   BG.configure();
@@ -2260,7 +2260,7 @@ function ensureRouteScript(src){
   if (!src || !window.LZ || !LZ.loadScript) return Promise.resolve();
   return LZ.loadScript(src).catch(() => {});
 }
-const ROUTE_SCRIPT = { code: '/rd41-code.js?v=ultron41', benches: '/benches.js' };
+const ROUTE_SCRIPT = { code: '/rd41-code.js?v=4', benches: '/benches.js' };
 /* BUI-38: animate view switches with the View Transitions API (CSS in /page-transitions.css); plain switch otherwise */
 function lzCanViewTransition(){
   try {
@@ -7004,7 +7004,7 @@ function renderSettings(){
     </div>
     <div class="set-pages-viewport">
       <div class="set-sec set-page ${activeSettingsTab === 0 ? 'active-page' : ''}" data-sec="0" ${activeSettingsTab === 0 ? '' : 'hidden'}><h3>🌐 Language</h3>
-        ${row('Interface language', 'Menus, buttons and labels', `<div class="seg" data-seg="lang"><button data-v="en" class="${S.lang === 'en' ? 'on' : ''}">English</button><button data-v="he" class="${S.lang === 'he' ? 'on' : ''}">עברית</button><button data-v="ar" class="${S.lang === 'ar' ? 'on' : ''}">العربية</button></div>`)}
+        ${row('Interface language', 'Menus, buttons and labels', `<div class="seg" data-seg="lang"><button data-v="en" class="${S.lang === 'en' ? 'on' : ''}">English</button><button data-v="he" class="${S.lang === 'he' ? 'on' : ''}">עברית</button><button data-v="ar" class="${S.lang === 'ar' ? 'on' : ''}">العربية</button><button data-v="ru" class="${S.lang === 'ru' ? 'on' : ''}">Русский</button></div>`)}
         ${row('Reply in my language', 'The assistant answers in the interface language by default', sw('replyInLang'))}
       </div>
       <div class="set-sec set-page ${activeSettingsTab === 1 ? 'active-page' : ''}" data-sec="1" ${activeSettingsTab === 1 ? '' : 'hidden'}><h3>🎨 Appearance</h3>
@@ -7041,7 +7041,7 @@ function renderSettings(){
         ${row('Voice', 'The same voices as the live voice call. Tap one to hear it.', `<div class="lz50-voices" id="setVoicePick">${CALL_VOICES.map(v => `<button type="button" class="lz50-voice ${selectedCallVoice() === v.id ? 'on' : ''}" data-voice="${v.id}" style="--c1:${v.c1};--c2:${v.c2}"><span class="vo"></span><span><b>${esc(v.name)}</b><small>${esc(t(v.style))}</small></span></button>`).join('')}</div>`, true)}
         ${row('Voice speed', (+S.voiceRate).toFixed(1) + '×', `<input type="range" min="0.6" max="1.6" step="0.1" data-k="voiceRate" value="${S.voiceRate}">`)}
         ${row('Voice pitch', (+S.voicePitch).toFixed(1), `<input type="range" min="0.6" max="1.4" step="0.1" data-k="voicePitch" value="${S.voicePitch}">`)}
-        ${row('Speech recognition language', '', `<select data-k="voiceLang"><option value="auto">Auto</option><option value="he-IL">עברית</option><option value="en-US">English</option><option value="ar-SA">العربية</option></select>`)}
+        ${row('Speech recognition language', '', `<select data-k="voiceLang"><option value="auto">Auto</option><option value="he-IL">עברית</option><option value="en-US">English</option><option value="ar-SA">العربية</option><option value="ru-RU">Русский</option></select>`)}
         ${row('Live call: end-of-speech pause', (+S.callSilence).toFixed(1) + 's', `<input type="range" min="0.6" max="2.5" step="0.1" data-k="callSilence" value="${S.callSilence}">`)}
         ${row('Live call captions', 'Show what you and the assistant say', sw('callCaptions'))}
         <div class="set-row"><div class="lbl"><b>Test voice</b></div><button class="btn-ghost" id="setTestVoice">🔊 Play sample</button></div>
@@ -8131,7 +8131,7 @@ window.LZRoute = {
   hydrate(){
     const v = document.body.dataset.view || 'chat';
     if (!lzSignedIn()) return;
-    if (v === 'code') ensureRouteScript('/rd41-code.js?v=ultron41').then(() => ensureRichText()).then(() => { if (window.LokiCode) LokiCode.onShow(); });
+    if (v === 'code') ensureRouteScript('/rd41-code.js?v=4').then(() => ensureRichText()).then(() => { if (window.LokiCode) LokiCode.onShow(); });
     if (v === 'benches') ensureRouteScript('/benches.js').then(() => { if (window.LokiBenches) LokiBenches.onShow(); });
     this.prefetchApps();
   },

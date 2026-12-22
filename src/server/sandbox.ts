@@ -4,8 +4,7 @@
  *  Isolation (picked at startup, strongest available):
  *   1. bwrap  — new user/pid/net/ipc/uts namespaces, read-only /usr, only the session dir is writable (/work),
  *               no network, empty env, no view of the app source, secrets or the server process.
- *   2. uid    — (container runs as root) child runs as nobody (65534) in its own session dir, empty env,
- *               no network namespace if `unshare -n` works; app dir must not be world-readable (see Dockerfile).
+ *   2. uid    — opt-in local development only. A shared UID is not tenant isolation.
  *   3. off    — refuses to run (set LZ_SANDBOX_ALLOW_UNSAFE=1 only on a dev box).
  *  Limits on every command: wall-clock timeout, CPU seconds, address-space cap, max file size, max processes,
  *  output cap, per-session disk quota, global concurrency of 2, per-plan daily minutes (admin "Limits").
@@ -65,11 +64,14 @@ export function initSandbox(): SandboxMode {
       const r = spawnSync('bwrap', [...bwrapArgs(probeDir), 'sh', '-c', 'echo ok > /work/p && cat /work/p'], { encoding: 'utf8', timeout: 5000 });
       if (r.status === 0 && r.stdout.trim() === 'ok') MODE = 'bwrap';
     }
-    if (MODE === 'off' && typeof process.getuid === 'function' && process.getuid() === 0) {
+    // A shared UID cannot isolate tenants. Cloud Run must fail closed when
+    // namespace creation is unavailable, even if a dev override was inherited.
+    if (MODE === 'off' && process.env.NODE_ENV === 'development' && !process.env.K_SERVICE &&
+        process.env.LZ_SANDBOX_ALLOW_UNSAFE === '1') {
       MODE = 'uid';
-      NO_NET_UNSHARE = spawnSync('unshare', ['-n', 'true'], { timeout: 3000 }).status === 0;
+      NO_NET_UNSHARE = process.getuid?.() === 0 &&
+        spawnSync('unshare', ['-n', 'true'], { timeout: 3000 }).status === 0;
     }
-    if (MODE === 'off' && process.env.LZ_SANDBOX_ALLOW_UNSAFE === '1') MODE = 'uid';
   } finally { fs.rmSync(probeDir, { recursive: true, force: true }); }
   const t = ['sh', 'coreutils'];
   for (const [b, n] of [['python3', 'python3'], ['node', 'node (JavaScript)'], ['git', 'git'], ['zip', 'zip'], ['unzip', 'unzip'], ['tar', 'tar'], ['gzip', 'gzip'], ['ffmpeg', 'ffmpeg'], ['sqlite3', 'sqlite3'], ['jq', 'jq']]) if (has(b)) t.push(n);

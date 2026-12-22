@@ -372,6 +372,7 @@ function buildHello(){
 /* custom line icons for the More grid (24px, stroke 1.7, currentColor) */
 const TI = (p) => '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + p + '</svg>';
 const TILE_ICONS = {
+  'LokiBot': TI('<rect x="3" y="7" width="18" height="14" rx="6"/><path d="M12 7V3M9 13v2m6-2v2M10 3h4"/>'),
   'LokiCode': TI('<path d="m8 8-4 4 4 4"/><path d="m16 8 4 4-4 4"/><path d="m13.5 5-3 14"/>'),
   'Lokizen Sites': TI('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.6 3.6 5.4 3.6 8.5s-1 5.9-3.6 8.5c-2.6-2.6-3.6-5.4-3.6-8.5S9.4 6.1 12 3.5z"/>'),
   'Model Generator': TI('<path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5"/><path d="M12 12v9"/>'),
@@ -403,6 +404,7 @@ const call = (fn) => () => { closeMore(); try { fn(); } catch (e) { console.warn
 function pages(){
   const P = [
     ['Create', [
+      { name: 'LokiBot', sub: 'Personal bots & groups', on: call(() => import('/lokibot.js').then(m => m.open())) },
       { ic: '⌨️', name: 'LokiCode', sub: 'Code environments', on: call(() => setSurface('code')) },
       { ic: '🌐', name: 'Lokizen Sites', sub: 'Build & publish websites', on: click('#openSites') },
       { ic: '🧊', name: 'Model Generator', sub: '3D models · GLB / OBJ / PNG', on: call(() => window.dispatchEvent(new CustomEvent('rd41:open', { detail: 'model3d' }))) },

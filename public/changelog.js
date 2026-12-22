@@ -9,6 +9,12 @@
 'use strict';
 const TODAY_ISO = new Date().toISOString().slice(0, 10);
 const CHANGELOG = [
+  {version:'3.2', date:'2026-12-22', title:'Meet LokiBot in More',
+   new:[
+     'Give your bots a name, skills, fur color and a hat. Chat individually or bring them into a group and mention teammates with @.',
+     'Look up sources, compare products, attach text files and export conversations. Schedule tasks in Routines and keep private notes in the encrypted device vault.',
+     'For connected accounts, open an isolated Linux desktop or a personal mailbox at bots.lokizenith.com. Review outgoing messages and commands before sending.'
+   ], changed:[], fixed:['The legacy computer now stops when secure isolation is unavailable in production.'] },
   {version:'3.1', date: '2026-12-16', title:'A brand-new dark design, a new model picker, and Ultron 4.1 (preview for admins)',
    new:[
      'A completely new look: near-black and dark gray, clean white text, new fonts, and no more neon or animated grid by default',

@@ -203,6 +203,7 @@ import { registerGithubChatMiddleware } from './src/server/pluginsGithub.ts';
 import { registerAdminV3Routes, registerAdminV3Middleware, adminDirectiveFor, publicPlatformConfig } from './src/server/adminV3.ts';
 import { registerEurekaWorkspaceRoutes } from './src/server/eurekaWorkspace.ts';
 import { registerBatch1126, tierOf as tierOfUser, subjectOf as subjectOfReq } from './src/server/batch1126.ts';
+import { registerLokiBot } from './src/server/lokiBot.ts';
 import { registerSandbox } from './src/server/sandbox.ts';
 import { registerBui11 } from './src/server/bui11.ts';
 import { registerAdminBui18 } from './src/server/adminBui18.ts';
@@ -2177,6 +2178,7 @@ How you work:
 
   // Feature batch 2026-11-26: skills, tier limits, admin API-call log (src/server/batch1126.ts)
   registerBatch1126(app, { getAuthUser });
+  registerLokiBot(app, req => getUserByToken(String(req.headers['x-lz-token'] || '')));
   registerSandbox(app, { getUser: getAuthUser, tierOf: tierOfUser, subjectOf: subjectOfReq }); // BUI-19 AI computer
   registerBui11(app, { getAuthUser });
 

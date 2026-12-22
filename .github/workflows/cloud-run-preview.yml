@@ -55,6 +55,7 @@ jobs:
           service_account: lokizenith-preview-deployer@gen-lang-client-0681505509.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
       - name: Push image and deploy to preview
+        id: deploy
         shell: bash
         run: |
           set -euo pipefail
@@ -68,3 +69,6 @@ jobs:
           created="$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format='value(status.latestCreatedRevisionName)')"
           [[ -n "$ready" && "$ready" == "$created" ]]
           printf 'Preview revision ready: %s\n' "$ready" >> "$GITHUB_STEP_SUMMARY"
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      - name: "Ready preview image ${{ steps.deploy.outputs.digest }}"
+        run: echo 'Use this immutable image digest for the production release.' >> "$GITHUB_STEP_SUMMARY"

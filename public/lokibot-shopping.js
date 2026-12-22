@@ -3,16 +3,48 @@ export const looksLikeShopping = text => /\bshopping list\b|\bgrocery\b|\bgrocer
 const localRequest = text => /\bnear me\b|\bnearby\b|\bin my area\b|לידי|קרוב אלי|באזור שלי|בסביבה שלי/i.test(text);
 const clean = (value, max) => typeof value === 'string' ? value.trim().slice(0,max) : '';
 const escape = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function publicUrl(value){
+  try{
+    const url=new URL(value);
+    const host=url.hostname.toLowerCase().replace(/\.$/,'');
+    if(url.protocol!=='https:'||url.username||url.password||url.port||!host.includes('.')||
+      /^\d+\.\d+\.\d+\.\d+$/.test(host)||/\.(local|localhost|internal|test)$/.test(host))return null;
+    return url;
+  }catch{return null;}
+}
+function imageUrl(value){
+  const url=publicUrl(value);
+  if(!url||/\.(svg|html?|php|exe|js|pdf)(?:$|\/)/i.test(url.pathname))return null;
+  return url.href;
+}
+function pageKey(value){
+  const url=publicUrl(value);
+  if(!url)return '';
+  // Retain product-selecting parameters, but ignore common navigation tracking.
+  for(const name of [...url.searchParams.keys()])if(/^(?:utm_.+|gclid|fbclid)$/i.test(name))url.searchParams.delete(name);
+  url.searchParams.sort();
+  return url.hostname.replace(/^www\./i,'')+url.pathname.replace(/\/$/,'')+'?'+url.searchParams.toString();
+}
+export function matchedShoppingImage(source,candidates){
+  const canonical=pageKey(source?.url);
+  if(!canonical)return null;
+  for(const image of Array.isArray(candidates)?candidates:[]){
+    if(pageKey(image?.page)!==canonical)continue;
+    const thumb=imageUrl(image.thumb||image.url);
+    if(thumb)return thumb;
+  }
+  return null;
+}
 export function normalizeShoppingSources(hits){
   const items=[],seen=new Set();
   for(const hit of Array.isArray(hits)?hits:[]){
     try{
-      const url=new URL(hit?.url);
-      if(url.protocol!=='https:'||url.username||url.password||!url.hostname.includes('.')||seen.has(url.href))continue;
+      const url=publicUrl(hit?.url);
+      if(!url||seen.has(url.href))continue;
       const title=clean(hit.title,160)||url.hostname;
       const snippet=clean(hit.snippet,550);
       seen.add(url.href);
-      items.push({url:url.href,title,snippet,host:url.hostname});
+      items.push({url:url.href,title,snippet,host:url.hostname,image:imageUrl(hit.thumbnail||hit.imageUrl||hit.image?.thumbnail||hit.image?.url)});
       if(items.length===12)break;
     }catch{}
   }
@@ -39,7 +71,7 @@ export function normalizeShoppingPlan(raw,sources){
     for(const candidate of [preferred,...(Array.isArray(item.alternatives)?item.alternatives.slice(0,5).map(offer):[])]){
       if(candidate.source&&!alternatives.some(a=>a.source.url===candidate.source.url))alternatives.push(candidate);
     }
-    return {name,qty,...(preferred.source?preferred:alternatives[0]||preferred),alternatives};
+    return {name,qty,...(preferred.source?preferred:alternatives[0]||preferred),alternatives,included:true};
   }).filter(Boolean).slice(0,24);
 }
 function parsePlan(text){
@@ -60,68 +92,159 @@ export function estimate(items){
   }
   return {totals:[...totals].map(([currency,cents])=>priceLabel(cents/100,currency)),unknown};
 }
-export function mountShopping({$,sheet,modal,token}){
+const bagIcon='<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l1 12H4L5 8Z"/><path d="M9 9V6a3 3 0 0 1 6 0v3"/></svg>';
+function panel(className,markup){
+  const node=document.createElement('section');
+  node.className='lz-shop '+className;
+  node.innerHTML=markup;
+  return node;
+}
+export function mountShopping({$,host,token}){
   async function askArea(request){
     if(!localRequest(request))return '';
     return new Promise(resolve=>{
-      function finish(value){sheet.removeEventListener('close',cancel);resolve(value);}
-      function cancel(){finish(null);}
-      modal('Choose a shopping area','<form id="shop-area-form"><p>Enter a city, neighborhood or postcode to look for online stores. No street address or device location is needed.</p><label>Shopping area<input id="shop-area" minlength="2" maxlength="80" required autocomplete="off"></label><button class="primary" type="submit">Search this area</button></form>');
-      sheet.addEventListener('close',cancel,{once:true});
-      $('#shop-area-form').onsubmit=e=>{e.preventDefault();const area=clean($('#shop-area').value,80);if(area.length>=2)finish(area);};
-      $('#shop-area').focus();
+      const stream=$('#stream');
+      const node=panel('lz-shop-area','<form><div class="lz-shop-kicker">LOCAL SHOPPING</div><h2>Where should I look?</h2><p>Enter a city, neighborhood or postcode. No street address or device location is needed.</p><label>Shopping area<input minlength="2" maxlength="80" required autocomplete="off" placeholder="City or postcode" id="shop-area"></label><div class="lz-shop-actions"><button type="submit" class="lz-shop-primary">Search this area</button><button type="button" class="lz-shop-secondary">Cancel</button></div></form>');
+      const finish=value=>{host.removeEventListener('close',cancel);node.remove();resolve(value);};
+      const cancel=()=>finish(null);
+      const input=node.querySelector('input');
+      node.querySelector('form').onsubmit=e=>{e.preventDefault();const area=clean(input.value,80);if(area.length>=2)finish(area);};
+      node.querySelector('button[type=button]').onclick=cancel;
+      host.addEventListener('close',cancel,{once:true});
+      stream.append(node);node.scrollIntoView({block:'nearest'});input.focus();
     });
   }
-  function showPlan(plan){
-    const {items,sources}=plan;
-    const selected=items.map(()=>true);
-    const updateQuantities=()=>items.forEach((item,i)=>{
-      const value=Number($('#shop-qty-'+i)?.value);
-      if(Number.isInteger(value)&&value>=1&&value<=99)item.qty=value;
-      selected[i]=Boolean($('#shop-include-'+i)?.checked);
-      const choice=$('#shop-offer-'+i);
-      if(choice){
-        const offer=item.alternatives[Number(choice.value)];
-        if(offer){item.source=offer.source;item.price=offer.price;}
-        const label=$('#shop-price-'+i);
-        if(label)label.textContent=(item.price?priceLabel(item.price.value,item.price.currency)+' each · ':'')+(item.source?.host||'No verified offer');
+  const notices='<span class="lz-shop-note">Estimates from quoted results only. Check availability, fees, taxes, and delivery with the retailer.</span>';
+  const offerText=offer=>offer.price?priceLabel(offer.price.value,offer.price.currency):'Price not shown';
+  const summary=active=>{
+    const {totals,unknown}=estimate(active);
+    return '<span class="lz-shop-total-label">Estimated subtotal</span><strong>'+
+      escape(totals.join(' + ')||'No quoted prices')+'</strong>'+
+      (unknown?' <small>'+unknown+' item'+(unknown===1?'':'s')+' not priced</small>':'');
+  };
+  function showPlan(plan,stream=$('#stream')){
+    if(!stream)return;
+    const current=stream.querySelector('.lz-shop-draft');
+    if(current)current.remove();
+    const active=()=>plan.items.filter(i=>i.included);
+    const stages=['edit','review','confirmed'];
+    const index=stages.indexOf(plan.stage||'edit');
+    const node=panel('lz-shop-draft','');
+    node.setAttribute('aria-label','Shopping plan');
+    const icon='<div class="lz-shop-mark">'+bagIcon+'</div>';
+    function thumbnail(item){
+      const image=item.source?.image;
+      return '<div class="lz-shop-thumbnail"><span class="lz-shop-placeholder" aria-hidden="true">'+bagIcon+'</span>'+
+        (image?'<img src="'+escape(image)+'" alt="'+escape(item.name)+'" loading="lazy" referrerpolicy="no-referrer" decoding="async" width="320" height="200"><span class="lz-shop-photo-label">Loading photo</span>':'<span class="lz-shop-photo-label">No source photo</span>')+'</div>';
+    }
+    const compare=(item,i)=>item.alternatives?.length>1?
+      '<details class="lz-shop-compare"><summary>Compare '+item.alternatives.length+' offers</summary><fieldset aria-label="Compare offers for '+escape(item.name)+'">'+item.alternatives.map((offer,j)=>
+        '<label><input type="radio" name="shop-offer-'+i+'" data-offer-item="'+i+'" value="'+j+'" '+(offer.source.url===item.source?.url?'checked':'')+'><span>'+escape(offer.source.host)+'</span><b>'+escape(offerText(offer))+'</b></label>').join('')+'</fieldset></details>':'';
+    const itemCard=(item,i)=>'<div class="lz-shop-product" data-item="'+i+'">'+thumbnail(item)+
+      '<div class="lz-shop-product-body"><div class="lz-shop-item-top"><h3>'+escape(item.name)+'</h3><label class="lz-shop-select"><input type="checkbox" data-include="'+i+'" '+(item.included?'checked':'')+' aria-label="Include '+escape(item.name)+'"><span>Include</span></label></div>'+
+      '<div class="lz-shop-item-source"><b>'+escape(offerText(item))+'</b><span>'+escape(item.source?.host||'No matched offer')+'</span></div>'+
+      '<div class="lz-shop-qty"><label for="shop-qty-'+i+'">Quantity</label><div><button type="button" data-minus="'+i+'" aria-label="Decrease '+escape(item.name)+' quantity">−</button><input id="shop-qty-'+i+'" data-qty="'+i+'" type="number" min="1" max="99" value="'+item.qty+'" inputmode="numeric" aria-label="Quantity for '+escape(item.name)+'"><button type="button" data-plus="'+i+'" aria-label="Increase '+escape(item.name)+' quantity">+</button></div></div>'+
+      compare(item,i)+'</div></div>';
+    const summaryBar=action=>'<footer class="lz-shop-summary"><div data-totals aria-live="polite">'+summary(active())+'</div>'+action+'</footer>';
+    const header=()=>'<header class="lz-shop-header"><div class="lz-shop-intro">'+icon+'<div><div class="lz-shop-kicker">LOKIBOT / SHOP</div><h2>Shopping plan</h2><p>'+escape(plan.area?'Offers near '+plan.area:'Compare offers before you shop')+'</p></div></div>'+
+      '<ol class="lz-shop-steps" aria-label="Progress">'+['Build list','Review','Store links'].map((step,i)=>'<li '+(i===index?'aria-current="step"':'')+'><span>0'+(i+1)+'</span>'+step+'</li>').join('')+'</ol></header>';
+    const links=()=>{
+      const unique=new Map();
+      for(const item of active())if(item.source&&!unique.has(item.source.url))unique.set(item.source.url,item.source);
+      return unique.size?'<ul class="lz-shop-links">'+[...unique.values()].map(source=>'<li><div><b>'+escape(source.host)+'</b><span>'+escape(source.title)+'</span></div><a href="'+escape(source.url)+'" target="_blank" rel="noopener noreferrer">Open store page <span aria-hidden="true">↗</span></a></li>').join('')+'</ul>':
+        '<p>No matched store pages for the selected items. You can still use the list above as a checklist.</p>';
+    };
+    if(index===0){
+      node.innerHTML=header()+'<div class="lz-shop-section-label"><h3>Items & offers</h3><span data-count>'+active().length+' selected</span></div>'+
+        '<div class="lz-shop-grid">'+plan.items.map(itemCard).join('')+'</div>'+summaryBar('<button type="button" class="lz-shop-primary" data-next>Review list →</button>')+notices;
+    }else{
+      node.innerHTML=header()+'<div class="lz-shop-review"><div class="lz-shop-section-label"><h3>'+ (index===1?'Review your list':'Ready to shop')+'</h3><span>'+active().length+' selected</span></div>'+
+        '<ul class="lz-shop-review-list">'+active().map(item=>'<li><span>'+escape(item.name)+'</span><b>× '+item.qty+'</b><small>'+escape(item.source?.host||'No offer')+'</small></li>').join('')+'</ul>'+
+        '<p class="lz-shop-handoff">Nothing has been ordered or paid. You’ll check stock, build the cart, enter payment, and place the order on the retailer’s site.</p>'+ (index===2?links():'')+'</div>'+
+        summaryBar('<div class="lz-shop-actions"><button type="button" class="lz-shop-secondary" data-edit>Edit list</button>'+
+          (index===1?'<button type="button" class="lz-shop-primary" data-confirm>Confirm & show links</button>':'')+'</div>')+notices;
+    }
+    function refreshSummary(){
+      node.querySelector('[data-totals]').innerHTML=summary(active());
+      node.querySelector('[data-count]').textContent=active().length+' selected';
+      node.querySelector('[data-next]').disabled=!active().length;
+    }
+    function itemUpdate(input){
+      const item=plan.items[Number(input.dataset.qty)];
+      const qty=Number(input.value);
+      if(Number.isInteger(qty)&&qty>=1&&qty<=99)item.qty=qty;
+    }
+    function setStage(stage){
+      plan.stage=stage;
+      const updated=showPlan(plan,stream);
+      updated?.querySelector('h2')?.focus({preventScroll:true});
+      updated?.scrollIntoView({block:'start',behavior:'smooth'});
+    }
+    node.addEventListener('input',e=>{
+      const input=e.target;
+      if(input.matches('[data-include]')){plan.items[Number(input.dataset.include)].included=input.checked;refreshSummary();}
+      if(input.matches('[data-qty]')){itemUpdate(input);refreshSummary();}
+    });
+    node.addEventListener('change',e=>{
+      const input=e.target;
+      if(input.matches('[data-qty]')){itemUpdate(input);input.value=plan.items[Number(input.dataset.qty)].qty;refreshSummary();}
+      if(input.matches('[data-offer-item]')){
+        const i=Number(input.dataset.offerItem),item=plan.items[i],offer=item.alternatives[Number(input.value)];
+        if(offer){
+          item.source=offer.source;item.price=offer.price;
+          const view=showPlan(plan,stream),details=view?.querySelector('[data-item="'+i+'"] details');
+          if(details){details.open=true;details.querySelector('input:checked')?.focus({preventScroll:true});}
+        }
       }
     });
-    const totalHtml=active=>{
-      const {totals,unknown}=estimate(active);
-      return '<strong>'+escape(totals.join(' + ')||'No quoted prices')+'</strong>'+
-        (unknown?' · '+unknown+' without a verified quote':'')+
-        '<span class="shop-disclaimer">Estimate only. Prices, availability, delivery, fees and taxes must be checked on the store site.</span>';
-    };
-    function edit(){
-      modal('Shopping plan',`<div class="shop-plan"><p>Review the items and quantities. Nothing is ordered or paid here.</p>
-        <form id="shop-plan-form"><ul>${items.map((item,i)=>`<li><label for="shop-include-${i}"><input type="checkbox" id="shop-include-${i}" ${selected[i]?'checked':''}> ${escape(item.name)}</label>
-        <label for="shop-qty-${i}">Qty <input type="number" id="shop-qty-${i}" value="${item.qty}" min="1" max="99" required></label>
-        <small id="shop-price-${i}">${item.price?escape(priceLabel(item.price.value,item.price.currency))+' each · ':''}${escape(item.source?.host||'No verified offer')}</small>
-        ${item.alternatives?.length>1?`<label class="shop-compare" for="shop-offer-${i}">Compare sourced offers<select id="shop-offer-${i}">${item.alternatives.map((offer,j)=>`<option value="${j}" ${offer.source?.url===item.source?.url?'selected':''}>${escape(offer.source.host)} · ${offer.price?escape(priceLabel(offer.price.value,offer.price.currency)):'Price not shown'}</option>`).join('')}</select></label>`:''}</li>`).join('')}</ul>
-        <p id="shop-estimate" aria-live="polite">${totalHtml(items.filter((_,i)=>selected[i]))}</p>
-        <p id="shop-plan-error" role="status"></p><button class="primary" type="submit">Review selected items</button></form></div>`);
-      const form=$('#shop-plan-form');
-      form.oninput=()=>{updateQuantities();$('#shop-estimate').innerHTML=totalHtml(items.filter((_,i)=>selected[i]));};
-      form.onsubmit=e=>{e.preventDefault();updateQuantities();const active=items.filter((_,i)=>selected[i]);if(active.length)review(active);else $('#shop-plan-error').textContent='Select at least one item to review.';};
+    node.addEventListener('click',e=>{
+      const button=e.target.closest('button');
+      if(!button)return;
+      if(button.matches('[data-next]')&&active().length)setStage('review');
+      if(button.matches('[data-edit]'))setStage('edit');
+      if(button.matches('[data-confirm]'))setStage('confirmed');
+      if(button.matches('[data-minus],[data-plus]')){
+        const i=Number(button.dataset.minus??button.dataset.plus),item=plan.items[i];
+        item.qty=Math.max(1,Math.min(99,item.qty+(button.hasAttribute('data-minus')?-1:1)));
+        node.querySelector('[data-qty="'+i+'"]').value=item.qty;
+        refreshSummary();
+      }
+    });
+    for(const image of node.querySelectorAll('img')){
+      const box=image.parentElement,label=box.querySelector('.lz-shop-photo-label');
+      const fail=()=>{image.remove();label.textContent='No source photo';};
+      const ready=()=>image.decode().then(()=>{
+        if(!image.isConnected||!image.naturalWidth)return;
+        image.classList.add('lz-shop-photo-ready');label.textContent='Source photo';
+      }).catch(fail);
+      image.onerror=fail;
+      image.onload=ready;
+      if(image.complete){if(image.naturalWidth)ready();else fail();}
     }
-    function review(active){
-      const urls=new Set(active.map(i=>i.source?.url).filter(Boolean));
-      const mentionsOrder = s=>/order online|online order|shop online|online shop|add to cart|grocery delivery|הזמנ[הת] אונליין|הזמ[ןנ] עכשיו|משלוחים|הוסף לסל/i.test(s.title+' '+s.snippet);
-      const grouped=[...sources.filter(s=>urls.has(s.url)),...sources.filter(s=>!urls.has(s.url)&&mentionsOrder(s))].slice(0,8);
-      modal('Review shopping plan',`<div class="shop-plan">
-        <ul>${active.map(item=>`<li>${escape(item.name)} × ${item.qty}</li>`).join('')}</ul><p>${totalHtml(active)}</p>
-        <p>Confirm this list to reveal store links. You’ll build or check the cart, enter payment details, and place the order yourself on the store’s site.</p>
-        <button type="button" id="shop-back">Edit list</button> <button type="button" class="primary" id="shop-confirm">Confirm list</button>
-        <div id="shop-links" hidden></div></div>`);
-      $('#shop-back').onclick=edit;
-      $('#shop-confirm').onclick=()=>{
-        $('#shop-confirm').disabled=true;
-        const links=$('#shop-links');links.hidden=false;
-        links.innerHTML=grouped.length?'<h3>Search results to check</h3><ul>'+grouped.map(s=>`<li><a href="${escape(s.url)}" target="_blank" rel="noopener noreferrer">${escape(s.title)}</a><small>${escape(s.host)}</small></li>`).join('')+'</ul>':'<p>No relevant offer or online-ordering pages were identified for this plan.</p>';
-      };
+    node.querySelector('h2').tabIndex=-1;
+    if(index===0)refreshSummary();
+    stream.append(node);
+    return node;
+  }
+  async function hydrateImages(items,signal){
+    const queue=[],seen=new Set();
+    for(const item of items){
+      const source=item.source;
+      if(source&&!source.image&&!seen.has(source.url)){
+        seen.add(source.url);
+        queue.push({source,name:item.name});
+      }
     }
-    edit();
+    // Query the existing image provider, then require an exact match to the
+    // offer's source page. Never substitute a similar-looking product photo.
+    await Promise.all(queue.slice(0,6).map(async ({source,name})=>{
+      try{
+        const local=AbortSignal.any([signal,AbortSignal.timeout(3500)]);
+        const query=new URLSearchParams({q:(name+' '+source.host).slice(0,220),raw:'1',n:'4'});
+        const response=await fetch('/api/images/find?'+query,{signal:local});
+        if(response.ok)source.image=matchedShoppingImage(source,(await response.json()).images);
+      }catch{}
+    }));
   }
   async function build(request,area,signal){
     const query=area?request.replace(/\bnear me\b|\bnearby\b|\bin my area\b|לידי|קרוב אלי|באזור שלי|בסביבה שלי/gi,'')+' · online ordering in '+area:request;
@@ -138,7 +261,9 @@ export function mountShopping({$,sheet,modal,token}){
     signal.throwIfAborted();
     const items=normalizeShoppingPlan(parsePlan(text),sources);
     if(!items.length)throw Error('Could not build a list. Try listing the items you want to buy.');
-    return {items,sources};
+    await hydrateImages(items,signal);
+    signal.throwIfAborted();
+    return {items,sources,area,stage:'edit'};
   }
   return {askArea,build,showPlan};
 }

@@ -138,7 +138,7 @@ export async function open(){
   const portrait=b=>b.portrait||('/lokibot-'+b.kind+'.webp');
   const avatar=b=>`<img class="avatar" style="--t:${b.color}" src="${esc(portrait(b))}" alt="">`;
   const list=()=>w.messages.filter(m=>m.room===room);
-  const shopping=mountShopping({$,sheet,modal,token}),shoppingPlans=new Map();
+  const shopping=mountShopping({$,host,token}),shoppingPlans=new Map();
   const stack=g=>`<span class="stack">${g.members.slice(0,3).map(id=>avatar(find(id))).join('')}</span>`;
   const canvas='<canvas width="480" height="480" aria-hidden="true"></canvas>';
   function sidebar(){
@@ -194,6 +194,7 @@ export async function open(){
       <p>${g?'Message everyone, or use @ to bring a bot in.':esc(b.skills||'What can I help you with?')}</p>
       <div class="ideas">${btn('brief','search','Research a topic',true)}${btn('build','code','Build something',true)}${btn('compare','bag','Compare prices',true)}</div></div>`;
     if(!g&&!messages.length)paintPet($('.stage canvas'),b);
+    if(shoppingPlans.has(room))shopping.showPlan(shoppingPlans.get(room),stream);
     stream.scrollTop=stream.scrollHeight;
   }
   function mentions(){
@@ -232,7 +233,6 @@ export async function open(){
       pending=true;
       try{area=await shopping.askArea(prompt);}finally{pending=false;}
       if(area===null||!host.isConnected)return;
-      if(area)modal('Shopping plan','<p>Checking live sources…</p>');
     }
     const ctl=busy=new AbortController();
     const search=selected==='search'||/^(search for|look up|חפש )/i.test(prompt);
@@ -248,8 +248,7 @@ export async function open(){
         const plan=await shopping.build(prompt,area,ctl.signal);
         shoppingPlans.set(room,plan);
         $('[data-do=shopping-plan]').hidden=false;
-        add(bots[0].id,'Shopping plan drafted. Select Open plan to adjust quantities, review estimates, and check store pages. No order placed.');
-        shopping.showPlan(plan);
+        add(bots[0].id,'Your shopping plan is below. Adjust the list and compare offers before reviewing.');
         return;
       }
       let context='';
@@ -364,7 +363,7 @@ export async function open(){
     if(mention){const t=$('textarea');t.value=t.value.replace(/@[^@\s]*$/,'@'+mention+' ');mentions();t.focus();return;}
     if(['coding','shopping','search'].includes(a)){setMode(mode===a?'chat':a);$('textarea').focus();}
     if(a==='send')send();
-    if(a==='shopping-plan'&&shoppingPlans.has(room))shopping.showPlan(shoppingPlans.get(room));
+    if(a==='shopping-plan'&&shoppingPlans.has(room))$('.lz-shop-draft')?.scrollIntoView({block:'start',behavior:'smooth'});
     if(a==='edit'||a==='create'||a==='newgroup')editor(a==='newgroup'||(a==='edit'&&group()),a==='edit');
     if(a==='file')$('input[type=file]').click();
     if(a==='detach'){file=null;$('#attachment').textContent='';}

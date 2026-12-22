@@ -6,3 +6,5 @@
 .shop-plan input[type=checkbox]{width:auto}
 .shop-plan small,.shop-disclaimer{display:block;color:#c0c0cf;font-size:.82rem}
 .shop-plan a{color:#b7afff;overflow-wrap:anywhere}
+.shop-plan .shop-compare{grid-column:1 / -1;display:grid;gap:3px;font-size:12px;color:#abb4c7;border-top:1px solid #ffffff0e;padding-top:8px}
+.shop-plan .shop-compare select{font-size:13px;width:100%;margin-top:0}

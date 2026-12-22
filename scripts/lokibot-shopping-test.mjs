@@ -7,15 +7,16 @@ import {normalizeShoppingSources,normalizeShoppingPlan,estimate,looksLikeShoppin
 const results=[
  {title:'Neighborhood grocery - online ordering',url:'https://grocery.example/order',snippet:'Apples US$3.25 each; pears 12.00 USD each. Order online.'},
  {title:'Other source',url:'https://read.example/article',snippet:'Price comparison'},
+ {title:'Second grocery - online ordering',url:'https://second.example/order',snippet:'Apples US$4.00 each. Order online.'},
  {title:'Unsafe link',url:'javascript:alert(1)',snippet:'ignore'},
  {title:'Userinfo',url:'https://name:password@store.example/order',snippet:'ignore'},
  {title:'Duplicate',url:'https://grocery.example/order',snippet:'ignore'},
 ];
 test('keeps sourced HTTPS pages and refuses nonliteral, ambiguous and substring prices',()=>{
  const sources=normalizeShoppingSources(results);
- assert.equal(sources.length,2);
+ assert.equal(sources.length,3);
  const items=normalizeShoppingPlan({items:[
-   {name:'Apples',quantity:2,source:0,priceText:'US$3.25'},
+   {name:'Apples',quantity:2,source:0,priceText:'US$3.25',alternatives:[{source:2,priceText:'US$4.00'}]},
    {name:'Pears',quantity:1,source:0,priceText:'12.00 USD'},
    {name:'Unknown',quantity:5,source:3,priceText:'US$9.99'},
    {name:'Wrong amount',quantity:1,source:0,priceText:'2.00 USD'},
@@ -23,6 +24,7 @@ test('keeps sourced HTTPS pages and refuses nonliteral, ambiguous and substring 
  ]},sources);
  assert.deepEqual(items.map(i=>i.price?.value??null),[3.25,12,null,null,null]);
  assert.equal(estimate(items).unknown,3);
+ assert.deepEqual(items[0].alternatives.map(a=>a.price?.value),[3.25,4]);
  assert.match(estimate(items).totals[0],/18[.,]50/);
  assert(looksLikeShopping('תכין לי רשימת קניות'));
  assert(!looksLikeShopping('explain percentages'));
@@ -40,7 +42,7 @@ test('LokiBot UI asks for location, recalculates, and gates merchant links behin
    }
    if(req.url==='/'){
      res.setHeader('content-type','text/html');
-     return res.end('<!doctype html><html lang="en"><body><button id="open">Open LokiBot</button><script type="module">import {open} from "/lokibot.js";window.LZ={chat:async()=>JSON.stringify({items:[{name:"Apples",quantity:2,source:0,priceText:"US$3.25"},{name:"Bread",quantity:1,source:null,priceText:null}]})};document.querySelector("#open").onclick=open;</script></body></html>');
+     return res.end('<!doctype html><html lang="en"><body><button id="open">Open LokiBot</button><script type="module">import {open} from "/lokibot.js";window.LZ={chat:async()=>JSON.stringify({items:[{name:"Apples",quantity:2,source:0,priceText:"US$3.25",alternatives:[{source:2,priceText:"US$4.00"}]},{name:"Bread",quantity:1,source:null,priceText:null}]})};document.querySelector("#open").onclick=open;</script></body></html>');
    }
    const file=/^\/(lokibot(?:-[\w]+)?\.(?:js|css|webp|png))$/.exec(req.url);
    if(!file){res.statusCode=404;return res.end();}
@@ -68,6 +70,9 @@ test('LokiBot UI asks for location, recalculates, and gates merchant links behin
    assert(!queries[0].includes('near me'));
    await page.locator('#shop-qty-0').fill('3');
    assert.match(await page.locator('#shop-estimate').innerText(),/9[.,]75/);
+   await page.locator('#shop-offer-0').selectOption('1');
+   assert.match(await page.locator('#shop-estimate').innerText(),/12[.,]00/);
+   await page.locator('#shop-offer-0').selectOption('0');
    await page.locator('#shop-include-1').uncheck();
    await page.getByText('Review selected items',{exact:true}).click();
    assert.equal(await page.locator('a[href="https://grocery.example/order"]').count(),0);

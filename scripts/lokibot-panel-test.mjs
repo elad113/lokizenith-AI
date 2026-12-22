@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readLokiBotToken} from '../public/lokibot.js';
+import {readLokiBotToken,requestLokiBot} from '../public/lokibot.js';
 import {mountTools} from '../public/lokibot-tools.js';
 
 test('session lookup uses legitimate current token, then persisted session; no user-ID fallback',()=>{
@@ -49,4 +49,13 @@ test('signed-in panels distinguish disabled, needs configuration, ready create a
   const expired=panel('token',null,Object.assign(Error('Bad session'),{status:401}));
   await expired.tools('mail');
   assert.match(expired.html.at(-1)[1],/session expired/);
+});
+
+test('workspace requests time out and cancel rather than hanging forever',async()=>{
+  const hanging=async(_url,{signal})=>new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+  await assert.rejects(requestLokiBot('load',{},'test',{timeoutMs:20,fetcher:hanging}),e=>e.status===504);
+  const cancel=new AbortController();
+  const pending=requestLokiBot('load',{},'test',{signal:cancel.signal,timeoutMs:10000,fetcher:hanging});
+  cancel.abort();
+  await assert.rejects(pending);
 });

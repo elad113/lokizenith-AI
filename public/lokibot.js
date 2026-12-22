@@ -36,6 +36,27 @@ export function readLokiBotToken(scope=window){
     return match?decodeURIComponent(match[1]).trim():'';
   }catch{return '';}
 }
+// Abort pending requests on close. Initialization must finish or show a retry
+// screen; a missing network response must never trap the user in the modal.
+export async function requestLokiBot(action,body,token,{signal,timeoutMs=action==='load'?10000:action==='save'?12000:action==='vm.create'?90000:45000,fetcher=fetch}={}){
+  const controller=new AbortController();
+  const cancel=()=>controller.abort(signal?.reason);
+  if(signal?.aborted)cancel();else signal?.addEventListener('abort',cancel,{once:true});
+  let expired=false;
+  const timer=setTimeout(()=>{expired=true;controller.abort();},timeoutMs);
+  try{
+    const response=await fetcher('/api/lokibot',{method:'POST',credentials:'same-origin',signal:controller.signal,
+      headers:{'Content-Type':'application/json','x-lz-token':token},body:JSON.stringify({action,...body})});
+    let data;
+    try{data=await response.json();}catch(e){if(expired||controller.signal.aborted||response.ok)throw e;data={};}
+    if(!response.ok)throw Object.assign(Error(data.error||'LokiBot service unavailable. Try again.'),{status:response.status});
+    if(!data||typeof data!=='object')throw Error('Invalid response from LokiBot service.');
+    return data;
+  }catch(e){
+    if(expired)throw Object.assign(Error('LokiBot is taking longer than expected. Your saved bots are safe; try again.'),{status:504});
+    throw e;
+  }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
+}
 export async function open(){
   if(active?.isConnected)return;
   const host=active=document.createElement('dialog');
@@ -43,19 +64,17 @@ export async function open(){
   const container=document.createElement('div');host.append(container);container.style.height='100%';
   const root=container.attachShadow({mode:'open'});
   const $=s=>root.querySelector(s);
-  root.innerHTML=`<link rel="stylesheet" href="/lokibot.css"><link rel="stylesheet" href="/lokibot-shopping.css"><div id="shell"><aside></aside><main>Opening LokiBot…</main><div id="toast" role="status" hidden></div><dialog id="sheet"></dialog></div>`;
+  root.innerHTML=`<link rel="stylesheet" href="/lokibot.css"><link rel="stylesheet" href="/lokibot-shopping.css"><div id="shell" class="booting"><aside></aside><main><section class="boot-screen" aria-live="polite"><div class="boot-orbit" aria-hidden="true"><img src="/lokibot-heart.webp" alt=""><span></span></div><h1>Opening LokiBot</h1><p id="boot-message">Connecting to your workspace…</p><div class="boot-progress" role="progressbar" aria-label="Loading workspace"><i></i></div><button id="boot-cancel" type="button">Cancel</button></section></main><div id="toast" role="status" hidden></div><dialog id="sheet"></dialog></div>`;
   document.body.append(host);host.showModal();
-  const token=readLokiBotToken();
+  const token=readLokiBotToken(), lifetime=new AbortController();
+  $('#boot-cancel').onclick=()=>host.close();
   const api=async(action,body={})=>{
     if(!token||token!==readLokiBotToken())throw Object.assign(Error('Your session changed. Reopen LokiBot.'),{status:401});
-    const res=await fetch('/api/lokibot',{method:'POST',headers:{'Content-Type':'application/json','x-lz-token':token},body:JSON.stringify({action,...body})});
-    const data=await res.json();
-    if(!res.ok)throw Object.assign(Error(data.error||'Request failed'),{status:res.status});
-    return data;
+    return requestLokiBot(action,body,token,{signal:lifetime.signal});
   };
   let w=defaults(),revision=0,accountId='',room='lumi',busy,clock,petModule,noticeTimer,mode='chat',file=null,pending=false;
   const guard=setInterval(()=>{if(readLokiBotToken()!==token)host.close();},1000);
-  host.onclose=()=>{clearInterval(guard);clearInterval(clock);busy?.abort();petModule?.stopPet();host.remove();};
+  host.onclose=()=>{lifetime.abort();clearInterval(guard);clearInterval(clock);busy?.abort();petModule?.stopPet();host.remove();};
   host.oncancel=e=>{if(busy){e.preventDefault();busy.abort();}};
   host.addEventListener('keydown',e=>e.stopPropagation());
   const toast=msg=>{
@@ -83,20 +102,34 @@ export async function open(){
   }
   try{
     if(token){
-      const state=await api('load');
+      let state;
+      try{state=await api('load');}
+      catch(e){
+        if(lifetime.signal.aborted||e.status===401||e.status===403)throw e;
+        $('#boot-message').textContent='Connection delayed. Retrying safely…';
+        state=await api('load');
+      }
+      if(!host.open||lifetime.signal.aborted)return;
+      if(!Number.isInteger(state.revision))throw Error('Workspace service returned an incomplete response.');
       revision=state.revision;
       accountId=state.accountId||window.LZAuth?.getUser?.()?.id||'';
-      if(state.workspace)w=state.workspace;
-      else await save();
+      if(state.workspace){
+        if(!Array.isArray(state.workspace.bots)||!state.workspace.bots.length)throw Error('Could not read your saved workspace.');
+        w=state.workspace;
+      }else{
+        $('#boot-message').textContent='Preparing your starter bots…';
+        await save();
+      }
     }
   }catch(e){
-    $('main').textContent=e.status===401?'Your sign-in session is no longer valid. Sign in again to load your bots.':(e.message+' — Try again.');
-    const close=document.createElement('button');close.textContent='Close';close.onclick=()=>host.close();$('main').append(close);
-    const recover=document.createElement('button');
-    recover.textContent=e.status===401?'Sign in':'Try again';
-    recover.onclick=()=>{host.close();host.remove();if(e.status===401)window.LZAuth?.openAuth?.('login');else open();};
-    $('main').append(recover);return;
+    if(!host.open||lifetime.signal.aborted)return;
+    $('main').innerHTML=`<section class="boot-screen" role="alert"><img class="boot-error-mascot" src="/lokibot-heart.webp" alt=""><h1>${e.status===401?'Sign in again':'Could not open LokiBot'}</h1><p>${esc(e.status===401?'Your session is no longer valid. Sign in again to load your bots.':e.message||'The workspace service did not respond.')}</p><div class="boot-buttons"><button id="boot-recover" class="primary" type="button">${e.status===401?'Sign in':'Try again'}</button><button id="boot-close" type="button">Close</button></div></section>`;
+    $('#boot-close').onclick=()=>host.close();
+    $('#boot-recover').onclick=()=>{host.close();host.remove();if(e.status===401)window.LZAuth?.openAuth?.('login');else open();};
+    return;
   }
+  if(!host.open||lifetime.signal.aborted)return;
+  $('#shell').classList.remove('booting');
   room=w.bots[0].id;
   const find=id=>w.bots.find(b=>b.id===id);
   const group=()=>w.groups.find(g=>g.id===room);

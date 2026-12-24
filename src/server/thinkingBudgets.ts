@@ -36,7 +36,7 @@ export const THINKING_BUDGETS: ThinkingBudget[] = [
   // Turbo: first token is won by hedging across providers (250ms), not by killing a
   // silent attempt sooner, so ttftMs stays 1400. totalMs/maxMs now match the 5s soft
   // cap instead of cutting a healthy stream at 2.8s and paying a continuation restart.
-  { id: 0, name: 'Turbo', minMs: 500, maxMs: 5000, ttftMs: 1400, totalMs: 5000, searchMs: 1500, purpose: 'fast', check: 'none', hedgeAfterMs: 250, hedgeMaxParallel: 3, softCapMs: 5000 },
+  { id: 0, name: 'Turbo', minMs: 400, maxMs: 5000, ttftMs: 1400, totalMs: 5000, searchMs: 1500, purpose: 'fast', check: 'none', hedgeAfterMs: 250, hedgeMaxParallel: 3, softCapMs: 5000 },
   { id: 1, name: 'Medium', minMs: 1200, maxMs: 5500, ttftMs: 2000, totalMs: 5200, searchMs: 1800, purpose: 'fast', check: 'none' },
   { id: 2, name: 'High', minMs: 2500, maxMs: 7500, ttftMs: 2500, totalMs: 7000, searchMs: 2800, purpose: 'quality', check: 'inline' },
   { id: 3, name: 'Extra High', minMs: 3500, maxMs: 11000, ttftMs: 3200, totalMs: 10500, searchMs: 4000, purpose: 'quality', check: 'review' },

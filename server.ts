@@ -201,6 +201,7 @@ import { registerSupportRoutes, startSupportScheduler } from './src/server/suppo
 import { registerAdminV2Routes, registerAdminAuditMiddleware } from './src/server/adminV2.ts';
 import { registerRd41Routes, rd41UltronOpenNow, registerRd41ChatMiddleware } from './src/server/rd41.ts';
 import { registerVision42Middleware } from './src/server/vision42.ts';
+import { createActionStream } from './src/server/workAction.ts';
 import { registerGithubChatMiddleware } from './src/server/pluginsGithub.ts';
 import { registerAdminV3Routes, registerAdminV3Middleware, adminDirectiveFor, publicPlatformConfig } from './src/server/adminV3.ts';
 import { registerEurekaWorkspaceRoutes } from './src/server/eurekaWorkspace.ts';
@@ -5835,7 +5836,14 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
     res.write(': open\n\n');
 
     const chatClock = { t0: Date.now(), logged: false, tag: '' };
-    const writeChunk = (delta: string) => {
+    const actionStream = createActionStream({
+      enabled: !!(req.body as any)?.workActions,
+      initial: (req as any).vision42 ? 'Vision 4.2 reading the task' : 'Reading the task',
+      send: (ev) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`); },
+    });
+    res.on('close', () => actionStream.stop());
+    const writeChunk = (rawDelta: string) => {
+      const delta = actionStream.push(rawDelta);
       if (!delta) return;
       if (!chatClock.logged) {
         chatClock.logged = true;
@@ -5844,6 +5852,9 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       res.write(`data: ${JSON.stringify({ delta })}\n\n`);
     };
     const finishStream = () => {
+      const tail = actionStream.flush();
+      if (tail) res.write(`data: ${JSON.stringify({ delta: tail })}\n\n`);
+      actionStream.stop();
       res.write('data: [DONE]\n\n');
       res.end();
     };

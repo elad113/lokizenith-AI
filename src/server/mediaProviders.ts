@@ -283,6 +283,35 @@ async function legacyImageChain(
     } catch (_e) {}
   }
 
+  // 2b. Cloudflare Workers AI FLUX (free daily Neurons quota; needs CF token + account id)
+  const cfToken = process.env.CF_AI_TOKEN || process.env.CLOUDFLARE_API_TOKEN;
+  const cfAccount = process.env.CF_AI_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID;
+  if (cfToken && cfAccount) {
+    for (const cfModel of ['@cf/black-forest-labs/flux-1-schnell', '@cf/black-forest-labs/flux-2-klein-4b']) {
+      chainTried.push('cloudflare:' + cfModel);
+      try {
+        const r = await fetchWithTimeout(
+          `https://api.cloudflare.com/client/v4/accounts/${cfAccount}/ai/run/${cfModel}`,
+          { method: 'POST', headers: { Authorization: `Bearer ${cfToken}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: cleanPrompt, width: w, height: h, steps: 6 }) },
+          30000
+        );
+        if (r.ok) {
+          const ct = r.headers.get('content-type') || '';
+          if (ct.startsWith('image/')) {
+            const buf = Buffer.from(await r.arrayBuffer());
+            const mime = detectImageMime(buf);
+            if (mime && buf.length > 2500) return { dataUrl: `data:${mime};base64,${buf.toString('base64')}`, provider: 'Cloudflare Workers AI', model: cfModel, chainTried };
+          } else {
+            const j: any = await r.json().catch(() => null);
+            const b64 = j?.result?.image;
+            if (b64) return { dataUrl: `data:image/png;base64,${b64}`, provider: 'Cloudflare Workers AI', model: cfModel, chainTried };
+          }
+        }
+      } catch (_e) {}
+    }
+  }
+
   // 3. Authenticated Pollinations (when POLLINATIONS_API_KEY configured)
   const polliKey = process.env.POLLINATIONS_API_KEY;
   if (polliKey) {

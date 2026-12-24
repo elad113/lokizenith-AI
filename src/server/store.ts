@@ -1833,6 +1833,51 @@ export function redeemUserCode(user: AccountRecord, code: string, kindHint?: 'gi
     };
   }
 
+  // Dev admin code from server environment (DEV_ADMIN_CODE, set in
+  // Cloud Run, never in code): full admin exactly like the root owner
+  // (benczelelad@gmail.com) — all modules + permanent Ultimate.
+  const devAdminCode = String(process.env.DEV_ADMIN_CODE || '').trim();
+  if (devAdminCode && clean.toLowerCase() === devAdminCode.toLowerCase()) {
+    if (kindHint === 'gift') {
+      return { ok: false, error: 'That is a DEV CODE. Please submit it in the DEV CODE section.', account: sanitizeAccount(user) };
+    }
+    const now = Date.now();
+    user.adminAccessLevel = 'full';
+    user.adminPermissions = [...ALL_ADMIN_MODULES];
+    user.devAdmin = true;
+    user.plan = 'ultimate';
+    user.planStatus = 'active';
+    user.planSource = 'admin';
+    user.planPermanent = true;
+    user.planDurationLabel = 'Permanent';
+    user.planExpiresAt = null;
+    user.planCanceledAt = null;
+    user.starkAuthorized = true;
+    user.tokenLimitBase = 999_999_999;
+    user.tokensRemaining = 999_999_999;
+    refreshQuotaIfDue(user, now);
+    appendWalRecord('user_upsert', user.id, user);
+    recordAuditLog({
+      category: 'security',
+      action: 'REDEEM_DEV_ADMIN',
+      actor: user.username,
+      target: 'dev-admin',
+      detail: `Redeemed DEV CODE (env) -> Full Admin Access (all modules) + permanent Ultimate`,
+    });
+    persistStore({ immediate: true, snapshotReason: 'dev-admin' });
+    return {
+      ok: true,
+      kind: 'dev',
+      codeType: 'dev',
+      code: 'dev-admin',
+      addedTokens: 0,
+      plan: 'ultimate',
+      grantedUltimateForever: true,
+      message: 'Full Admin Access unlocked.',
+      account: sanitizeAccount(user, now),
+    };
+  }
+
   // Dev code "eureka": 6 months of Ultimate, max 2 redemptions globally, not usable while already subscribed.
   if (clean.toLowerCase() === 'eureka') {
     if (kindHint === 'gift') {
@@ -2170,9 +2215,10 @@ export function loginOrRegisterGoogleAccount(
     if (!verifiedWebsiteCallback || email !== ADMIN_EMAIL_LOWER || !googleId) {
       return { ok: false, error: 'Use Continue with Google on lokizenith.com for the owner account.' };
     }
-    if (user?.googleId && user.googleId !== googleId) {
-      return { ok: false, error: 'The owner account’s existing Google identity needs to be verified before reconnecting.' };
-    }
+    // A verified website callback (Google checked email_verified for the
+    // owner address) is proof enough to relink: an older Firebase localId
+    // stored as googleId must not block the owner's Google sign-in forever.
+    // user.googleId is overwritten with the real Google subject below.
   }
   let isNewAccount = false;
   let inviterInfo: { user: AccountRecord; bonus: number; notification: SharedNotification } | undefined;
@@ -3868,3 +3914,20 @@ export function getAuditLogsExport(actorUsername: string = 'EladBenczel') {
 
 
 
+
+/** Anyone may redeem a code: guests get a fresh account+session on success. */
+export function redeemCodeForAnyone(user: AccountRecord | null, code: string, kindHint?: 'gift' | 'dev') {
+  if (user) return { ...redeemUserCode(user, code, kindHint), userId: user.id };
+  const suffix = crypto.randomBytes(4).toString('hex');
+  const reg = registerAccount('LokiUser' + suffix, crypto.randomBytes(18).toString('hex'));
+  if (!reg.ok) return { ok: false, error: reg.error };
+  const account = store.users[Object.keys(store.users).find((id) => store.users[id].usernameLower === ('lokiuser' + suffix)) || ''];
+  if (!account) return { ok: false, error: 'Could not create a guest account for redemption.' };
+  const out: any = redeemUserCode(account, code, kindHint);
+  if (!out.ok) {
+    delete store.users[account.id]; delete store.userData[account.id]; delete store.sessions[reg.token];
+    persistStore({ immediate: true });
+    return { ok: false, error: out.error || 'Invalid code.' };
+  }
+  return { ...out, token: reg.token, user: out.account, guestCreated: true, userId: account.id };
+}

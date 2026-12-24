@@ -39,6 +39,11 @@ export type ChainProviderId =
   | 'dashscope'
   | 'moonshot'
   | 'zai'
+  | 'ovh'
+  | 'llm7'
+  | 'kilo'
+  | 'pollinations'
+  | 'opencode'
   // BUI-23 fast reserve chain (separate; never part of the existing chains, see FAST_RESERVE_IDS).
   | 'fastlane'
   | 'fastlane2'
@@ -87,6 +92,13 @@ function OPENAI_COMPAT_SPECS(): ProviderChainSpec[] {
     { id: 'dashscope', name: 'Alibaba Qwen', url: () => 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions', env: ['DASHSCOPE_API_KEY'], models: ['qwen-plus', 'qwen-turbo', 'qwen3-coder-plus'] },
     { id: 'moonshot', name: 'Moonshot Kimi', url: () => 'https://api.moonshot.ai/v1/chat/completions', env: ['MOONSHOT_API_KEY'], models: ['kimi-k2-turbo-preview', 'kimi-latest', 'moonshot-v1-8k'] },
     { id: 'zai', name: 'Z.ai GLM', url: () => 'https://api.z.ai/api/paas/v4/chat/completions', env: ['ZAI_API_KEY', 'ZHIPU_API_KEY'], models: ['glm-4.5-flash', 'glm-4.5-air', 'glm-4.6'] },
+    // Keyless free lanes (rate-limited, no SLA; disable with LZ_KEYLESS_PROVIDERS=0).
+    // OVH anonymous: 2 req/min/IP/model. LLM7: ~60/hr keyless. Kilo: ~200/hr/IP.
+    { id: 'ovh', name: 'OVHcloud AI Endpoints', url: () => 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', env: ['OVH_API_KEY'], models: ['gpt-oss-120b', 'Qwen3-Coder-30B-A3B-Instruct', 'Meta-Llama-3.3-70B-Instruct'] },
+    { id: 'llm7', name: 'LLM7.io', url: () => 'https://api.llm7.io/v1/chat/completions', env: ['LLM7_API_KEY'], models: ['default', 'deepseek-v4-flash', 'glm-5.3-flash'] },
+    { id: 'kilo', name: 'Kilo Gateway', url: () => 'https://api.kilo.ai/api/gateway/chat/completions', env: ['KILO_API_KEY'], models: ['kilo-auto/free'] },
+    { id: 'pollinations', name: 'Pollinations Text', url: () => 'https://text.pollinations.ai/openai/chat/completions', env: ['POLLINATIONS_TEXT_KEY'], models: ['openai', 'openai-fast'] },
+    { id: 'opencode', name: 'OpenCode Zen Free', url: () => 'https://console.opencode.ai/inference/openai/v1/chat/completions', env: ['OPENCODE_API_KEY'], models: ['default'] },
   ];
   return defs.map((d) => {
     const envKey = d.id.toUpperCase();
@@ -488,6 +500,8 @@ export interface ChainCandidate {
   model: string;
 }
 
+export const KEYLESS_PROVIDER_IDS: ChainProviderId[] = ['ovh', 'llm7', 'kilo', 'pollinations', 'opencode'];
+
 export function buildProviderChainCandidates(opts: {
   purpose?: 'fast' | 'quality' | 'code' | 'vision';
   includeProtocols?: Array<'gemini' | 'openai' | 'anthropic'>;
@@ -520,7 +534,7 @@ export function buildProviderChainCandidates(opts: {
     'deepseek',
     'xai',
     'openai',
-    'anthropic',
+    'anthropic', 'ovh', 'llm7', 'kilo', 'pollinations', 'opencode',
   ];
   const QUALITY_FIRST: ChainProviderId[] = [
     'groq',
@@ -556,7 +570,8 @@ export function buildProviderChainCandidates(opts: {
 
   const out: ChainCandidate[] = [];
   for (const spec of specs) {
-    const keys = collectProviderKeys(spec.id, env);
+    let keys = collectProviderKeys(spec.id, env);
+    if (!keys.length && KEYLESS_PROVIDER_IDS.includes(spec.id) && env.LZ_KEYLESS_PROVIDERS !== '0') keys = ['anonymous-keyless-lane'];
     if (!keys.length) continue;
     let slots = tracker.orderHotSlots(spec.id, keys, spec.name);
     if (opts.priority === 'low') {

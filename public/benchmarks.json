@@ -473,7 +473,57 @@
  "visionPreview": {
   "name": "Vision 4.2",
   "tag": "Coming soon · Admin preview",
-  "status": "Not yet benchmarked. Vision 4.2 is in admin preview; we will publish measured scores only after running the same suites against it. No estimated or invented scores are shown.",
+  "status": "Measured live on 2026-12-24 via the admin Vision 4.2 route (intelligence=high, speed=normal, temperature 0), 20 auto-graded tasks. Provider-busy and connection failures counted as failures. A retry round returned provider-busy for all 11 retried tasks, so scores reflect live provider availability as well as quality.",
+  "measuredOn": "2026-12-24",
+  "total": {
+   "passed": 10,
+   "tasks": 20,
+   "score": 50
+  },
+  "categories": [
+   {
+    "name": "Coding (executed Python tests)",
+    "passed": 3,
+    "tasks": 3,
+    "score": 100
+   },
+   {
+    "name": "LSL / OpenSim",
+    "passed": 2,
+    "tasks": 3,
+    "score": 67
+   },
+   {
+    "name": "Math",
+    "passed": 2,
+    "tasks": 3,
+    "score": 67
+   },
+   {
+    "name": "Hebrew",
+    "passed": 3,
+    "tasks": 3,
+    "score": 100
+   },
+   {
+    "name": "UI / Smart UI drawing",
+    "passed": 0,
+    "tasks": 3,
+    "score": 0
+   },
+   {
+    "name": "Exam generation",
+    "passed": 0,
+    "tasks": 2,
+    "score": 0
+   },
+   {
+    "name": "Documents / slides / trackers",
+    "passed": 0,
+    "tasks": 3,
+    "score": 0
+   }
+  ],
   "focus": [
    "Coding in every language with pre-send self-check",
    "LSL / OpenSim (Eureka World)",
@@ -481,6 +531,7 @@
    "Exam generation with verified answer keys",
    "Presentations, documents and tracking tables"
   ],
-  "method": "Same suites as below (HumanEval-style coding, math, reasoning, Hebrew, speed), measured on the live Vision 4.2 route, compared with the published competitor scores already sourced on this page."
+  "method": "20 deterministic tasks (code executed, exact-answer math/Hebrew, format-checked LSL/UI/exams/documents) on the live Vision 4.2 route. No direct competitor comparison: published competitor scores on this page are from different suites, so comparing them to these 20 tasks would be misleading.",
+  "notes": "Small sample (20 tasks); treat as a smoke benchmark, not a ranking. UI/exam/document failures were mostly provider-busy responses and missing FILE/lzdraw format markers."
  }
 }

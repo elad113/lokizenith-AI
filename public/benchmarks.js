@@ -150,6 +150,7 @@ function visionBanner(d){
   return `<section class="bm-vision" style="border:1px solid #35507a;border-radius:18px;padding:18px;margin:16px 0;background:linear-gradient(135deg,rgba(53,80,122,.25),rgba(0,255,156,.08))">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3 style="margin:0">👁 ${esc(vp.name)}</h3><span style="background:#2b3550;color:#b9ccff;border-radius:6px;padding:2px 8px;font-size:.78rem">${esc(vp.tag)}</span></div>
     <p style="margin:10px 0">${esc(vp.status)}</p>
+    ${vp.categories ? `<table style="border-collapse:collapse;margin:10px 0">${vp.categories.map(c=>`<tr><td style="padding:6px 14px 6px 0">${esc(c.name)}</td><td style="padding:6px 14px">${c.passed}/${c.tasks}</td><td style="padding:6px 0"><b>${c.score}%</b></td></tr>`).join('')}<tr><td style="padding:6px 14px 6px 0"><b>Total</b></td><td style="padding:6px 14px"><b>${vp.total.passed}/${vp.total.tasks}</b></td><td style="padding:6px 0"><b>${vp.total.score}%</b></td></tr></table>` : ''}
     <ul style="margin:6px 0;padding-inline-start:20px">${vp.focus.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>
     <p style="opacity:.75;font-size:.86rem;margin:8px 0 0">${esc(vp.method)}</p></section>`;
 }

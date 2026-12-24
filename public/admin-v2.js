@@ -607,6 +607,7 @@
         ${kpi('API calls today', num(t.apiToday), `${num(t.apiUses)} all time · ${num(t.apiKeys)} keys`)}
         ${kpi('Images made', num(t.image), `last ${k.length} days`)}
       </div>
+      <div class="a2-card"><div class="a2-card-h"><b>Site visits</b><span class="a2-mute">${d.visits && d.visits.since ? 'counted since ' + fmtDate(d.visits.since) : ''}</span></div><div class="a2-grid">${[['Last 24 hours', d.visits?.h24], ['Last week', d.visits?.d7], ['Last 3 weeks', d.visits?.d21], ['Last month', d.visits?.d30], ['Last 2 months', d.visits?.d60], ['Last 3 months', d.visits?.d90], ['Last 4 months', d.visits?.d120]].map(([l, v]) => kpi(l, num(v || 0), 'homepage visits')).join('')}</div></div>
       <div class="a2-card"><div class="a2-card-h"><b>Sign-ups</b><span class="a2-mute">${num(Object.values(d.signups).reduce((a, b) => a + b, 0))} in ${k.length} days</span></div>${lineChart([{name: 'Sign-ups', color: COL[0], values: k.map(x => d.signups[x] || 0)}], k, {label: 'Sign-ups per day'})}</div>
       <div class="a2-card"><div class="a2-card-h"><b>Messages per day</b><span class="a2-mute">from saved chats</span></div>${lineChart([{name: 'User messages', color: COL[1], values: k.map(x => d.messages[x] || 0)}, {name: 'AI replies', color: COL[2], values: k.map(x => d.replies[x] || 0)}], k, {label: 'Messages per day'})}</div>
       <div class="a2-card"><div class="a2-card-h"><b>Feature usage per day</b><span class="a2-mute">${esc(since)}</span></div>${lineChart([{name: 'Chat', color: COL[0], values: tr('chat')}, {name: 'Images', color: COL[3], values: tr('image')}, {name: 'API', color: COL[1], values: tr('api')}, {name: 'LokiCode', color: COL[4], values: tr('lokicode')}, {name: 'Files', color: COL[6], values: tr('files')}, {name: 'EurekaWorld', color: COL[7], values: tr('eureka')}], k, {label: 'Feature usage'})}</div>
@@ -630,9 +631,9 @@
   /* ---------- chats & moderation ---------- */
   function renderChats(v){
     const sub = S.chSub || 'browse';
-    v.innerHTML = `<div class="a2-filters"><div class="a2-seg" id="a2ChSub">${[['browse', 'Browse'], ['search', 'Search all'], ['filter', 'Word filter hits'], ['reports', 'Reports']].map(([k, l]) => `<button type="button" data-v="${k}" class="${sub === k ? 'on' : ''}">${l}</button>`).join('')}</div></div><div id="a2ChBody"></div>`;
+    v.innerHTML = `<div class="a2-filters"><div class="a2-seg" id="a2ChSub">${[['browse', 'Browse'], ['all', 'All messages'], ['search', 'Search all'], ['filter', 'Word filter hits'], ['reports', 'Reports']].map(([k, l]) => `<button type="button" data-v="${k}" class="${sub === k ? 'on' : ''}">${l}</button>`).join('')}</div></div><div id="a2ChBody"></div>`;
     $('#a2ChSub').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; S.chSub = b.dataset.v; renderChats(v); };
-    ({browse: chBrowse, search: chSearch, filter: chFilter, reports: chReports}[sub])($('#a2ChBody'));
+    ({browse: chBrowse, all: chAll, search: chSearch, filter: chFilter, reports: chReports}[sub] || chBrowse)($('#a2ChBody'));
   }
   function chBrowse(box){
     const u = S.chUser || '';
@@ -658,6 +659,26 @@
       <div class="a2-danger"><button type="button" class="a2-btn danger block" id="a2ConvDel">Delete this chat</button></div>`;
     $('[data-x]', b).onclick = closeSheet;
     $('#a2ConvDel').onclick = async e => { if (!(await confirmBox({title: 'Delete this chat?', body: `It is removed from @${username}'s account on every device. This cannot be undone.`, danger: true, okLabel: 'Delete chat'}))) return; if (await act(e.currentTarget, () => post('/api/admin2/chats/delete', {username, convId}), 'Chat deleted')){ closeSheet(); if (S.tab === 'chats' && (S.chSub || 'browse') === 'browse') renderChats($('#a2View')); } };
+  }
+  function chAll(box){
+    box.innerHTML = `<div class="a2-tools"><label class="a2-search"><input id="a2AmQ" placeholder="Filter by text or username (optional)" dir="auto" value="${esc(S.amQ || '')}"></label><button type="button" class="a2-btn pri" id="a2AmGo">Load</button></div><div class="a2-mute a2-note">Every message ever sent, guests included. Guest messages are logged from when this update went live; registered history comes from saved chats.</div><div id="a2AmRes" class="a2-list"></div>`;
+    let offset = 0;
+    const load = async (more) => {
+      const res = $('#a2AmRes'); if (!more) { offset = 0; res.innerHTML = skel(4); }
+      try {
+        const j = await api('/api/admin2/messages/all?limit=100&offset=' + offset + '&q=' + encodeURIComponent($('#a2AmQ').value.trim()));
+        const rows = j.messages.map(m => `<div class="a2-log"><div class="a2-row sp"><b dir="ltr">${m.guest ? 'guest' : '@' + esc(m.username)}</b><small class="a2-mute">${esc(fmtDate(m.ts))}</small></div><span class="a2-mute">${esc(m.role)}${m.model ? ' · ' + esc(m.model) : ''}${m.title ? ' · ' + esc(m.title) : ''}</span><small dir="auto">${esc(m.text.slice(0, 600))}</small></div>`).join('');
+        const head = `<div class="a2-count">${num(j.total)} messages · ${num(j.guestCount)} from guests</div>`;
+        const btn = offset + j.messages.length < j.total ? '<button type="button" class="a2-btn" id="a2AmMore">Load more</button>' : '';
+        if (more) { const old = $('#a2AmMore'); if (old) old.remove(); res.insertAdjacentHTML('beforeend', rows + btn); }
+        else res.innerHTML = head + (rows || '<div class="a2-empty">No messages yet.</div>') + btn;
+        offset += j.messages.length;
+        const mb = $('#a2AmMore'); if (mb) mb.onclick = () => load(true);
+      } catch(e){ res.innerHTML = `<div class="a2-empty">${esc(e.message)}</div>`; }
+    };
+    $('#a2AmGo').onclick = () => { S.amQ = $('#a2AmQ').value; load(false); };
+    $('#a2AmQ').onkeydown = e => { if (e.key === 'Enter') load(false); };
+    load(false);
   }
   function chSearch(box){
     box.innerHTML = `<div class="a2-tools"><label class="a2-search">${svg('<path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 4.5-4.5A4.5 4.5 0 0 1 9.5 14z"/>', 18)}<input id="a2CsQ" placeholder="Words to find in every chat" dir="auto" value="${esc(S.csQ || '')}"></label><input class="a2-in" id="a2CsU" placeholder="Only @user (optional)" dir="ltr" style="max-width:190px"><button type="button" class="a2-btn pri" id="a2CsGo">Search</button></div><div id="a2CsRes" class="a2-list"></div>`;

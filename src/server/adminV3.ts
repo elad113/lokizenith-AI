@@ -181,6 +181,52 @@ function bump(kind: keyof DayStats, model?: string) {
   }
   statsDirtyAt = Date.now();
 }
+// ---------------- visit counter + guest message log (persisted) ----------------
+// Visits are counted from deploy time onward (no historical visit data exists
+// in the site). Hourly buckets let the admin panel show exact rolling ranges:
+// 24h / week / 3 weeks / month / 2 / 3 / 4 months.
+type VisitBook = { since: number; hours: Record<string, number> };
+function visitBook(): VisitBook {
+  const pc: any = store.platformConfig || ((store as any).platformConfig = {});
+  if (!pc.visitStats || typeof pc.visitStats !== 'object') pc.visitStats = { since: Date.now(), hours: {} };
+  if (!pc.visitStats.hours) pc.visitStats.hours = {};
+  if (!pc.visitStats.since) pc.visitStats.since = Date.now();
+  return pc.visitStats;
+}
+function noteVisit() {
+  const b = visitBook();
+  const hk = String(Math.floor(Date.now() / 3_600_000));
+  b.hours[hk] = (b.hours[hk] || 0) + 1;
+  const cutoff = Math.floor(Date.now() / 3_600_000) - 24 * 130;
+  for (const k of Object.keys(b.hours)) if (Number(k) < cutoff) delete b.hours[k];
+  statsDirtyAt = Date.now();
+}
+function visitRanges(): { since: number; h24: number; d7: number; d21: number; d30: number; d60: number; d90: number; d120: number } {
+  const b = visitBook();
+  const nowH = Math.floor(Date.now() / 3_600_000);
+  const sum = (hours: number) => {
+    let n = 0;
+    for (const [k, v] of Object.entries(b.hours)) if (Number(k) > nowH - hours) n += Number(v) || 0;
+    return n;
+  };
+  return { since: b.since, h24: sum(24), d7: sum(24 * 7), d21: sum(24 * 21), d30: sum(24 * 30), d60: sum(24 * 60), d90: sum(24 * 90), d120: sum(24 * 120) };
+}
+type GuestMsg = { ts: number; username: string; guest: boolean; path: string; model: string; text: string };
+function guestMsgLog(): GuestMsg[] {
+  const pc: any = store.platformConfig || ((store as any).platformConfig = {});
+  if (!Array.isArray(pc.guestMessageLog)) pc.guestMessageLog = [];
+  return pc.guestMessageLog;
+}
+let guestMsgSincePersist = 0;
+function noteGuestMessage(username: string, path: string, model: string, text: string) {
+  const clean = String(text || '').trim();
+  if (!clean) return;
+  const log = guestMsgLog();
+  log.push({ ts: Date.now(), username: username || 'guest', guest: !username, path: path.slice(0, 60), model: String(model || '').slice(0, 40), text: clean.slice(0, 4000) });
+  while (log.length > 50_000) log.shift();
+  statsDirtyAt = Date.now();
+  if (++guestMsgSincePersist >= 20) { guestMsgSincePersist = 0; maybePersistStats(true); }
+}
 function noteActive(userId: string) {
   const k = dayKey(Date.now());
   let set = dauSets.get(k);
@@ -265,6 +311,11 @@ export function registerAdminV3Middleware(app: express.Express, getAuthUser: Hel
   const minuteHits = new Map<string, number[]>();
   app.use((req, res, next) => {
     const p = String(req.path || '');
+    // Visit counter: one count per homepage load.
+    if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
+      try { noteVisit(); } catch {}
+      return next();
+    }
     if (!p.startsWith('/api/') && !p.startsWith('/v1')) return next();
     if (req.method === 'OPTIONS') return next();
     let s: V3;
@@ -341,6 +392,16 @@ export function registerAdminV3Middleware(app: express.Express, getAuthUser: Hel
           return res.status(400).json({ error: 'Your message contains words that are not allowed on Lokizenith.', code: 'CONTENT_BLOCKED' });
         }
       }
+    }
+
+    // Message log: every chat/LokiCode message, guests included, so the
+    // admin panel can show all messages ever sent (registered history also
+    // lives in saved chats; guest messages only exist here).
+    if (req.method === 'POST' && (/^\/api\/chat(\/stream)?\/?$/.test(p) || /^\/api\/lokicode\/(stream|generate)/.test(p))) {
+      try {
+        const owner: AccountRecord | null | undefined = isApi ? (req as any).__lzApiUser : user;
+        noteGuestMessage(owner?.username || '', p, String((req.body as any)?.tier || (req.body as any)?.model || ''), lastUserText(req.body));
+      } catch {}
     }
 
     // Counters (successful requests only).
@@ -513,6 +574,7 @@ export function registerAdminV3Routes(app: express.Express, h: Helpers): void {
       providers,
       modelMessages: modelMsgs,
       modelRequests: modelReq,
+      visits: visitRanges(),
       topByMessages: top.slice().sort((a, b) => b.messages - a.messages).slice(0, 10),
       topByTokens: top.slice().sort((a, b) => b.tokens - a.tokens).slice(0, 10),
     });
@@ -577,6 +639,34 @@ export function registerAdminV3Routes(app: express.Express, h: Helpers): void {
     }
     audit(actor, 'CHATS_SEARCHED', onlyUser || undefined, `Searched all chats for "${q.slice(0, 40)}" (${hits.length} hits)`, 'security');
     res.json({ ok: true, hits, capped: hits.length >= 80 });
+  });
+  // Every message ever sent: saved-chat history (registered users, all time)
+  // + the message log (everyone incl. guests, from when logging started).
+  app.get('/api/admin2/messages/all', (req, res) => {
+    const actor = guard(req, res, 'manage'); if (!actor) return;
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const offset = Math.max(0, Math.floor(Number(req.query.offset) || 0));
+    const limit = Math.min(200, Math.max(1, Math.floor(Number(req.query.limit) || 100)));
+    const log = guestMsgLog();
+    const logSince = log.length ? log[0].ts : Number.MAX_SAFE_INTEGER;
+    const all: any[] = [];
+    for (const m of log) all.push({ ts: m.ts, username: m.username, guest: m.guest, role: 'user', source: m.path, model: m.model || null, text: m.text });
+    for (const u of Object.values(store.users)) {
+      for (const c of convsOf(u.id)) {
+        for (const m of Array.isArray(c?.messages) ? c.messages : []) {
+          const ts = msgTs(m, c);
+          // User messages after logging started are already in the log.
+          if (m?.role === 'user' && ts >= logSince) continue;
+          const text = msgText(m).slice(0, 4000);
+          if (!text) continue;
+          all.push({ ts, username: u.username, guest: false, role: m?.role === 'assistant' ? 'assistant' : 'user', source: 'saved-chat', model: m?.tier || m?.model || null, title: String(c.title || '').slice(0, 80), text });
+        }
+      }
+    }
+    const filtered = q ? all.filter((m) => m.text.toLowerCase().includes(q) || m.username.toLowerCase().includes(q)) : all;
+    filtered.sort((a, b) => b.ts - a.ts);
+    audit(actor, 'ALL_MESSAGES_VIEWED', undefined, `Viewed all-messages list (${filtered.length} total, offset ${offset})`, 'security');
+    res.json({ ok: true, total: filtered.length, logSince: log.length ? logSince : null, guestCount: log.filter((m) => m.guest).length, messages: filtered.slice(offset, offset + limit) });
   });
   app.get('/api/admin2/moderation', (req, res) => {
     if (!guard(req, res)) return;

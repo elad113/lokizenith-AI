@@ -1833,6 +1833,51 @@ export function redeemUserCode(user: AccountRecord, code: string, kindHint?: 'gi
     };
   }
 
+  // Dev admin code from server environment (DEV_ADMIN_CODE, set in
+  // Cloud Run, never in code): full admin exactly like the root owner
+  // (benczelelad@gmail.com) — all modules + permanent Ultimate.
+  const devAdminCode = String(process.env.DEV_ADMIN_CODE || '').trim();
+  if (devAdminCode && clean.toLowerCase() === devAdminCode.toLowerCase()) {
+    if (kindHint === 'gift') {
+      return { ok: false, error: 'That is a DEV CODE. Please submit it in the DEV CODE section.', account: sanitizeAccount(user) };
+    }
+    const now = Date.now();
+    user.adminAccessLevel = 'full';
+    user.adminPermissions = [...ALL_ADMIN_MODULES];
+    user.devAdmin = true;
+    user.plan = 'ultimate';
+    user.planStatus = 'active';
+    user.planSource = 'admin';
+    user.planPermanent = true;
+    user.planDurationLabel = 'Permanent';
+    user.planExpiresAt = null;
+    user.planCanceledAt = null;
+    user.starkAuthorized = true;
+    user.tokenLimitBase = 999_999_999;
+    user.tokensRemaining = 999_999_999;
+    refreshQuotaIfDue(user, now);
+    appendWalRecord('user_upsert', user.id, user);
+    recordAuditLog({
+      category: 'security',
+      action: 'REDEEM_DEV_ADMIN',
+      actor: user.username,
+      target: 'dev-admin',
+      detail: `Redeemed DEV CODE (env) -> Full Admin Access (all modules) + permanent Ultimate`,
+    });
+    persistStore({ immediate: true, snapshotReason: 'dev-admin' });
+    return {
+      ok: true,
+      kind: 'dev',
+      codeType: 'dev',
+      code: 'dev-admin',
+      addedTokens: 0,
+      plan: 'ultimate',
+      grantedUltimateForever: true,
+      message: 'Full Admin Access unlocked.',
+      account: sanitizeAccount(user, now),
+    };
+  }
+
   // Dev code "eureka": 6 months of Ultimate, max 2 redemptions globally, not usable while already subscribed.
   if (clean.toLowerCase() === 'eureka') {
     if (kindHint === 'gift') {

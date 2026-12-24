@@ -104,8 +104,6 @@ export interface AccountRecord {
   email?: string;
   emailVerified?: boolean;
   emailVerifiedAt?: number;
-  /** Only set by a mailbox confirmation or verified website Google OAuth. */
-  adminInviteEmailProof?: { email: string; googleSubject?: string };
   pendingEmail?: string;
   tosAcceptedVersion?: string;
   tosAcceptedAt?: number;
@@ -116,6 +114,7 @@ export interface AccountRecord {
   adminPlanTestMode?: boolean;
   adminAccessLevel?: AdminAccessLevel;
   adminPermissions?: string[];
+  devAdmin?: boolean;
   // Subscription Plan & Feature Quotas
   plan?: PlanTier;
   planStatus?: PlanStatus;
@@ -320,7 +319,14 @@ export function getAccountAdminAccess(account?: Partial<AccountRecord> | null): 
   accessLevel: AdminAccessLevel;
   permissions: string[];
 } {
-  if (!account || sessionAdmin.get(account) === false) {
+  if (!account) {
+    return { isAdmin: false, isRootAdmin: false, accessLevel: 'none', permissions: [] };
+  }
+  // A non-Google-verified session must not inherit root-owner admin from the
+  // durable record, but admin granted to the account itself (partial/full by
+  // the owner, or the env dev-admin code) still applies.
+  if (sessionAdmin.get(account) === false && !account.devAdmin &&
+      isAdminUsername(account.username || '', account.googleEmail)) {
     return { isAdmin: false, isRootAdmin: false, accessLevel: 'none', permissions: [] };
   }
   if (isRootAdminAccount(account)) {

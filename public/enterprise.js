@@ -778,9 +778,44 @@
       };
     });
     on('#entLeave', async () => {
-      if (confirm('Leave this Enterprise? The mandatory skill and shared brain will stop applying to your AI.')) {
-        await api('/api/enterprise/leave', {}); ent = null; stopSse(); view = 'home'; render();
-      }
+      // In-site popup (never the browser's confirm dialog).
+      const p = o.querySelector('.ent-pop');
+      const others = Math.max(0, (ent.members || []).length - 1);
+      const note = ent.isOwner
+        ? (others
+          ? 'You are the owner. If you leave, ownership will pass randomly to one of the other members.'
+          : 'You are the only member. If you leave, this Enterprise will be deleted.')
+        : 'The mandatory skill and shared brain will stop applying to your AI.';
+      p.hidden = false;
+      p.innerHTML = `<div class="ent-leave-pop" role="alertdialog" aria-modal="true" aria-labelledby="entLeaveTitle">
+        <div class="ent-leave-icon">🚪</div>
+        <h2 id="entLeaveTitle">Leave ${esc(ent.name)}?</h2>
+        <p>${esc(note)}</p>
+        <p class="ent-leave-err"></p>
+        <div class="ent-leave-actions">
+          <button class="ent-white ent-danger" id="entLeaveYes">Yes, leave</button>
+          <button class="ent-ghost" id="entLeaveNo">Cancel</button>
+        </div>
+      </div>`;
+      const yes = p.querySelector('#entLeaveYes');
+      const no = p.querySelector('#entLeaveNo');
+      const closePop = () => { p.hidden = true; p.innerHTML = ''; p.onclick = null; };
+      no.onclick = closePop;
+      p.onclick = e => { if (e.target === p) closePop(); };
+      yes.onclick = async () => {
+        yes.disabled = true; no.disabled = true; yes.textContent = 'Leaving…';
+        try {
+          await api('/api/enterprise/leave', {});
+          closePop();
+          leaveVoice(true);
+          ent = null; stopSse(); view = 'home'; room = 'group'; messages = [];
+          render(); // back to Join / Create
+        } catch (e) {
+          yes.disabled = false; no.disabled = false; yes.textContent = 'Yes, leave';
+          p.querySelector('.ent-leave-err').textContent = e.message;
+        }
+      };
+      no.focus();
     });
     on('#entCopy', async () => navigator.clipboard.writeText(ent.code));
     on('#entRegen', async () => { ent = (await api('/api/enterprise/regenerate', {})).enterprise; render(); });
@@ -1049,7 +1084,7 @@
       fileInput.onchange = async () => {
         const f = fileInput.files[0]; fileInput.value = '';
         if (!f) return;
-        if (f.size > 2_500_000) { alert('File too large (max 2.5MB)'); return; }
+        if (f.size > 50 * 1024 * 1024) { alert('File too large (max 50MB)'); return; }
         const dataUrl = await new Promise((res, rej) => {
           const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f);
         });
@@ -1083,7 +1118,7 @@
           stream.getTracks().forEach(t => t.stop());
           recording = null; btn.textContent = '🎤'; btn.classList.remove('ent-rec');
           const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-          if (blob.size > 2_500_000) { alert('Voice message too long (max ~2.5MB)'); return; }
+          if (blob.size > 50 * 1024 * 1024) { alert('Voice message too large (max 50MB)'); return; }
           const dataUrl = await new Promise(res => {
             const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob);
           });
@@ -1094,8 +1129,7 @@
             if (!messages.some(m => m.id === j.message.id)) { messages.push(j.message); appendMessage(j.message); }
           } catch (e) { alert(e.message); }
         };
-        rec.start();
-        setTimeout(() => { if (recording?.rec === rec) rec.stop(); }, 120000);
+        rec.start(); // no recording time limit — tap ⏹ to stop and send
       };
       /* poll + schedule panels */
       const panel = b.querySelector('#entPanel');
@@ -1366,6 +1400,12 @@
     box.querySelectorAll('.ent-msg').forEach(el => {
       const m = messages.find(x => x.id === el.dataset.id);
       if (!m) return;
+      /* touch: tap a message to show/hide its tools (no hover on phones) */
+      el.addEventListener('click', e => {
+        if (e.target.closest('button,a,input,select,textarea')) return;
+        box.querySelectorAll('.ent-msg.tools-open').forEach(x => { if (x !== el) x.classList.remove('tools-open'); });
+        el.classList.toggle('tools-open');
+      });
       el.querySelectorAll('[data-react]').forEach(btn => btn.onclick = async () => {
         const j = await api('/api/enterprise/react', { room, id: m.id, emoji: btn.dataset.react }).catch(() => null);
         if (j) { Object.assign(m, j.message); renderMessages(false); }

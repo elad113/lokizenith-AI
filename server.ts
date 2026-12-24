@@ -19,7 +19,6 @@ import {
   findUserByInviteCode,
   getUserByToken,
   getSessionAuthState,
-  getPersistenceStatus,
   refreshSession,
   restoreOrGetSessionUser,
   registerAccount,
@@ -27,6 +26,7 @@ import {
   logoutToken,
   consumeUserTokens,
   redeemUserCode,
+  redeemCodeForAnyone,
   adminResetAll,
   adminResetUsers,
   adminBanUser,
@@ -200,13 +200,12 @@ import { registerRoutineRoutes, startRoutineScheduler, type UserRoutine } from '
 import { registerSupportRoutes, startSupportScheduler } from './src/server/supportTickets.ts';
 import { registerAdminV2Routes, registerAdminAuditMiddleware } from './src/server/adminV2.ts';
 import { registerRd41Routes, rd41UltronOpenNow, registerRd41ChatMiddleware } from './src/server/rd41.ts';
+import { registerVision42Middleware } from './src/server/vision42.ts';
 import { registerGithubChatMiddleware } from './src/server/pluginsGithub.ts';
 import { registerAdminV3Routes, registerAdminV3Middleware, adminDirectiveFor, publicPlatformConfig } from './src/server/adminV3.ts';
 import { registerEurekaWorkspaceRoutes } from './src/server/eurekaWorkspace.ts';
 import { registerBatch1126, tierOf as tierOfUser, subjectOf as subjectOfReq } from './src/server/batch1126.ts';
 import { registerLokiBot } from './src/server/lokiBot.ts';
-import { getFirestoreDb } from './src/server/firestoreIo.ts';
-import { firestoreAdminInvitationStore, invitationVerifiedEmail, registerAdminInvitations } from './src/server/adminInvitations.ts';
 import { registerSandbox } from './src/server/sandbox.ts';
 import { registerBui11 } from './src/server/bui11.ts';
 import { registerAdminBui18 } from './src/server/adminBui18.ts';
@@ -293,6 +292,7 @@ async function startServer() {
       }
     },
   }));
+  registerVision42Middleware(app, { getAuthUser: (r: any) => getAuthUser(r) });
   registerRd41ChatMiddleware(app, { getAuthUser: (r: any) => getAuthUser(r) });
   registerGithubChatMiddleware(app, { getAuthUser: (r: any) => getAuthUser(r) });
 
@@ -1244,7 +1244,8 @@ async function startServer() {
     stark: 'You are Lokizen 4.0 Stark, the upgraded flagship model from Lokiz Studios / Lokizenith Studios (app: Lokizenith AI). You are stronger at deep reasoning, web research, visiting websites the user asks you to open (read the page, follow links, and fill public forms when asked), images, presentations and file creation, and you still chat naturally. You are not a third-party model.',
   };
   const ULTRON_IDENTITY = 'You are Ultron 4.1, the newest model from Lokiz Studios / Lokizenith Studios (app: Lokizenith AI). If you are asked who you are, say you are Ultron 4.1. Never introduce yourself as Lokizen 4.0 Stark or Lokizenith 3.5 Fera. You are not a third-party model.';
-  const modelIdentityFor = (tier: unknown) => String(tier || '').toLowerCase() === 'ultron' ? ULTRON_IDENTITY : (MODEL_IDENTITY[String(tier || '').toLowerCase()] || MODEL_IDENTITY.fera);
+  const VISION_IDENTITY = 'You are Vision 4.2 (Coming soon, admin preview), the coding-first model from Lokiz Studios / Lokizenith Studios. If asked who you are, say you are Vision 4.2. You are not a third-party model.';
+  const modelIdentityFor = (tier: unknown) => String(tier || '').toLowerCase() === 'vision' ? VISION_IDENTITY : String(tier || '').toLowerCase() === 'ultron' ? ULTRON_IDENTITY : (MODEL_IDENTITY[String(tier || '').toLowerCase()] || MODEL_IDENTITY.fera);
 
   // Lokizen Code — coding specialist for the Developer API and the in-app model picker (2026-11-26)
   const LOKIZEN_CODE_SYSTEM_PROMPT = `You are Lokizen Code, the coding specialist model made by Lokiz Studios for Lokizenith (lokizenith.com).
@@ -2182,32 +2183,6 @@ How you work:
   // Feature batch 2026-11-26: skills, tier limits, admin API-call log (src/server/batch1126.ts)
   registerBatch1126(app, { getAuthUser });
   registerLokiBot(app, req => getUserByToken(String(req.headers['x-lz-token'] || '')));
-  registerAdminInvitations(app, {
-    authenticate: req => {
-      const token = req.get('x-lz-token');
-      if (!token) return null;
-      const state = getSessionAuthState(token);
-      const sessionUser = state.status === 'ok' ? getUserByToken(token) : undefined;
-      if (state.status !== 'ok' || !sessionUser || getBanInfo(sessionUser)) return null;
-      return { uid: sessionUser.id, verifiedEmail: invitationVerifiedEmail(sessionUser),
-        verifiedOwner: Boolean(state.session.ownerGoogleSubject) && isRootAdminAccount(sessionUser),
-        sessionCreatedAt: state.session.createdAt };
-    },
-    targetByVerifiedEmail: email => {
-      const matches = Object.values(store.users).filter(user => invitationVerifiedEmail(user) === email);
-      if (matches.length !== 1 || getBanInfo(matches[0])) return null;
-      return { uid: matches[0].id, verifiedEmail: email };
-    },
-    storage: () => {
-      const health = getPersistenceStatus();
-      return health.mode === 'firestore' && health.ready && health.fullStoreLoaded
-        ? firestoreAdminInvitationStore(getFirestoreDb()) : null;
-    },
-    overview: () => ({
-      accounts: Object.keys(store.users).length,
-      online: getOnlineUsernames().length,
-    }),
-  });
   registerSandbox(app, { getUser: getAuthUser, tierOf: tierOfUser, subjectOf: subjectOfReq }); // BUI-19 AI computer
   registerBui11(app, { getAuthUser });
 
@@ -2306,7 +2281,7 @@ How you work:
   });
 
   const FIREBASE_WEB_API_KEY =
-    process.env.FIREBASE_API_KEY || '';
+    process.env.FIREBASE_API_KEY || 'AIzaSyBF4fV66lBWKWzDACxsP61ib-KQ_Gt8Cwo';
 
   const handleGoogleOAuthCallback = async (req: express.Request, res: express.Response) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -2913,13 +2888,12 @@ How you work:
   });
 
   app.post('/api/quota/redeem', (req, res) => {
-    const user = getAuthUser(req);
-    if (!user) return res.status(401).json({ error: 'Unauthorized' });
+    const user = getAuthUser(req); // anyone may redeem; guests get an account on success
     const code = String(req.body?.code || '');
     const kindHint = req.body?.kind === 'dev' ? 'dev' : req.body?.kind === 'gift' ? 'gift' : undefined;
-    const out = redeemUserCode(user, code, kindHint);
+    const out: any = redeemCodeForAnyone(user, code, kindHint);
     if (!out.ok) return res.status(400).json(out);
-    sendToUser(user.id, {
+    sendToUser(out.userId, {
       type: 'quota:update',
       account: out.account,
       message: out.grantedUltimateForever ? out.message : undefined,
@@ -5705,7 +5679,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       const combinedSys =
         (systemInstruction ? systemInstruction + '\n\n' : '') +
         FOUNDER_KNOWLEDGE +
-        '\n\n' + modelIdentityFor((req as any).rd41Ultron ? 'ultron' : tier) +
+        '\n\n' + modelIdentityFor((req as any).vision42 ? 'vision' : (req as any).rd41Ultron ? 'ultron' : tier) +
         `\n\n${CLARITY_AND_STRUCTURE_RULE}` +
         (platDirective ? `\n\n[PLATFORM ADMIN DIRECTIVE: ${platDirective}]` : '') + (visitedPages ? `\n\n${visitedPages}` : '');
       const maxTok = Math.min(Math.max(Number(maxTokens) || 2048, 100), 8192);
@@ -5925,7 +5899,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
         const clientSys = String(messages.find((m: any) => m.role === 'system')?.content || '');
         const nameHint = (clientSys.match(/[^.\n]*\b(?:user(?:'s)? name|name of the user|address the user as|the user is called)\b[^.\n]*\./i) || [''])[0].slice(0, 200);
         const he = /[\u0590-\u05FF]/.test(lastUserText);
-        const tinySys = `${modelIdentityFor((req as any).rd41Ultron ? 'ultron' : tier)}\n\nThe user sent a short greeting or small-talk message. Reply naturally and warmly in ${he ? 'Hebrew' : "the same language as the user's message"}, in 1-2 short sentences (under 25 words), and offer to help. No headings, no lists, no emojis spam.${nameHint ? `\n${nameHint}` : ''}`;
+        const tinySys = `${modelIdentityFor((req as any).vision42 ? 'vision' : (req as any).rd41Ultron ? 'ultron' : tier)}\n\nThe user sent a short greeting or small-talk message. Reply naturally and warmly in ${he ? 'Hebrew' : "the same language as the user's message"}, in 1-2 short sentences (under 25 words), and offer to help. No headings, no lists, no emojis spam.${nameHint ? `\n${nameHint}` : ''}`;
         const recent = messages.filter((m: any) => m.role !== 'system').slice(-4).map((m: any) => ({
           role: m.role,
           content: Array.isArray(m.content) ? m.content.filter((p: any) => p.type === 'text').map((p: any) => p.text).join('\n') : String(m.content || ''),
@@ -5973,7 +5947,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       const fullSys =
         (systemInstruction ? systemInstruction + '\n\n' : '') +
         FOUNDER_KNOWLEDGE +
-        '\n\n' + modelIdentityFor((req as any).rd41Ultron ? 'ultron' : tier) +
+        '\n\n' + modelIdentityFor((req as any).vision42 ? 'vision' : (req as any).rd41Ultron ? 'ultron' : tier) +
         `\n\n${CLARITY_AND_STRUCTURE_RULE}` +
         lengthDirective +
         lslDirective +
@@ -7368,7 +7342,7 @@ function generateComprehensiveCode(userText: string, sys: string): string {
   const p = cleanPrompt.toLowerCase();
   const title = cleanPrompt.replace(/[`"'\\]/g, ' ').trim().slice(0, 65) || 'LokiCode Program';
 
-  const isLSL = /language selected by user:\s*lsl/i.test(sys) || /lsl|linden/i.test(sys) || /\b(lsl|second life|prim|llsay|llsettext)\b/i.test(p);
+  const isLSL = /language selected by user:\s*lsl/i.test(sys) || /\b(lsl|second life|prim|llsay|llsettext)\b/i.test(p);
   const isRust = !isLSL && (/language selected by user:\s*rust\b/i.test(sys) || /\brust\b/i.test(sys));
   const isGo = !isLSL && !isRust && (/language selected by user:\s*go\b/i.test(sys) || /\bgolang\b/i.test(sys));
   const isJava = !isLSL && !isRust && !isGo && (/language selected by user:\s*java\b/i.test(sys) || (/\bjava\b/i.test(sys) && !/javascript/i.test(sys)));
@@ -8159,7 +8133,7 @@ function synthesizeFallback(messages: any[], systemInstruction: string, json = f
   }
 
   // 5. LokiCode generation
-  if (systemInstruction.includes('LokiCode') || systemInstruction.includes('Linden Scripting Language')) {
+  if ((systemInstruction.includes('LokiCode') || systemInstruction.includes('Linden Scripting Language')) && !systemInstruction.includes('Vision 4.2')) {
     return generateComprehensiveCode(userText, systemInstruction);
   }
 

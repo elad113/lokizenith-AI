@@ -18,7 +18,7 @@ export const BRAND_ALT_HE = ['לוקיזנית'];
 export const BRAND_ALL = [...BRAND_ALT_EN, ...BRAND_ALT_HE];
 export const SAME_AS = ['https://x.com/Lokiezprime', 'https://github.com/elad113'];
 
-const INDEXNOW_KEY_DEFAULT = '';
+const INDEXNOW_KEY_DEFAULT = 'd9eb122a93b0ef84d926d84197aba245';
 export function indexNowKey(): string {
   const v = String(process.env.INDEXNOW_KEY || '').trim();
   return /^[A-Za-z0-9-]{8,128}$/.test(v) ? v : INDEXNOW_KEY_DEFAULT;
@@ -93,6 +93,8 @@ export function manifestJson(): string {
     shortcuts: [
       { name: 'LokiCode', url: '/lokicode', icons: [{ src: '/media/icon-192.png', sizes: '192x192' }] },
       { name: 'Lokizen Sites', url: '/sites', icons: [{ src: '/media/icon-192.png', sizes: '192x192' }] },
+      { name: 'Power Hub', url: '/?power=1', icons: [{ src: '/media/icon-192.png', sizes: '192x192' }] },
+      { name: 'Enterprise', url: '/?enterprise=1', icons: [{ src: '/media/icon-192.png', sizes: '192x192' }] },
     ],
   });
 }

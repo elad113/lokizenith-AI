@@ -109,8 +109,17 @@ button.ent-side-row:hover{background:#ffffff12;transform:translateX(3px)}
 .ent-dots i:nth-child(3){animation-delay:.4s}
 .ent-replybar{display:flex;justify-content:space-between;gap:12px;align-items:center;margin:4px 16px 0;background:#ffffff10;border-left:3px solid #9fd0ff;border-radius:12px;padding:8px 14px;font-size:14px;color:#ddd}
 .ent-replybar button{background:none;border:0;color:#fff;font-size:20px;cursor:pointer}
-.ent-composer{display:flex;gap:10px;align-items:flex-end;padding:12px 16px 16px;background:#ffffff08;border-top:1px solid #ffffff14}
-.ent-composer textarea{flex:1;background:#ffffff10;color:#fff;border:1px solid #ffffff2c;border-radius:24px;padding:14px 18px;font-size:16px;font-family:inherit;resize:none;max-height:120px;outline:none}
+.ent-composer{display:flex;gap:10px;align-items:flex-end;padding:14px 16px 16px;background:#ffffff08;border-top:1px solid #ffffff14}
+.ent-composer textarea{flex:1;min-width:0;min-height:68px;background:#ffffff10;color:#fff;border:1px solid #ffffff2c;border-radius:24px;padding:16px 20px;font-size:17px;line-height:1.45;font-family:inherit;resize:none;max-height:180px;outline:none}
+.ent-plus-wrap{position:relative;flex:0 0 auto}
+.ent-plus{font-size:30px;font-weight:300;line-height:1;color:#fff}
+.ent-plus.open{transform:rotate(45deg);background:#fff;color:#111}
+.ent-plus-menu{position:absolute;left:0;bottom:104px;z-index:30;width:220px;padding:8px;background:#17171dee;border:1px solid #ffffff2c;border-radius:20px;box-shadow:0 24px 60px #000c;backdrop-filter:blur(16px);animation:entPop .22s ease}
+.ent-plus-menu[hidden]{display:none}
+.ent-plus-menu button{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border:0;border-radius:14px;background:transparent;color:#fff;font:600 15px inherit;text-align:left;cursor:pointer;transition:.15s}
+.ent-plus-menu button:hover{background:#ffffff18;transform:translateX(3px)}
+.ent-plus-menu button span{width:28px;text-align:center;font-size:21px}
+.ent-plus-menu button.ent-vo-on{background:#fff;color:#111}
 .ent-composer textarea:focus{border-color:#ffffff77;box-shadow:0 0 0 3px #ffffff1c}
 .ent-round{width:48px;height:48px;flex:0 0 auto;border-radius:50%;background:#ffffff14;border:1px solid #ffffff2c;font-size:22px;cursor:pointer;transition:.2s}
 .ent-round:hover{transform:scale(1.1) rotate(8deg)}

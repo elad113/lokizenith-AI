@@ -661,17 +661,22 @@
         <div class="ent-panel" id="entPanel" hidden></div>
         <div class="ent-mentions" id="entMentions" hidden></div>
         <div class="ent-composer">
-          <button class="ent-round" id="entEmoji" title="Emoji">😊</button>
+          <div class="ent-plus-wrap">
+            <button class="ent-round ent-plus ${viewOnceNext ? 'ent-vo-on' : ''}" id="entPlusBtn" title="More actions" aria-haspopup="menu" aria-expanded="false">+</button>
+            <div class="ent-plus-menu" id="entPlusMenu" role="menu" hidden>
+              <button id="entEmoji" role="menuitem"><span>😊</span> Emoji</button>
+              <button id="entPollBtn" role="menuitem"><span>📊</span> Poll</button>
+              <button id="entSchedBtn" role="menuitem"><span>🕐</span> Schedule</button>
+              <button id="entStickerBtn" role="menuitem"><span>🧸</span> Sticker</button>
+              <button id="entLocationBtn" role="menuitem"><span>📍</span> Location</button>
+              <button id="entContactBtn" role="menuitem"><span>👤</span> Contact</button>
+              <button class="${viewOnceNext ? 'ent-vo-on' : ''}" id="entViewOnceBtn" role="menuitem"><span>👁</span> View once</button>
+            </div>
+          </div>
           <button class="ent-round" id="entAttach" title="Attach file or photo">📎</button>
           <input type="file" id="entFile" hidden>
           <button class="ent-round" id="entMic" title="Voice message">🎤</button>
-          <button class="ent-round" id="entPollBtn" title="Create poll">📊</button>
-          <button class="ent-round" id="entSchedBtn" title="Schedule message">🕐</button>
-          <button class="ent-round" id="entStickerBtn" title="Send sticker">🧸</button>
-          <button class="ent-round" id="entLocationBtn" title="Share location">📍</button>
-          <button class="ent-round" id="entContactBtn" title="Share contact card">👤</button>
-          <button class="ent-round ${viewOnceNext ? 'ent-vo-on' : ''}" id="entViewOnceBtn" title="View once: next message can be opened only once">👁</button>
-          <textarea id="entInput" rows="1" placeholder="Message…  (@mention · /ai asks the AI)"></textarea>
+          <textarea id="entInput" rows="2" placeholder="Message…  (@mention · /ai asks the AI)"></textarea>
           <button class="ent-white ent-send" id="entSend">Send</button>
         </div>
         <div class="ent-thread" id="entThread" hidden></div>
@@ -989,6 +994,18 @@
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
       };
       b.querySelector('#entSend').onclick = sendMessage;
+      const plusBtn = b.querySelector('#entPlusBtn'), plusMenu = b.querySelector('#entPlusMenu');
+      const closePlus = () => { plusMenu.hidden = true; plusBtn.classList.remove('open'); plusBtn.setAttribute('aria-expanded', 'false'); };
+      plusBtn.onclick = e => {
+        e.stopPropagation();
+        const open = plusMenu.hidden;
+        plusMenu.hidden = !open;
+        plusBtn.classList.toggle('open', open);
+        plusBtn.setAttribute('aria-expanded', String(open));
+      };
+      plusMenu.addEventListener('click', e => { if (e.target.closest('button')) closePlus(); });
+      b.querySelector('.ent-composer').addEventListener('keydown', e => { if (e.key === 'Escape') closePlus(); });
+      document.addEventListener('click', e => { if (plusMenu.isConnected && !e.target.closest('.ent-plus-wrap')) closePlus(); });
       b.querySelector('#entEmoji').onclick = () => {
         const bar = b.querySelector('#entEmojiBar'); bar.hidden = !bar.hidden;
       };
@@ -1014,6 +1031,7 @@
       b.querySelector('#entViewOnceBtn').onclick = () => {
         viewOnceNext = !viewOnceNext;
         b.querySelector('#entViewOnceBtn').classList.toggle('ent-vo-on', viewOnceNext);
+        plusBtn.classList.toggle('ent-vo-on', viewOnceNext);
         toast('👁 View once ' + (viewOnceNext ? 'on' : 'off'),
           viewOnceNext ? 'Your next message/photo can be opened only once, then it disappears.' : 'Next message sends normally.', null);
         input.focus();

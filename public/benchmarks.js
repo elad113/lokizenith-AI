@@ -19,19 +19,19 @@ const HE = {
   'Could not load benchmarks.':'לא הצלחנו לטעון את המבחנים.',
   '1st':'מקום 1','2nd':'מקום 2','3rd':'מקום 3','4th':'מקום 4','5th':'מקום 5',
   'Total winner':'המנצח הכולל','not in overall ranking':'לא בדירוג הכולל',
-  'Head-to-head':'ראש בראש','All':'הכול','Published competitor scores':'ציוני מתחרים שפורסמו',
+  'Head-to-head':'ראש בראש','All':'הכול','Published competitor scores':'ציוני מתחרים שפורסמו','Same 16 tasks, measured live':'אותן 16 משימות, נמדד חי',
   'Open':'פתח'
 };
 const isHe = () => (window.I18N && I18N.lang === 'he') || document.documentElement.lang === 'he';
 const t = s => isHe() && HE[s] ? HE[s] : (window.I18N && !isHe() ? I18N.t(s) : s);
 const PL = ['1st','2nd','3rd','4th','5th'];
 const MEDAL = ['🥇','🥈','🥉','4','5'];
-const MONO = {vision:'V',gpt:'G',claude:'C',grok:'X',gemini:'G'};
+const MONO = {vision:'V',ultron:'U',fera:'F',nemotron:'N'};
 let cache = null;
 
 async function load(){
   if (cache) return cache;
-  const r = await fetch('/benchmarks.json?v=20261224vision42', {cache:'no-cache'});
+  const r = await fetch('/benchmarks.json?v=20261224vision42c', {cache:'no-cache'});
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return (cache = await r.json());
 }
@@ -63,9 +63,9 @@ function barMin(scores){
 function rowsHtml(scores, M){
   const ids = Object.keys(scores).sort((a, b) => scores[b].score - scores[a].score);
   const min = barMin(scores);
-  const win = ids[0];
+  const top = scores[ids[0]].score;
   return ids.map(id => {
-    const m = M[id], s = scores[id], w = id === win;
+    const m = M[id], s = scores[id], w = s.score === top;
     const pct = Math.max(6, (s.score - min) / (100 - min) * 100);
     return `<div class="bm-row${w ? ' win' : ''}${m.ours ? ' ours' : ''}">
       <div class="bm-id">${logo(m)}<span><b>${esc(m.name)}</b><small>${esc(m.vendor)}</small></span></div>
@@ -78,8 +78,7 @@ function benchCard(b, M){
   return `<article class="bm-card" data-cat="${esc(b.category)}">
     <header><span class="bm-ic">${b.icon}</span><div><h3>${esc(b.name)}</h3><p>${esc(t(b.category))} · ${esc(b.desc)}</p></div></header>
     <div class="bm-bars">${rowsHtml(b.scores, M)}</div>
-    <footer>${esc(t('Winner'))}: <b>${esc(M[b.winner].name)}</b>
-      · <a href="${esc(b.dataset)}" target="_blank" rel="noopener">dataset</a></footer>
+    <footer>${esc(t('Winner'))}: <b>${esc((b.winners || [b.winner]).map(id => M[id].name).join(' · '))}</b>${b.dataset && b.dataset !== '#' ? ` · <a href="${esc(b.dataset)}" target="_blank" rel="noopener">dataset</a>` : ''}</footer>
   </article>`;
 }
 function speedBoard(d, M){
@@ -143,16 +142,6 @@ function filterTo(root, cat){
   });
 }
 
-function visionBanner(d){
-  const vp = d.visionPreview; if (!vp) return '';
-  return `<section class="bm-vision" style="border:1px solid #35507a;border-radius:18px;padding:18px;margin:16px 0;background:linear-gradient(135deg,rgba(53,80,122,.25),rgba(0,255,156,.08))">
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3 style="margin:0">👁 ${esc(vp.name)}</h3><span style="background:#2b3550;color:#b9ccff;border-radius:6px;padding:2px 8px;font-size:.78rem">${esc(vp.tag)}</span></div>
-    <p style="margin:10px 0">${esc(vp.status)}</p>
-    ${vp.categories ? `<table style="border-collapse:collapse;margin:10px 0">${vp.categories.map(c=>`<tr><td style="padding:6px 14px 6px 0">${esc(c.name)}</td><td style="padding:6px 14px">${c.passed}/${c.tasks}</td><td style="padding:6px 0"><b>${c.score}%</b></td></tr>`).join('')}<tr><td style="padding:6px 14px 6px 0"><b>Total</b></td><td style="padding:6px 14px"><b>${vp.total.passed}/${vp.total.tasks}</b></td><td style="padding:6px 0"><b>${vp.total.score}%</b></td></tr></table>` : ''}
-    <ul style="margin:6px 0;padding-inline-start:20px">${vp.focus.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>
-    ${vp.publicComparison ? `<h4 style="margin:14px 0 6px">Public comparison (directional)</h4><p style="margin:4px 0">${esc(vp.publicComparison.note)}</p><ol style="margin:6px 0;padding-inline-start:20px">${vp.publicComparison.ranking.map(r=>`<li>${esc(r)}</li>`).join('')}</ol><table style="border-collapse:collapse;margin:8px 0">${vp.publicComparison.scores.map(x=>`<tr><td style="padding:5px 14px 5px 0">${esc(x.model)}</td><td style="padding:5px 14px"><b>${esc(x.mmluPro != null ? x.mmluPro + '% MMLU-Pro' : x.ownTasks)}</b></td><td style="padding:5px 0;opacity:.75">${esc(x.source)}</td></tr>`).join('')}</table>` : ''}
-    <p style="opacity:.75;font-size:.86rem;margin:8px 0 0">${esc(vp.method)}</p></section>`;
-}
 async function render(el, opts = {}){
   if (!el) return;
   el.innerHTML = `<div class="bm-loading">${esc(t('Loading benchmarks…'))}</div>`;
@@ -169,10 +158,9 @@ async function render(el, opts = {}){
       </div>
       <div class="bm-hi">${(d.highlights || []).map(h => `<article><span>${esc(t(h.label))}</span><b>${esc(h.value)}</b><small dir="auto">${esc(t(h.sub) === h.sub ? h.sub : t(h.sub))}</small></article>`).join('')}</div>
     </div>
-    ${visionBanner(d)}
     <div class="bm-filters" role="tablist">${cats.map((c, i) => `<button type="button" role="tab" data-cat="${esc(c)}" class="${i === 0 ? 'on' : ''}">${esc(t(c))}</button>`).join('')}</div>
     ${speedBoard(d, M)}
-    <section data-cat-wrap="h2h"><div class="bm-sec-h"><h3>${esc(t('Head-to-head'))}</h3><small>${esc(t('Published competitor scores'))}</small></div>
+    <section data-cat-wrap="h2h"><div class="bm-sec-h"><h3>${esc(t('Head-to-head'))}</h3><small>${esc(t('Same 16 tasks, measured live'))}</small></div>
       <div class="bm-grid">${d.benchmarks.map(b => benchCard(b, M)).join('')}</div></section>
     ${extraGrid(d.extra)}
     ${podium(d, M)}

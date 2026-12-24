@@ -1098,38 +1098,65 @@
           if (!messages.some(m => m.id === j.message.id)) { messages.push(j.message); appendMessage(j.message); }
         } catch (e) { alert(e.message); }
       };
-      /* voice message */
+      /* voice message: tap 🎤 to record (no time limit), tap ⏹ to stop + send */
       b.querySelector('#entMic').onclick = async () => {
         const btn = b.querySelector('#entMic');
-        if (recording) { recording.rec.stop(); return; }
+        if (recording) { if (recording.rec.state !== 'inactive') recording.rec.stop(); return; }
+        if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+          alert('Voice recording is not supported in this browser.'); return;
+        }
         let stream;
         try {
           stream = await navigator.mediaDevices.getUserMedia({
             audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
           });
         } catch { alert('Microphone blocked. Allow microphone access for voice messages.'); return; }
+        const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/ogg']
+          .find(t => { try { return MediaRecorder.isTypeSupported(t); } catch { return false; } });
+        let rec;
+        try { rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined); }
+        catch { stream.getTracks().forEach(t => t.stop()); alert('Voice recording is not supported in this browser.'); return; }
         const chunks = [], started = Date.now();
-        const rec = new MediaRecorder(stream);
         recording = { rec, stream };
         btn.textContent = '⏹'; btn.classList.add('ent-rec');
-        rec.ondataavailable = e => chunks.push(e.data);
+        btn.title = 'Stop and send voice message';
+        const tick = () => {
+          if (!recording || recording.rec !== rec) return;
+          const sec = Math.floor((Date.now() - started) / 1000);
+          btn.title = `Recording ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} — tap to stop and send`;
+          recording.timer = setTimeout(tick, 500);
+        };
+        tick();
+        rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+        rec.onerror = () => { try { if (rec.state !== 'inactive') rec.stop(); } catch {} };
         rec.onstop = async () => {
-          const duration = Math.round((Date.now() - started) / 1000);
+          clearTimeout(recording?.timer);
+          const duration = Math.max(1, Math.round((Date.now() - started) / 1000));
           stream.getTracks().forEach(t => t.stop());
-          recording = null; btn.textContent = '🎤'; btn.classList.remove('ent-rec');
-          const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+          recording = null; btn.textContent = '🎤'; btn.classList.remove('ent-rec'); btn.title = 'Voice message';
+          // Strip codec params (audio/webm;codecs=opus -> audio/webm): some
+          // servers/players reject data URLs carrying them.
+          const type = (rec.mimeType || mimeType || 'audio/webm').split(';')[0].trim() || 'audio/webm';
+          const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : type.includes('mpeg') ? 'mp3' : 'webm';
+          const blob = new Blob(chunks, { type });
+          if (!blob.size) { alert('Recording was empty — try again.'); return; }
           if (blob.size > 50 * 1024 * 1024) { alert('Voice message too large (max 50MB)'); return; }
-          const dataUrl = await new Promise(res => {
-            const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob);
-          });
+          let dataUrl;
+          try {
+            dataUrl = await new Promise((res, rej) => {
+              const r = new FileReader();
+              r.onload = () => res(r.result); r.onerror = () => rej(r.error || new Error('read failed'));
+              r.readAsDataURL(blob);
+            });
+          } catch { alert('Could not read the recording — try again.'); return; }
           try {
             const j = await api('/api/enterprise/message', {
-              room, text: '', attachment: { name: 'voice.webm', dataUrl, duration },
+              room, text: '', attachment: { name: 'voice.' + ext, dataUrl, duration },
             });
             if (!messages.some(m => m.id === j.message.id)) { messages.push(j.message); appendMessage(j.message); }
           } catch (e) { alert(e.message); }
         };
-        rec.start(); // no recording time limit — tap ⏹ to stop and send
+        rec.start(1000); // no recording time limit — tap ⏹ to stop and send
       };
       /* poll + schedule panels */
       const panel = b.querySelector('#entPanel');
@@ -1287,11 +1314,66 @@
     return `<span class="ent-ticks ${blue ? 'blue' : ''}" title="Seen by ${readCount}/${others.length}">✓✓</span>`;
   }
   const fmtSize = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  const fmtDur = sec => {
+    sec = Math.max(0, Math.round(Number(sec) || 0));
+    return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  };
+  /* Voice-note player: ▶ play / ⏸ pause / ⏹ stop + seek bar. One at a time. */
+  function wireVoicePlayers(root) {
+    root.querySelectorAll('[data-voice-note]').forEach(note => {
+      if (note.dataset.wired) return; note.dataset.wired = '1';
+      const audio = note.querySelector('audio');
+      const playBtn = note.querySelector('[data-voice-play]');
+      const stopBtn = note.querySelector('[data-voice-stop]');
+      const seek = note.querySelector('[data-voice-seek]');
+      const timeEl = note.querySelector('[data-voice-time]');
+      const known = Number(audio.dataset.duration) || 0;
+      const total = () => (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : known);
+      const paint = () => {
+        const t = total();
+        timeEl.textContent = fmtDur(audio.currentTime || 0) + (t ? ' / ' + fmtDur(t) : '');
+        if (document.activeElement !== seek) seek.value = t ? Math.round(audio.currentTime / t * 1000) : 0;
+        playBtn.textContent = audio.paused ? '▶' : '⏸';
+        playBtn.title = audio.paused ? 'Play voice message' : 'Pause voice message';
+        note.classList.toggle('playing', !audio.paused);
+      };
+      playBtn.onclick = async () => {
+        if (audio.paused) {
+          document.querySelectorAll('[data-voice-note] audio').forEach(x => { if (x !== audio) x.pause(); });
+          try { await audio.play(); } catch { alert('Could not play this voice message.'); }
+        } else audio.pause();
+        paint();
+      };
+      stopBtn.onclick = () => { audio.pause(); try { audio.currentTime = 0; } catch {} paint(); };
+      seek.oninput = () => { const t = total(); if (t) { try { audio.currentTime = seek.value / 1000 * t; } catch {} } paint(); };
+      audio.addEventListener('timeupdate', paint);
+      audio.addEventListener('loadedmetadata', () => {
+        // Recorded WebM often reports Infinity duration; force the browser to
+        // compute the real length so the seek bar works.
+        if (!Number.isFinite(audio.duration)) {
+          const fix = () => { audio.removeEventListener('timeupdate', fix); try { audio.currentTime = 0; } catch {} paint(); };
+          audio.addEventListener('timeupdate', fix);
+          try { audio.currentTime = 1e7; } catch {}
+        }
+        paint();
+      });
+      audio.addEventListener('play', paint);
+      audio.addEventListener('pause', paint);
+      audio.addEventListener('ended', () => { try { audio.currentTime = 0; } catch {} paint(); });
+      paint();
+    });
+  }
   function attachmentHtml(m) {
     const a = m.attachment;
     if (!a) return '';
     if (a.kind === 'image') return `<a class="ent-imgwrap" href="${a.dataUrl}" download="${esc(a.name)}" title="${esc(a.name)}"><img class="ent-img" src="${a.dataUrl}" alt="${esc(a.name)}"></a>`;
-    if (a.kind === 'audio') return `<div class="ent-voice-note">🎤<audio controls preload="metadata" src="${a.dataUrl}"></audio>${a.duration ? `<small>${a.duration}s</small>` : ''}</div>`;
+    if (a.kind === 'audio') return `<div class="ent-voice-note" data-voice-note>
+      <button class="ent-voice-play" data-voice-play title="Play voice message" aria-label="Play voice message">▶</button>
+      <button class="ent-voice-stop" data-voice-stop title="Stop" aria-label="Stop voice message">⏹</button>
+      <input class="ent-voice-seek" data-voice-seek type="range" min="0" max="1000" value="0" aria-label="Seek">
+      <small data-voice-time>${a.duration ? fmtDur(a.duration) : '0:00'}</small>
+      <audio preload="metadata" src="${a.dataUrl}" data-duration="${a.duration || 0}"></audio>
+    </div>`;
     return `<a class="ent-file" href="${a.dataUrl}" download="${esc(a.name)}">📎 <span><b>${esc(a.name)}</b><small>${fmtSize(a.size)} · tap to download</small></span></a>`;
   }
   function specialHtml(m) {
@@ -1396,6 +1478,7 @@
     });
   }
   function wireMessages(box) {
+    wireVoicePlayers(box);
     box.querySelectorAll('[data-contact-dm]').forEach(x => x.onclick = () => openRoom('dm:' + x.dataset.contactDm));
     box.querySelectorAll('.ent-msg').forEach(el => {
       const m = messages.find(x => x.id === el.dataset.id);
@@ -1432,6 +1515,7 @@
               ${attachmentHtml(r)}${specialHtml(r)}
               <button class="ent-white" id="entVoClose">Close</button></div>`;
             p.querySelector('#entVoClose').onclick = () => { p.hidden = true; renderMessages(false); };
+            wireVoicePlayers(p);
             p.querySelectorAll('[data-contact-dm]').forEach(x => x.onclick = () => { p.hidden = true; openRoom('dm:' + x.dataset.contactDm); });
             Object.assign(m, { viewOnceOpened: true, locked: false, text: '', attachment: null, location: null, sticker: null, contact: null });
           }

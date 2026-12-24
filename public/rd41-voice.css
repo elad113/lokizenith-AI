@@ -52,3 +52,8 @@ html.rd41 .msg.bot .followup-chips>*>svg,html.rd41 .msg.bot .followup-chips>*::a
 html.rd41 .msg.bot .followup-chips>.followup-chip>.rdi-w{display:none!important}
 html.rd41 .msg.bot .followup-chips>.followup-chip::after{margin-inline-start:auto!important}
 html.rd41 .msg.bot .followup-chips>.followup-chip>:not(.rdi-w){flex:1 1 auto!important;text-align:start!important;max-width:none!important}
+
+/* live interim transcript + recognition meta */
+.rdv-preview{flex-basis:100%;font-size:13px;line-height:1.45;color:#c8c8c8;opacity:.92;padding:2px 6px 0;min-height:0;white-space:pre-wrap;word-break:break-word}
+.rdv-preview:empty{display:none}
+.rdv-tr-meta{font-size:11px;color:#8a8a8a;margin-top:4px}

@@ -337,7 +337,7 @@ function usageLine(){
 }
 const PROF_SV = d => '<svg class="rd-prof-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
 const PROF_IC = {
-  'Profile & plan': PROF_SV('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.9-3.6 3.8-5.6 7.5-5.6s6.6 2 7.5 5.6"/>'),
+  'Enterprise': PROF_SV('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.9-3.6 3.8-5.6 7.5-5.6s6.6 2 7.5 5.6"/>'),
   'Settings': PROF_SV('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M4.2 7.5l2.1 1.2M17.7 15.3l2.1 1.2M4.2 16.5l2.1-1.2M17.7 8.7l2.1-1.2"/><circle cx="12" cy="12" r="7"/>'),
   'Notifications': PROF_SV('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),
   'Plans & upgrade': PROF_SV('<path d="M6 4h12l3 5-9 11L3 9z"/><path d="M3 9h18M9.5 4 8 9l4 11 4-11-1.5-5"/>'),
@@ -351,7 +351,7 @@ function renderProf(){
   const u = user() || {};
   const plan = ($('#userTopPlanTag')?.textContent || u.plan || 'Free').trim();
   const items = [
-    ['Profile & plan', () => $('#userTopChip')?.click()],
+    ['Enterprise', () => window.LZEnterprise?.open()],
     ['Settings', () => $('#openSettings')?.click()],
     ['Notifications', () => $('#notifBtn')?.click()],
     ['Plans & upgrade', () => $('#benchesBtn')?.click()],

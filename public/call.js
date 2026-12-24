@@ -308,23 +308,30 @@ function ensureCtx(){
 const WORKLET = `class Tap extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}registerProcessor('lz-tap',Tap)`;
 async function startMic(){
   const ctx = ensureCtx();
-  C.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+  try { C.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000, voiceIsolation: true } }); }
+  catch(_e) { C.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
+  fetch('/api/voice/stt/warm').catch(() => {}); // warm provider connections before first utterance
   C.track = C.stream.getAudioTracks()[0];
   C.src = ctx.createMediaStreamSource(C.stream);
-  C.micAn = ctx.createAnalyser(); C.micAn.fftSize = 1024; C.micAn.smoothingTimeConstant = 0.2;
-  C.src.connect(C.micAn);
+  C.micAn = ctx.createAnalyser(); C.micAn.fftSize = 2048; C.micAn.smoothingTimeConstant = 0.15;
+  // noise cleanup: rumble high-pass -> presence lift -> gentle compression
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 75; hp.Q.value = 0.7;
+  const presence = ctx.createBiquadFilter(); presence.type = 'peaking'; presence.frequency.value = 2800; presence.Q.value = 0.8; presence.gain.value = 2.5;
+  const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -24; comp.knee.value = 18; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.18;
+  C.clean = comp;
+  C.src.connect(hp); hp.connect(presence); presence.connect(comp); comp.connect(C.micAn);
   C.sampleRate = ctx.sampleRate;
   try {
     const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
     await ctx.audioWorklet.addModule(url);
     C.node = new AudioWorkletNode(ctx, 'lz-tap');
     C.node.port.onmessage = (e) => onPcm(e.data);
-    C.src.connect(C.node);
+    (C.clean || C.src).connect(C.node);
     const sink = ctx.createGain(); sink.gain.value = 0; C.node.connect(sink); sink.connect(ctx.destination);
   } catch (_e) {
     const sp = ctx.createScriptProcessor(2048, 1, 1);
     sp.onaudioprocess = (e) => onPcm(new Float32Array(e.inputBuffer.getChannelData(0)));
-    C.src.connect(sp); const sink = ctx.createGain(); sink.gain.value = 0; sp.connect(sink); sink.connect(ctx.destination);
+    (C.clean || C.src).connect(sp); const sink = ctx.createGain(); sink.gain.value = 0; sp.connect(sink); sink.connect(ctx.destination);
     C.node = sp;
   }
 }
@@ -341,13 +348,30 @@ function rms(an){
   let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
   return Math.sqrt(s / buf.length);
 }
+/* speech-band ratio: human voice energy sits ~300-3400 Hz; fans/traffic/keyboard
+   noise is mostly outside it, so a low ratio means background noise, not speech */
+const _freqBuf = new Uint8Array(1024);
+function speechBandRatio(an){
+  try {
+    an.getByteFrequencyData(_freqBuf);
+    const binHz = (C.sampleRate || 48000) / an.fftSize;
+    let band = 0, total = 0;
+    for (let i = 1; i < _freqBuf.length; i++){
+      const e = _freqBuf[i] * _freqBuf[i]; total += e;
+      const hz = i * binHz; if (hz >= 280 && hz <= 3600) band += e;
+    }
+    return total ? band / total : 0;
+  } catch(_){ return 1; }
+}
 
 /* ---------------- VAD loop ---------------- */
 function loop(now){
   if (!C.open) return;
   C.raf = requestAnimationFrame(loop);
   const dt = C.lastFrameAt ? Math.min(100, now - C.lastFrameAt) : 16; C.lastFrameAt = now;
-  const mic = C.micAn && !C.muted ? rms(C.micAn) : 0;
+  const micRaw = C.micAn && !C.muted ? rms(C.micAn) : 0;
+  const band = C.micAn && !C.muted && micRaw > 0.004 ? speechBandRatio(C.micAn) : 1;
+  const mic = micRaw * (band < 0.32 ? 0.35 : band < 0.45 ? 0.7 : 1); // discount non-speech noise
   const out = C.outAn ? rms(C.outAn) : 0;
   C.micLevel += (mic - C.micLevel) * 0.35;
   C.outLevel += (out - C.outLevel) * 0.3;
@@ -361,7 +385,7 @@ function loop(now){
   const keepThr = Math.max(C.floor * 2, 0.008);
   if (!C.capture){
     if (mic > startThr) C.speechFrames += dt; else C.speechFrames = Math.max(0, C.speechFrames - dt * 1.5);
-    const need = echoRisk ? 170 : 90; // stricter during playback to ignore echo
+    const need = echoRisk ? 150 : 70; // stricter during playback to ignore echo
     if (C.speechFrames >= need && (C.phase === 'listening' || C.phase === 'speaking' || C.phase === 'thinking' || C.phase === 'transcribing')){
       // A short pause (< 1.4 s) before the answer started is the same sentence, not a new turn: merge it.
       const merge = (C.phase === 'transcribing' || C.phase === 'thinking') && !C.firstAudioAt && C.lastUtter && performance.now() - C.lastUtter.at < 1400;
@@ -371,7 +395,7 @@ function loop(now){
   } else {
     if (mic > keepThr) C.silenceMs = 0; else C.silenceMs += dt;
     const spoken = performance.now() - C.utterStart;
-    const endAfter = spoken > 2500 ? 650 : 800; // end of turn after a natural pause
+    const endAfter = spoken > 2500 ? 460 : 600; // end of turn after a natural pause (fast reply)
     if (C.silenceMs >= endAfter) endUtterance(false);
   }
 }
@@ -423,7 +447,7 @@ async function transcribeAndRespond(wav){
   setPhase('transcribing');
   let text = '', lang = '';
   try {
-    const sttCtl = new AbortController(); const sttTimer = setTimeout(() => sttCtl.abort(), 9000);
+    const sttCtl = new AbortController(); const sttTimer = setTimeout(() => sttCtl.abort(), 6500);
     const r = await fetch('/api/voice/stt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ audio: b64(wav), mime: 'audio/wav', ui: C.uiLang, prev: C.langHist.slice(-3), lock: C.langLock }), signal: sttCtl.signal }).then(r => r.json()).catch(() => ({ ok: false }));
     clearTimeout(sttTimer);
     text = (r.text || '').trim(); lang = r.lang || '';
@@ -464,7 +488,7 @@ async function respond(text, my){
   const ctrl = new AbortController(); C.abort = ctrl;
   // filler only when the answer is slow (> 0.8 s to first audio)
   clearTimeout(C.fillerTimer);
-  C.fillerTimer = setTimeout(() => { if (my === C.turn && !C.firstAudioAt && C.phase === 'thinking') playFiller(my); }, 800);
+  C.fillerTimer = setTimeout(() => { if (my === C.turn && !C.firstAudioAt && C.phase === 'thinking') playFiller(my); }, 550);
   const msgs = [{ role: 'system', content: sysPrompt() }, ...C.history];
   let full = '';
   C.dbg = C.dbg || []; const tStart = performance.now(); let gotFirst = false;
@@ -510,7 +534,7 @@ function pushSentences(full, final, my){
     enqueue(m[0].trim(), my); C.cut += m[0].length; rest = text.slice(C.cut);
   }
   // first audio fast: flush the opening clause at a comma once it is long enough
-  if (!final && C.cut === 0 && rest.length > 48){ const i = rest.indexOf(', ', 24); if (i > 0 && i < 110){ enqueue(rest.slice(0, i + 1).trim(), my); C.cut += i + 1; rest = text.slice(C.cut); } }
+  if (!final && C.cut === 0 && rest.length > 34){ const i = rest.indexOf(', ', 18); if (i > 0 && i < 110){ enqueue(rest.slice(0, i + 1).trim(), my); C.cut += i + 1; rest = text.slice(C.cut); } }
   if (!final && rest.length > 140){ const i = rest.lastIndexOf(', '); if (i > 40){ enqueue(rest.slice(0, i + 1).trim(), my); C.cut += i + 1; rest = text.slice(C.cut); } }
   if (final && rest.trim()){ enqueue(rest.trim(), my); C.cut = text.length; }
   if (final) maybeFinish(my);

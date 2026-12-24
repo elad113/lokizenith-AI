@@ -1,0 +1,21 @@
+#lzEnt{position:fixed;inset:0;z-index:9999;background:#030305;color:#fff;display:none;overflow:auto;font-family:Georgia,'Times New Roman',serif}
+#lzEnt.open{display:block}#lzEnt canvas{position:fixed;inset:0;pointer-events:none}
+.ent-box{position:relative;z-index:2;max-width:900px;margin:0 auto;padding:70px 24px 90px;text-align:center}
+.ent-box h1{font-size:clamp(44px,8vw,96px);line-height:.95;font-weight:500;letter-spacing:-.04em;margin:20px 0 34px;text-shadow:0 0 35px #ffffff55}
+.ent-sub{font-size:20px}.ent-actions{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin:26px 0}
+.ent-white{background:#fff;color:#050505;border:0;border-radius:999px;padding:16px 42px;font-size:19px;font-weight:700;cursor:pointer;transition:.25s}
+.ent-white:hover{transform:translateY(-3px) scale(1.03);box-shadow:0 0 35px #ffffff88}
+.ent-ghost{background:transparent;color:#fff;border:1px solid #ffffff66;border-radius:999px;padding:14px 34px;cursor:pointer}
+.ent-x{position:fixed;top:20px;right:24px;z-index:3;background:none;border:0;color:#fff;font-size:42px;cursor:pointer}
+.ent-form{display:grid;gap:14px;max-width:560px;margin:24px auto}
+.ent-form input,.ent-form textarea,.ent-code-input{background:#ffffff12;color:#fff;border:1px solid #ffffff44;border-radius:18px;padding:17px 20px;font-size:18px;backdrop-filter:blur(8px)}
+.ent-code-input{font-size:clamp(44px,9vw,92px);text-align:center;letter-spacing:.22em;text-transform:uppercase;width:min(680px,92vw);display:block;margin:30px auto}
+.ent-bigcode{font-size:clamp(58px,12vw,128px);letter-spacing:.18em;font-weight:700;text-shadow:0 0 45px #fff}
+.ent-members,.ent-shared{max-width:700px;margin:36px auto;text-align:left;background:#ffffff0d;border:1px solid #ffffff22;border-radius:26px;padding:24px;backdrop-filter:blur(10px)}
+.ent-member{display:flex;align-items:center;gap:13px;padding:11px 0;border-bottom:1px solid #ffffff18}
+.ent-member>span{width:42px;height:42px;border-radius:50%;background:#fff;color:#000;display:grid;place-items:center;font-weight:800}
+.ent-member b{flex:1}.ent-member small{color:#ddd}.ent-member button{background:#fff;border:0;border-radius:999px;padding:8px 16px;cursor:pointer}
+.ent-pop{position:fixed;inset:0;z-index:5;background:#000a;display:grid;place-items:center}
+.ent-pop>div{background:#111;border:1px solid #ffffff44;border-radius:30px;padding:42px;text-align:center;box-shadow:0 0 60px #ffffff33}
+.ent-pop button{margin:8px}.ent-err{color:#ffb4b4;min-height:24px}
+@media(prefers-reduced-motion:reduce){.ent-white{transition:none}}

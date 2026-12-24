@@ -32,13 +32,21 @@ function ui(mode){
 async function start(){
   if (st) return;
   if (!navigator.mediaDevices || !window.MediaRecorder){ (window.toast || alert)('Voice recording is not supported in this browser'); return; }
-  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch (e) { (window.toast || alert)('Microphone permission is needed to record'); return; }
-  const ctx = new (window.AudioContext || window.webkitAudioContext)(); const src = ctx.createMediaStreamSource(stream); const an = ctx.createAnalyser(); an.fftSize = 1024; src.connect(an);
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000, voiceIsolation: true } }); } catch (e) { try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); } catch (e2) { (window.toast || alert)('Microphone permission is needed to record'); return; } }
+  const ctx = new (window.AudioContext || window.webkitAudioContext)(); const src = ctx.createMediaStreamSource(stream); const an = ctx.createAnalyser(); an.fftSize = 1024;
+  // noise cleanup chain: rumble high-pass -> presence -> compressor -> recorder
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 75; hp.Q.value = 0.7;
+  const presence = ctx.createBiquadFilter(); presence.type = 'peaking'; presence.frequency.value = 2800; presence.Q.value = 0.8; presence.gain.value = 2.5;
+  const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -24; comp.knee.value = 18; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.18;
+  const dest = ctx.createMediaStreamDestination();
+  src.connect(hp); hp.connect(presence); presence.connect(comp); comp.connect(an); comp.connect(dest);
+  stream = dest.stream;
   const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
   const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined); const chunks = []; rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); }; rec.start(250);
   st = { stream, rec, chunks, ctx, an, t0: performance.now(), levels: [], raf: 0 };
   const u = ui('rec');
-  u.innerHTML = '<button type="button" class="rdv-btn rdv-cancel" aria-label="Delete recording" title="Delete">' + ICON.trash + '</button><span class="rdv-dot"></span><div class="rdv-live" aria-label="Recording"></div><span class="rdv-time">0:00</span><button type="button" class="rdv-btn rdv-stop" aria-label="Stop recording" title="Stop">' + ICON.stop + '</button>';
+  u.innerHTML = '<button type="button" class="rdv-btn rdv-cancel" aria-label="Delete recording" title="Delete">' + ICON.trash + '</button><span class="rdv-dot"></span><div class="rdv-live" aria-label="Recording"></div><span class="rdv-time">0:00</span><button type="button" class="rdv-btn rdv-stop" aria-label="Stop recording" title="Stop">' + ICON.stop + '</button><div class="rdv-preview" dir="auto" aria-live="polite"></div>';
+  startPreview(u);
   const live = $('.rdv-live', u); const N = Math.max(24, Math.floor((live.clientWidth || 300) / 5)); live.innerHTML = '<i></i>'.repeat(N); const bars = [...live.children];
   const buf = new Uint8Array(an.fftSize); let hist = new Array(N).fill(0.04), last = 0;
   const tick = (t) => { if (!st) return; an.getByteTimeDomainData(buf); let sum = 0; for (let i = 0; i < buf.length; i++){ const v = (buf[i] - 128) / 128; sum += v * v; } const lvl = Math.min(1, Math.sqrt(sum / buf.length) * 3.2); if (t - last > 70){ last = t; hist.push(Math.max(0.05, lvl)); hist.shift(); st.levels.push(lvl); bars.forEach((b, i) => { b.style.height = Math.round(6 + hist[i] * 30) + 'px'; }); $('.rdv-time', u).textContent = fmt((performance.now() - st.t0) / 1000); } st.raf = requestAnimationFrame(tick); };
@@ -46,13 +54,35 @@ async function start(){
   $('.rdv-cancel', u).onclick = () => cancel();
   $('.rdv-stop', u).onclick = () => stop();
 }
-function teardown(){ if (!st) return; cancelAnimationFrame(st.raf); try { st.stream.getTracks().forEach(t => t.stop()); } catch {} try { st.ctx.close(); } catch {} }
+function teardown(){ if (!st) return; cancelAnimationFrame(st.raf); stopPreview(); try { st.stream.getTracks().forEach(t => t.stop()); } catch {} try { st.ctx.close(); } catch {} }
+/* instant interim words while recording (browser recogniser); server transcript stays authoritative */
+let previewRec = null, previewText = '';
+function startPreview(u){
+  previewText = '';
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return;
+  try {
+    previewRec = new SR();
+    previewRec.continuous = true; previewRec.interimResults = true; previewRec.maxAlternatives = 1;
+    previewRec.lang = (document.documentElement.lang || '').startsWith('he') ? 'he-IL' : (navigator.language || 'en-US');
+    previewRec.onresult = (e) => {
+      let fin = '', inter = '';
+      for (const r of e.results) { if (r.isFinal) fin += r[0].transcript; else inter += r[0].transcript; }
+      previewText = (fin + inter).trim();
+      const el = $('.rdv-preview', u); if (el) el.textContent = previewText;
+    };
+    previewRec.onerror = () => {};
+    previewRec.onend = () => { if (st && previewRec) { try { previewRec.start(); } catch {} } };
+    previewRec.start();
+  } catch { previewRec = null; }
+}
+function stopPreview(){ const r = previewRec; previewRec = null; if (r) { r.onend = null; try { r.stop(); } catch {} } }
 function cancel(){ if (st){ try { st.rec.onstop = null; st.rec.stop(); } catch {} teardown(); } st = null; clip = null; ui(null); }
 let clip = null; // {blob, url, dur, peaks, mime}
 function peaksOf(levels, n){ const out = []; if (!levels.length) return new Array(n).fill(0.2); for (let i = 0; i < n; i++){ const a = Math.floor(i * levels.length / n), b = Math.max(a + 1, Math.floor((i + 1) * levels.length / n)); let m = 0; for (let k = a; k < b; k++) m = Math.max(m, levels[k] || 0); out.push(Math.max(0.12, Math.min(1, m))); } return out; }
 function stop(){
   if (!st) return; const s = st;
-  s.rec.onstop = () => { teardown(); const mime = (s.rec.mimeType || 'audio/webm'); const blob = new Blob(s.chunks, { type: mime }); const dur = (performance.now() - s.t0) / 1000; clip = { blob, url: URL.createObjectURL(blob), dur, peaks: peaksOf(s.levels, 36), mime }; st = null; ready(); };
+  s.rec.onstop = () => { teardown(); const mime = (s.rec.mimeType || 'audio/webm'); const blob = new Blob(s.chunks, { type: mime }); const dur = (performance.now() - s.t0) / 1000; clip = { blob, url: URL.createObjectURL(blob), dur, peaks: peaksOf(s.levels, 36), mime, preview: previewText }; st = null; ready(); };
   try { s.rec.stop(); } catch { st = null; ui(null); }
 }
 function waveHtml(peaks){ return peaks.map(p => '<i style="height:' + Math.round(14 + p * 86) + '%"></i>').join(''); }
@@ -77,12 +107,19 @@ function ready(){
 const toB64 = (blob) => new Promise(res => { const r = new FileReader(); r.onload = () => res(String(r.result || '').split(',')[1] || ''); r.onerror = () => res(''); r.readAsDataURL(blob); });
 async function send(){
   if (!clip) return; const c = clip; const u = ui('sending'); if (u) u.innerHTML = '<div class="rdv-clip busy"><span class="rdv-spin"></span><span>Understanding your voice message…</span></div>';
-  let text = '';
-  try { const b64 = await toB64(c.blob); const r = await fetch('/api/transcribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ audio: b64, mime: c.mime.split(';')[0], hint: (document.documentElement.lang || '').startsWith('he') ? 'Hebrew' : '' }) }); if (r.ok){ const j = await r.json(); text = String((j && j.text) || '').trim(); } } catch {}
+  let text = '', meta = null;
+  try {
+    const b64 = await toB64(c.blob);
+    const he = (document.documentElement.lang || '').startsWith('he');
+    const r = await fetch('/api/voice/stt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ audio: b64, mime: c.mime.split(';')[0], ui: he ? 'he' : 'en', prev: he ? ['he'] : [] }) });
+    if (r.ok){ const j = await r.json(); text = String((j && j.text) || '').trim(); meta = j; }
+    if (!text) { const r2 = await fetch('/api/transcribe', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ audio: b64, mime: c.mime.split(';')[0], hint: he ? 'Hebrew' : '' }) }); if (r2.ok){ const j2 = await r2.json(); text = String((j2 && j2.text) || '').trim(); meta = j2; } }
+  } catch {}
+  if (!text && c.preview) text = c.preview;
   if (!text) text = '(The voice message had no clear speech.)';
   const content = MARK + text;
   const key = hash(content);
-  await put(key, { blob: c.blob, dur: c.dur, peaks: c.peaks, mime: c.mime, text });
+  await put(key, { blob: c.blob, dur: c.dur, peaks: c.peaks, mime: c.mime, text, lang: meta && meta.lang, provider: meta && meta.provider, ms: meta && meta.ms });
   clip = null; ui(null);
   const sendText = window.App && window.App.sendText;
   if (sendText) sendText(content); else { const ta = $('#prompt'); ta.value = content; form().requestSubmit(); }
@@ -100,6 +137,7 @@ async function decorate(el){
   const box = document.createElement('div'); box.className = 'rdv-msg';
   box.innerHTML = '<button type="button" class="rdv-play" aria-label="Play">' + ICON.play + '</button><div class="rdv-body"><div class="rdv-wave">' + waveHtml(peaks) + '</div><div class="rdv-meta"><span class="rdv-dur">' + fmt(dur) + '</span><span class="rdv-tag">' + ICON.mic + ' Voice message</span></div></div>' + '<details class="rdv-tr"><summary>Transcript</summary><div dir="auto"></div></details>';
   $('.rdv-tr div', box).textContent = text;
+  if (data && (data.lang || data.ms)) { const m = document.createElement('div'); m.className = 'rdv-tr-meta'; m.textContent = [data.lang, data.ms ? (data.ms / 1000).toFixed(1) + 's' : ''].filter(Boolean).join(' · '); $('.rdv-tr', box).appendChild(m); }
   bubble.innerHTML = ''; bubble.appendChild(box); bubble.classList.add('rdv-bubble');
   if (data && data.blob){ let u = urlCache.get(key); if (!u){ u = URL.createObjectURL(data.blob); urlCache.set(key, u); } player(box, u, dur); }
   else { const b = $('.rdv-play', box); b.disabled = true; b.title = 'Audio is stored only on the device that recorded it'; }

@@ -1,5 +1,8 @@
-/* Lokizenith Enterprise v2 — shared brain, mandatory skill, group + DM chat,
-   /ai in chat, live voice room. Black interactive design, white buttons. */
+/* Lokizenith Enterprise v7 org tools: ack announcements, approvals,
+   on-call incidents, directory, knowledge base. WhatsApp-style group + DM chat: shared brain,
+   mandatory skill, /ai, live voice, mentions, starred, forward, threads,
+   disappearing, status, mute, activity, location, stickers, contact cards,
+   view-once messages, archived chats. Black + white. */
 (() => {
   let ent = null, view = 'home', pending = null;
   let stars = [], raf = 0, mx = -999, my = -999;
@@ -7,6 +10,10 @@
   let typingUsers = new Map(), typingTimer = 0, lastTypingSent = 0;
   let sseAbort = null, pollTimer = 0;
   let searchResults = null, recording = null;
+  let starredList = null, threadMsgId = null;
+  let dirQ = '', kbQ = '', kbEditId = null;
+  let viewOnceNext = false, showArchived = false;
+  const STICKERS = ['😀','😂','🥰','😎','🤔','😴','🥳','😱','🙏','👍','👏','🔥','❤️','💯','🎉','🚀','🐸','🦁','🍕','⚽','🎮','💡','⭐','🌈'];
   let voice = { joined: false, stream: null, peers: new Map(), muted: false, startedAt: 0, timer: 0, analysers: new Map() };
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -30,13 +37,60 @@
   const isOnline = u => (ent?.online || []).includes(u);
   const peerOf = () => room.startsWith('dm:') ? room.slice(3) : null;
   const memberOf = u => ent?.members.find(m => m.username === u);
+  const statusDot = m => m?.status === 'busy' ? 'busy' : m?.status === 'away' ? 'away' : isOnline(m?.username) ? 'on' : '';
+  const isMuted = r => (ent?.mutedRooms || []).includes(r);
+  const isArchived = r => (ent?.archivedRooms || []).includes(r);
+  const isStarred = id => (ent?.starredIds || []).includes(id);
+  const timerLabel = ms => !ms ? '' : ms >= 864e5 ? Math.round(ms / 864e5) + 'd' : ms >= 3600e3 ? Math.round(ms / 3600e3) + 'h' : Math.round(ms / 60000) + 'm';
+  const roomTimer = () => { const p = peerOf(); return p ? (ent?.roomTimers?.dms?.[p] || 0) : (ent?.roomTimers?.group || 0); };
+  const draftKey = r => 'lz.ent.draft.' + (ent?.code || '') + '.' + r;
+  const getDraft = r => { try { return localStorage.getItem(draftKey(r)) || ''; } catch { return ''; } };
+  const setDraft = (r, t) => { try { t ? localStorage.setItem(draftKey(r), t) : localStorage.removeItem(draftKey(r)); } catch {} };
+
+  /* Rich text: **bold**, *italic*, `code`, ```blocks```, clickable links,
+     @mentions highlighted. Escaped first — no HTML injection. */
+  function richText(text) {
+    const blocks = [];
+    let t = esc(text).replace(/```([\s\S]*?)```/g, (_, c) => { blocks.push(c); return '\u0001' + (blocks.length - 1) + '\u0002'; });
+    t = t.replace(/`([^`\n]+)`/g, '<code class="ent-code">$1</code>');
+    t = t.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+    t = t.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>');
+    t = t.replace(/(https?:\/\/[^\s<]+)/g, '<a class="ent-link" href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+    t = t.replace(/@([A-Za-z0-9_.-]+)/g, (whole, u) => {
+      const known = u.toLowerCase() === 'all' || u.toLowerCase() === 'everyone'
+        || (ent?.members || []).some(m => m.username.toLowerCase() === u.toLowerCase());
+      if (!known) return whole;
+      const meHit = u.toLowerCase() === 'all' || u.toLowerCase() === 'everyone' || u.toLowerCase() === (ent?.me || '').toLowerCase();
+      return `<span class="ent-mention ${meHit ? 'me' : ''}">@${u}</span>`;
+    });
+    t = t.replace(/\u0001(\d+)\u0002/g, (_, i) => '<pre class="ent-pre">' + blocks[+i] + '</pre>');
+    return t.replace(/\n/g, '<br>');
+  }
+
+  /* In-app toast + browser notification (when allowed and room not muted). */
+  function toast(title, body, openRoomName) {
+    const box = shell().querySelector('#entToasts');
+    if (box) {
+      const el = document.createElement('button');
+      el.className = 'ent-toast';
+      el.innerHTML = `<b>${esc(title)}</b><span>${esc(body)}</span>`;
+      el.onclick = () => { el.remove(); if (openRoomName) openRoom(openRoomName); };
+      box.appendChild(el);
+      setTimeout(() => el.classList.add('show'), 30);
+      setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 350); }, 5200);
+    }
+    try {
+      if ('Notification' in window && Notification.permission === 'granted' && document.hidden)
+        new Notification(title, { body });
+    } catch {}
+  }
 
   function shell() {
     let o = document.getElementById('lzEnt');
     if (o) return o;
     o = document.createElement('div');
     o.id = 'lzEnt';
-    o.innerHTML = '<canvas></canvas><button class="ent-x" aria-label="Close">×</button><div class="ent-box"></div><div class="ent-pop" hidden></div>';
+    o.innerHTML = '<canvas></canvas><button class="ent-x" aria-label="Close">×</button><div class="ent-box"></div><div class="ent-pop" hidden></div><div class="ent-toasts" id="entToasts"></div>';
     document.body.appendChild(o);
     o.querySelector('.ent-x').onclick = close;
     return o;
@@ -137,8 +191,13 @@
     else if (ev === 'members') { ent.members = d.members; ent.online = d.online || ent.online; softRender(); }
     else if (ev === 'voice') { ent.voice = d.voice; if (view === 'voice') renderVoiceTiles(); softRender(); }
     else if (ev === 'voice-signal') onVoiceSignal(d);
-    else if (ev === 'announcement') { ent.announcements.unshift(d); softRender(); }
+    else if (ev === 'announcement') { ent.announcements.unshift(d); softRender(); toast('📣 ' + ent.name, d.text, 'group'); }
+    else if (ev === 'mention') {
+      if (!isMuted(d.room)) toast('💬 Mentioned you · ' + ent.name, d.from + ': ' + d.text, d.room);
+      refreshEnt();
+    }
     else if (ev === 'enterprise') { refreshEnt(); }
+    else if (ev === 'org') { toast(d.icon + ' ' + d.title, d.body, null); refreshEnt(); }
     else if (ev === 'typing') {
       if (d.room === room && d.username !== ent.me) {
         typingUsers.set(d.username, { name: d.name, at: Date.now() });
@@ -147,6 +206,11 @@
         typingTimer = setTimeout(renderTyping, 2600);
       }
     } else if (ev === 'message') {
+      if (d.message.from !== ent.me && d.message.from !== 'ai' && !isMuted(d.room)
+          && (view !== 'chat' || d.room !== room)
+          && !(d.message.mentions || []).includes(ent.me))
+        toast(d.room === 'group' ? ent.name : d.message.name,
+          d.message.name + ': ' + (d.message.viewOnce ? '👁 View once message' : d.message.location ? '📍 Location' : d.message.sticker ? d.message.sticker + ' Sticker' : d.message.contact ? '👤 Contact card' : d.message.text || '📎 Attachment').slice(0, 120), d.room);
       if (d.room === room) {
         if (!messages.some(m => m.id === d.message.id)) { messages.push(d.message); appendMessage(d.message); }
         typingUsers.delete(d.message.from); renderTyping();
@@ -155,7 +219,13 @@
     } else if (ev === 'message-update') {
       if (d.room === room) {
         const i = messages.findIndex(m => m.id === d.message.id);
-        if (i >= 0) { messages[i] = d.message; renderMessages(false); }
+        if (i >= 0) {
+          const old = messages[i];
+          messages[i] = (d.message.locked && old.from === ent.me && !d.message.viewOnceOpened)
+            ? { ...d.message, text: old.text, attachment: old.attachment, location: old.location, sticker: old.sticker, contact: old.contact, locked: false }
+            : d.message;
+          renderMessages(false); if (threadMsgId === d.message.id) renderThread();
+        }
       }
     } else if (ev === 'read') {
       if (d.room === room) {
@@ -173,7 +243,7 @@
     }, 600);
   }
   function softRender() {
-    if (['home', 'members', 'brain', 'stats'].includes(view)) render();
+    if (['home', 'members', 'brain', 'stats', 'activity', 'announcements', 'approvals', 'incidents', 'directory', 'kb'].includes(view)) render();
     else if (view === 'voice') renderVoiceTiles();
     else if (view === 'chat') renderSidebar();
   }
@@ -188,28 +258,49 @@
       : `${ent.members.length} participants · ${ent.online.length} online`;
     const memberRow = m => {
       const last = ent.last?.dms?.[m.username];
+      const draft = m.username !== ent.me ? getDraft('dm:' + m.username) : '';
+      const statusBit = m.statusText ? ` · ${m.statusText}` : m.status && m.status !== 'online' ? ` · ${m.status}` : '';
       const sub = m.username === ent.me
-        ? `@${m.username} · ${m.role} · you`
+        ? `@${m.username} · ${m.role} · you${statusBit}`
+        : draft ? `Draft: ${draft}`
         : last ? `${last.from === ent.me ? 'You: ' : ''}${last.text}`
-        : `@${m.username} · ${m.role}${isOnline(m.username) ? ' · online' : ''}`;
+        : `@${m.username} · ${m.role}${isOnline(m.username) ? ' · online' : ''}${statusBit}`;
       const inner = `
-        <span class="ent-ava">${initial(m.name || m.username)}<i class="ent-dot ${isOnline(m.username) ? 'on' : ''}"></i></span>
-        <span class="ent-mid"><b>${esc(m.name || m.username)}${m.username === ent.me ? ' (you)' : ''}</b>
-        <small>${esc(sub)}</small></span>
+        <span class="ent-ava">${initial(m.name || m.username)}<i class="ent-dot ${statusDot(m)}"></i></span>
+        <span class="ent-mid"><b>${esc(m.name || m.username)}${m.username === ent.me ? ' (you)' : ''}${isMuted('dm:' + m.username) ? ' 🔕' : ''}</b>
+        <small class="${draft ? 'ent-draft' : ''}">${esc(sub)}</small></span>
         ${m.username !== ent.me ? badge(ent.unread?.dms?.[m.username]) : ''}`;
       return m.username === ent.me
         ? `<div class="ent-side-row ent-side-me" title="You">${inner}</div>`
         : `<button class="ent-side-row ${peer === m.username ? 'active' : ''}" data-side-room="dm:${esc(m.username)}" title="Chat with ${esc(m.name || m.username)}">${inner}</button>`;
     };
-    return `
+    const archivedRooms = (ent.archivedRooms || []).filter(r => r === 'group' || ent.members.some(m => 'dm:' + m.username === r));
+    const archivedHtml = archivedRooms.length ? `
+      <button class="ent-side-archived-toggle" id="entArchivedToggle">🗄 Archived · ${archivedRooms.length} ${showArchived ? '▾' : '▸'}</button>
+      ${showArchived ? archivedRooms.map(r => {
+        const m = r === 'group' ? null : memberOf(r.slice(3));
+        return `<div class="ent-side-row ent-archived-row ${room === r ? 'active' : ''}">
+          <button class="ent-archived-open" data-side-room="${esc(r)}">
+            <span class="ent-ava">${r === 'group' ? '👥' : initial(m?.name || r.slice(3))}</span>
+            <span class="ent-mid"><b>${esc(r === 'group' ? ent.name : (m?.name || r.slice(3)))}</b><small>Archived chat</small></span>
+            ${badge(r === 'group' ? ent.unread?.group : ent.unread?.dms?.[r.slice(3)])}
+          </button>
+          <button class="ent-mini" data-unarchive="${esc(r)}" title="Unarchive">↩</button>
+        </div>`;
+      }).join('') : ''}` : '';
+    const visibleMembers = ent.members.filter(m => m.username === ent.me || !isArchived('dm:' + m.username) || peer === m.username);
+    const groupHtml = (isArchived('group') && peer) ? '' : `
       <button class="ent-side-group ${!peer ? 'active' : ''}" data-side-room="group" title="Group chat">
         <span class="ent-ava ent-ava-group">👥<i class="ent-dot on"></i></span>
-        <span class="ent-mid"><b>${esc(ent.name)}</b>
-        <small>Group · ${esc(groupSub)}</small></span>
+        <span class="ent-mid"><b>${esc(ent.name)}${isMuted('group') ? ' 🔕' : ''}</b>
+        <small>Group · ${esc(getDraft('group') ? 'Draft: ' + getDraft('group') : groupSub)}</small></span>
+        ${ent.unread?.mentions ? `<span class="ent-badge ent-mention-badge" title="Mentions">@${ent.unread.mentions}</span>` : ''}
         ${badge(ent.unread?.group)}
-      </button>
+      </button>`;
+    return `${groupHtml}
       <div class="ent-side-title">Members · ${ent.members.length}</div>
-      ${ent.members.map(memberRow).join('')}`;
+      ${visibleMembers.map(memberRow).join('')}
+      ${archivedHtml}`;
   }
   function renderSidebar() {
     const side = shell().querySelector('#entSide');
@@ -217,6 +308,15 @@
     side.innerHTML = sidebarHtml();
     side.querySelectorAll('[data-side-room]').forEach(x =>
       x.onclick = () => { if (x.dataset.sideRoom !== room) openRoom(x.dataset.sideRoom); });
+    const at = side.querySelector('#entArchivedToggle');
+    if (at) at.onclick = () => { showArchived = !showArchived; renderSidebar(); };
+    side.querySelectorAll('[data-unarchive]').forEach(x => x.onclick = async () => {
+      try {
+        const j = await api('/api/enterprise/archive', { room: x.dataset.unarchive, archived: false });
+        ent.archivedRooms = j.archivedRooms; renderSidebar();
+        toast('🗄 Unarchived', 'Chat is back in your list.', x.dataset.unarchive);
+      } catch (e) { alert(e.message); }
+    });
   }
 
   /* ---------------- shared pieces ---------------- */
@@ -225,9 +325,9 @@
     `<div class="ent-skill"><span class="ent-lock">🔒</span><div><b>${esc(s.title)}</b><small>Mandatory AI skill · cannot be turned off inside this Enterprise</small><p>${esc(s.text)}</p></div>${ent.isOwner ? `<button class="ent-mini" data-delskill="${esc(s.id)}">Delete</button>` : ''}</div>`).join('');
   const membersList = (withDm, withRemove) => `<div class="ent-members"><h3>Participants · ${ent.members.length}/${ent.maxMembers}</h3>${
     ent.members.map(m => `<div class="ent-member">
-      <span class="ent-ava">${initial(m.name || m.username)}<i class="ent-dot ${isOnline(m.username) ? 'on' : ''}"></i></span>
+      <span class="ent-ava">${initial(m.name || m.username)}<i class="ent-dot ${statusDot(m)}"></i></span>
       <div class="ent-mid"><b>${esc(m.name || m.username)}${m.username === ent.me ? ' (you)' : ''}</b>
-      <small>@${esc(m.username)} · ${esc(m.role)}${isOnline(m.username) ? ' · online' : ''}${ent.last?.dms?.[m.username] ? ' · ' + esc(ent.last.dms[m.username].text) : ''}</small></div>
+      <small>@${esc(m.username)} · ${esc(m.role)}${isOnline(m.username) ? ' · ' + esc(m.status || 'online') : ' · offline'}${m.statusText ? ' · ' + esc(m.statusText) : ''}${ent.last?.dms?.[m.username] ? ' · ' + esc(ent.last.dms[m.username].text) : ''}</small></div>
       ${withDm && m.username !== ent.me ? `<button class="ent-white ent-small" data-dm="${esc(m.username)}">Chat ${badge(ent.unread?.dms?.[m.username])}</button>` : ''}
       ${withRemove && ent.isOwner && m.username !== ent.owner ? `<select class="ent-role" data-role="${esc(m.username)}">
         <option value="member" ${m.role !== 'admin' ? 'selected' : ''}>Member</option>
@@ -370,6 +470,163 @@
               <span>${esc(r.text)}</span></button>`).join('')
           : '<p class="ent-sub">Nothing found.</p>'}</div>
         <button class="ent-ghost" data-v="home">Back</button>`;
+    } else if (view === 'starred' && ent) {
+      h = `<h1 class="ent-h1small">⭐ Starred</h1>
+        <p class="ent-sub">Messages you starred — only you see this list.</p>
+        <div class="ent-results">${starredList === null ? '<p class="ent-sub">Loading…</p>'
+          : starredList.length ? starredList.map(x => `<button class="ent-result" data-result-room="${esc(x.room)}">
+              <small>⭐ ${esc(x.label)} · ${esc(x.message.name)} · ${new Date(x.message.at).toLocaleString()}</small>
+              <span>${esc((x.message.text || x.message.poll?.question || x.message.attachment?.name || '').slice(0, 220))}</span></button>`).join('')
+          : '<p class="ent-sub">Nothing starred yet. Hover a message and tap ⭐.</p>'}</div>
+        <button class="ent-ghost" data-v="home">Back</button>`;
+    } else if (view === 'activity' && ent) {
+      h = `<h1 class="ent-h1small">📜 Activity</h1>
+        <p class="ent-sub">Everything happening in ${esc(ent.name)}.</p>
+        <div class="ent-activity">${(ent.activity || []).map(a => `<div class="ent-act">
+          <span class="ent-act-icon">${esc(a.icon)}</span>
+          <div class="ent-mid"><b>${esc(a.name)}</b> <span>${esc(a.text)}</span>
+          <small>${new Date(a.at).toLocaleString()}</small></div></div>`).join('') || '<p class="ent-sub">No activity yet.</p>'}</div>
+        <button class="ent-ghost" data-v="home">Back</button>`;
+    } else if (view === 'announcements' && ent) {
+      const anns = ent.announcements || [];
+      h = `<h1 class="ent-h1small">📣 Announcements</h1>
+        <p class="ent-sub">Official announcements. Every member must acknowledge — managers see exactly who confirmed and who is still pending.</p>
+        ${ent.myRole !== 'member' ? `<div class="ent-form ent-wide-form">
+          <textarea id="entAnnText" placeholder="Announcement for all members…"></textarea>
+          <button class="ent-white" id="entAnnPost">Post announcement</button></div>` : ''}
+        <div class="ent-org-list">${anns.map(a => {
+          const acked = (a.acks || []).some(k => k.username === ent.me);
+          const audience = ent.members.filter(m => m.username !== a.by);
+          const done = audience.filter(m => (a.acks || []).some(k => k.username === m.username));
+          const pending = audience.filter(m => !(a.acks || []).some(k => k.username === m.username));
+          const pct = audience.length ? Math.round(done.length / audience.length * 100) : 100;
+          return `<div class="ent-org-card">
+            <b>📣 ${esc(a.text)}</b>
+            <small>${esc(a.byName || memberOf(a.by)?.name || 'Manager')} · ${new Date(a.at).toLocaleString()}</small>
+            <div class="ent-ackbar"><i style="width:${pct}%"></i></div>
+            <small>${done.length}/${audience.length} acknowledged (${pct}%)${pending.length ? ' · pending: ' + esc(pending.map(m => m.name).join(', ')) : ' · everyone confirmed ✓'}</small>
+            <div class="ent-task-btns">
+              ${a.by !== ent.me && !acked ? `<button class="ent-white ent-small" data-ack="${esc(a.id)}">✓ I read & understood</button>` : ''}
+              ${acked ? '<span class="ent-chip ent-chip-ok">✓ Acknowledged</span>' : ''}
+              ${ent.myRole !== 'member' && pending.length ? `<button class="ent-mini" data-remind="${esc(a.id)}">Remind pending (${pending.length})</button>` : ''}
+            </div></div>`;
+        }).join('') || '<p class="ent-sub">No announcements yet.</p>'}</div>
+        <button class="ent-ghost" data-v="home">Back</button>`;
+    } else if (view === 'approvals' && ent) {
+      const list = ent.approvals || [];
+      const chip = st => `<span class="ent-chip ${st === 'approved' ? 'ent-chip-ok' : st === 'rejected' ? 'ent-chip-bad' : st === 'cancelled' ? '' : 'ent-chip-wait'}">${esc(st)}</span>`;
+      h = `<h1 class="ent-h1small">✔ Approvals</h1>
+        <p class="ent-sub">Request approval for expenses, time off, documents or purchases. The approver decides with a note — everything is recorded.</p>
+        <div class="ent-form ent-wide-form">
+          <input id="entApTitle" placeholder="What needs approval?">
+          <div class="ent-form-row">
+            <select id="entApKind"><option value="expense">Expense</option><option value="time-off">Time off</option>
+              <option value="document">Document</option><option value="purchase">Purchase</option><option value="other" selected>Other</option></select>
+            <input id="entApAmount" placeholder="Amount (optional)">
+            <select id="entApApprover">${ent.members.filter(m => m.username !== ent.me).map(m => `<option value="${esc(m.username)}">${esc(m.name || m.username)}</option>`).join('')}</select>
+          </div>
+          <textarea id="entApDetails" placeholder="Details for the approver…"></textarea>
+          <button class="ent-white" id="entApAdd">Request approval</button>
+        </div>
+        <div class="ent-org-list">${list.map(a => `<div class="ent-org-card">
+          <b>${esc(a.title)} ${chip(a.status)}</b>
+          <small>${esc(a.kind)}${a.amount ? ' · ' + esc(a.amount) : ''} · requested by ${esc(memberOf(a.by)?.name || a.by)} · approver ${esc(memberOf(a.approver)?.name || a.approver)} · ${new Date(a.at).toLocaleString()}</small>
+          ${a.details ? `<p>${esc(a.details)}</p>` : ''}
+          ${a.status !== 'pending' ? `<small>${esc(a.status)} by ${esc(memberOf(a.decidedBy)?.name || a.decidedBy)}${a.note ? ' — “' + esc(a.note) + '”' : ''}</small>` : ''}
+          ${a.status === 'pending' && (a.approver === ent.me || ent.isOwner) ? `<div class="ent-form-row">
+            <input id="note-${esc(a.id)}" placeholder="Decision note (optional)">
+            <button class="ent-white ent-small" data-approve="${esc(a.id)}">✓ Approve</button>
+            <button class="ent-mini" data-reject="${esc(a.id)}">✗ Reject</button></div>` : ''}
+          ${a.status === 'pending' && a.by === ent.me ? `<div class="ent-task-btns"><button class="ent-mini" data-apcancel="${esc(a.id)}">Cancel request</button></div>` : ''}
+        </div>`).join('') || '<p class="ent-sub">No approval requests yet.</p>'}</div>
+        <button class="ent-ghost" data-v="home">Back</button>`;
+    } else if (view === 'incidents' && ent) {
+      const list = ent.incidents || [];
+      const oncall = memberOf(ent.oncall);
+      const sevChip = sv => `<span class="ent-chip ent-sev-${esc(sv)}">${esc(sv)}</span>`;
+      h = `<h1 class="ent-h1small">🆘 On-call & incidents</h1>
+        <div class="ent-org-card ent-oncall">
+          <b>${oncall ? '🟢 On call now: ' + esc(oncall.name) + (ent.oncall === ent.me ? ' (you)' : '') : '⚪ Nobody is on call'}</b>
+          <small>Incidents alert the on-call member and admins instantly.</small>
+          ${ent.myRole !== 'member' ? `<div class="ent-form-row">
+            <select id="entOncallSel"><option value="">— nobody —</option>
+            ${ent.members.map(m => `<option value="${esc(m.username)}" ${ent.oncall === m.username ? 'selected' : ''}>${esc(m.name || m.username)}</option>`).join('')}</select>
+            <button class="ent-white ent-small" id="entOncallSet">Set on-call</button></div>` : ''}
+        </div>
+        <div class="ent-form ent-wide-form">
+          <input id="entIncTitle" placeholder="What happened?">
+          <div class="ent-form-row">
+            <select id="entIncSev"><option value="low">Low</option><option value="medium" selected>Medium</option>
+              <option value="high">High</option><option value="critical">Critical</option></select>
+          </div>
+          <textarea id="entIncDetails" placeholder="Details, impact, what you already tried…"></textarea>
+          <button class="ent-white ent-danger" id="entIncAdd">🆘 Open incident & alert on-call</button>
+        </div>
+        <div class="ent-org-list">${list.map(i => `<div class="ent-org-card ${i.status !== 'resolved' ? 'ent-inc-open' : ''}">
+          <b>${i.status === 'resolved' ? '✅' : '🆘'} ${esc(i.title)} ${sevChip(i.severity)}
+            <span class="ent-chip ${i.status === 'resolved' ? 'ent-chip-ok' : 'ent-chip-wait'}">${esc(i.status)}</span></b>
+          <small>reported by ${esc(memberOf(i.by)?.name || i.by)} · ${new Date(i.at).toLocaleString()}
+            ${i.ackBy ? ' · acknowledged by ' + esc(memberOf(i.ackBy)?.name || i.ackBy) : ''}
+            ${i.resolvedBy ? ' · resolved by ' + esc(memberOf(i.resolvedBy)?.name || i.resolvedBy) : ''}</small>
+          ${i.details ? `<p>${esc(i.details)}</p>` : ''}
+          <div class="ent-task-btns">
+            ${i.status === 'open' && (ent.myRole !== 'member' || ent.oncall === ent.me) ? `<button class="ent-white ent-small" data-incack="${esc(i.id)}">👀 Acknowledge</button>` : ''}
+            ${i.status !== 'resolved' && (ent.myRole !== 'member' || ent.oncall === ent.me || i.by === ent.me) ? `<button class="ent-mini" data-incresolve="${esc(i.id)}">✓ Resolve</button>` : ''}
+          </div></div>`).join('') || '<p class="ent-sub">No incidents. Quiet day.</p>'}</div>
+        <button class="ent-ghost" data-v="home">Back</button>`;
+    } else if (view === 'directory' && ent) {
+      const q = dirQ.trim().toLowerCase();
+      const depts = [...new Set(ent.members.map(m => m.department).filter(Boolean))].sort();
+      const shown = ent.members.filter(m => !q || [m.name, m.username, m.title, m.department, m.role]
+        .join(' ').toLowerCase().includes(q));
+      const me = memberOf(ent.me) || {};
+      h = `<h1 class="ent-h1small">🏢 Directory</h1>
+        <p class="ent-sub">Everyone in ${esc(ent.name)} — title, department and manager. Tap Chat to message anyone.</p>
+        ${depts.length ? `<div class="ent-depts">${depts.map(d => `<button class="ent-chip ent-dept" data-dept="${esc(d)}">${esc(d)} · ${ent.members.filter(m => m.department === d).length}</button>`).join('')}</div>` : ''}
+        <div class="ent-form ent-wide-form"><input id="entDirQ" placeholder="Search name, title or department…" value="${esc(dirQ)}"></div>
+        <div class="ent-members">${shown.map(m => `<div class="ent-member">
+          <span class="ent-ava">${initial(m.name || m.username)}<i class="ent-dot ${statusDot(m)}"></i></span>
+          <div class="ent-mid"><b>${esc(m.name || m.username)}${m.username === ent.me ? ' (you)' : ''}${ent.oncall === m.username ? ' 🆘 on-call' : ''}</b>
+          <small>${esc([m.title, m.department].filter(Boolean).join(' · ') || 'No title yet')} · @${esc(m.username)} · ${esc(m.role)}${m.manager ? ' · reports to ' + esc(memberOf(m.manager)?.name || m.manager) : ''}${isOnline(m.username) ? ' · online' : ' · offline'}${m.statusText ? ' · ' + esc(m.statusText) : ''}</small></div>
+          ${m.username !== ent.me ? `<button class="ent-white ent-small" data-dm="${esc(m.username)}">Chat</button>` : ''}
+        </div>`).join('') || '<p class="ent-sub">Nobody matches.</p>'}</div>
+        <div class="ent-form ent-wide-form">
+          <h3>My directory card</h3>
+          <div class="ent-form-row">
+            <input id="entMyTitle" placeholder="Job title" value="${esc(me.title || '')}">
+            <input id="entMyDept" placeholder="Department" value="${esc(me.department || '')}">
+            <select id="entMyManager"><option value="">No manager</option>
+              ${ent.members.filter(m => m.username !== ent.me).map(m => `<option value="${esc(m.username)}" ${me.manager === m.username ? 'selected' : ''}>${esc(m.name || m.username)}</option>`).join('')}</select>
+          </div>
+          <button class="ent-white" id="entDirSave">Save my card</button>
+        </div>
+        <button class="ent-ghost" data-v="home">Back</button>`;
+    } else if (view === 'kb' && ent) {
+      const q = kbQ.trim().toLowerCase();
+      const arts = [...(ent.kb || [])]
+        .filter(a => !q || (a.title + ' ' + a.body + ' ' + (a.tags || '')).toLowerCase().includes(q))
+        .sort((a, b) => (b.pinned - a.pinned) || (b.at - a.at));
+      const editing = kbEditId ? (ent.kb || []).find(a => a.id === kbEditId) : null;
+      h = `<h1 class="ent-h1small">📚 Knowledge base</h1>
+        <p class="ent-sub">Company procedures and how-tos. The Enterprise AI reads these and answers by them.</p>
+        <div class="ent-form ent-wide-form"><input id="entKbQ" placeholder="Search procedures…" value="${esc(kbQ)}"></div>
+        <div class="ent-form ent-wide-form">
+          <input id="entKbTitle" placeholder="Article title (e.g. How to request a refund)" value="${esc(editing?.title || '')}">
+          <input id="entKbTags" placeholder="Tags (comma separated)" value="${esc(editing?.tags || '')}">
+          <textarea id="entKbBody" placeholder="The procedure, step by step…">${esc(editing?.body || '')}</textarea>
+          <button class="ent-white" id="entKbSave">${editing ? 'Save changes' : 'Add article'}</button>
+          ${editing ? '<button class="ent-ghost" id="entKbCancelEdit">Cancel edit</button>' : ''}
+        </div>
+        <div class="ent-org-list">${arts.map(a => `<div class="ent-org-card">
+          <b>${a.pinned ? '📌 ' : ''}${esc(a.title)}</b>
+          <small>by ${esc(memberOf(a.by)?.name || a.by)} · ${new Date(a.updatedAt || a.at).toLocaleString()}${a.tags ? ' · ' + esc(a.tags) : ''}</small>
+          <p class="ent-kb-body">${richText(a.body)}</p>
+          <div class="ent-task-btns">
+            ${(a.by === ent.me || ent.myRole !== 'member') ? `<button class="ent-mini" data-kbpin="${esc(a.id)}">${a.pinned ? 'Unpin' : '📌 Pin'}</button>
+            <button class="ent-mini" data-kbedit="${esc(a.id)}">Edit</button>
+            <button class="ent-mini" data-kbdel="${esc(a.id)}">Delete</button>` : ''}
+          </div></div>`).join('') || '<p class="ent-sub">No articles yet — write the first procedure.</p>'}</div>
+        <button class="ent-ghost" data-v="home">Back</button>`;
     } else if (view === 'chat' && ent) {
       const peer = peerOf();
       const title = peer ? (memberOf(peer)?.name || peer) : ent.name;
@@ -384,14 +641,25 @@
           <span class="ent-ava">${initial(title)}<i class="ent-dot ${peer && isOnline(peer) ? 'on' : 'on'}"></i></span>
           <div class="ent-mid"><b>${esc(title)}</b><small>${esc(sub)}</small></div>
           <input id="entSearch" class="ent-search" placeholder="Search…" value="${esc(searchQ)}">
+          <button class="ent-round ent-round-s" id="entMuteBtn" title="${isMuted(room) ? 'Unmute notifications' : 'Mute notifications'}">${isMuted(room) ? '🔕' : '🔔'}</button>
+          <button class="ent-round ent-round-s" id="entArchiveBtn" title="${isArchived(room) ? 'Unarchive chat' : 'Archive chat'}">🗄</button>
+          <label class="ent-disappear" title="Disappearing messages">⏱
+            <select id="entDisappear" ${!peer && ent.myRole === 'member' ? 'disabled' : ''}>
+              <option value="0" ${!roomTimer() ? 'selected' : ''}>Off</option>
+              <option value="3600000" ${roomTimer() === 3600000 ? 'selected' : ''}>1 hour</option>
+              <option value="86400000" ${roomTimer() === 86400000 ? 'selected' : ''}>24 hours</option>
+              <option value="604800000" ${roomTimer() === 604800000 ? 'selected' : ''}>7 days</option>
+            </select></label>
           <button class="ent-white ent-small" id="entHeadVoice">🎙 Voice</button>
         </div>
+        ${roomTimer() ? `<div class="ent-timerbar">⏱ Disappearing messages on — new messages vanish after ${timerLabel(roomTimer())}</div>` : ''}
         <div class="ent-pinned" id="entPinned"></div>
         <div class="ent-msgs" id="entMsgs"></div>
         <div class="ent-typing" id="entTyping"></div>
         <div class="ent-replybar" id="entReplyBar" hidden></div>
         <div class="ent-schedbar" id="entSchedBar"></div>
         <div class="ent-panel" id="entPanel" hidden></div>
+        <div class="ent-mentions" id="entMentions" hidden></div>
         <div class="ent-composer">
           <button class="ent-round" id="entEmoji" title="Emoji">😊</button>
           <button class="ent-round" id="entAttach" title="Attach file or photo">📎</button>
@@ -399,9 +667,14 @@
           <button class="ent-round" id="entMic" title="Voice message">🎤</button>
           <button class="ent-round" id="entPollBtn" title="Create poll">📊</button>
           <button class="ent-round" id="entSchedBtn" title="Schedule message">🕐</button>
-          <textarea id="entInput" rows="1" placeholder="Message…  (/ai asks the AI in this chat)"></textarea>
+          <button class="ent-round" id="entStickerBtn" title="Send sticker">🧸</button>
+          <button class="ent-round" id="entLocationBtn" title="Share location">📍</button>
+          <button class="ent-round" id="entContactBtn" title="Share contact card">👤</button>
+          <button class="ent-round ${viewOnceNext ? 'ent-vo-on' : ''}" id="entViewOnceBtn" title="View once: next message can be opened only once">👁</button>
+          <textarea id="entInput" rows="1" placeholder="Message…  (@mention · /ai asks the AI)"></textarea>
           <button class="ent-white ent-send" id="entSend">Send</button>
         </div>
+        <div class="ent-thread" id="entThread" hidden></div>
         <div class="ent-emojibar" id="entEmojiBar" hidden>${['😀','😂','❤️','👍','🔥','🎉','👀','🙏','💡','🚀'].map(e => `<button data-emoji="${e}">${e}</button>`).join('')}</div>
         </div>
       </div>`;
@@ -434,10 +707,28 @@
           <button class="ent-white" data-v="tasks">✅ Tasks${ent.stats?.tasksOpen ? ` (${ent.stats.tasksOpen})` : ''}</button>
           <button class="ent-white" data-v="events">📅 Events</button>
           <button class="ent-white" data-v="search">🔎 Search</button>
+          <button class="ent-white" id="entStarredBtn">⭐ Starred${(ent.starredIds || []).length ? ` (${ent.starredIds.length})` : ''}</button>
+          <button class="ent-white" data-v="announcements">📣 Announcements ${badge(ent.org?.unacked)}</button>
+          <button class="ent-white" data-v="approvals">✔ Approvals ${badge(ent.org?.approvalsForMe)}</button>
+          <button class="ent-white" data-v="incidents">🆘 On-call & incidents ${badge(ent.org?.incidentsOpen)}</button>
+          <button class="ent-white" data-v="directory">🏢 Directory</button>
+          <button class="ent-white" data-v="kb">📚 Knowledge base</button>
+          <button class="ent-white" data-v="activity">📜 Activity</button>
           <button class="ent-white" data-v="stats">📊 Stats & export</button>
+          <button class="ent-white" id="entNotifyBtn">🔔 Notifications</button>
           ${ent.isOwner ? '<button class="ent-white" data-v="manage">Manage</button>' : ''}
           ${ent.myRole === 'admin' ? '<button class="ent-white" id="entAnnounce">Announcement</button>' : ''}
           <button class="ent-ghost" id="entLeave">Leave</button>
+        </div>
+        <div class="ent-statusbar">
+          <span class="ent-ava">${initial(memberOf(ent.me)?.name || ent.me)}<i class="ent-dot ${statusDot(memberOf(ent.me))}"></i></span>
+          <select id="entStatusSel">
+            <option value="online" ${ent.myStatus?.status === 'online' ? 'selected' : ''}>🟢 Online</option>
+            <option value="busy" ${ent.myStatus?.status === 'busy' ? 'selected' : ''}>🔴 Busy</option>
+            <option value="away" ${ent.myStatus?.status === 'away' ? 'selected' : ''}>🟡 Away</option>
+          </select>
+          <input id="entStatusText" maxlength="60" placeholder="Status… (e.g. in a meeting)" value="${esc(ent.myStatus?.text || '')}">
+          <button class="ent-white ent-small" id="entStatusSave">Set status</button>
         </div>
         ${skillChips()}
         ${membersList(true, false)}`
@@ -514,6 +805,21 @@
       ent = (await api('/api/enterprise/memory/delete', { id: x.dataset.delmemory })).enterprise; render();
     });
 
+    on('#entStatusSave', async () => {
+      ent = (await api('/api/enterprise/status', {
+        status: b.querySelector('#entStatusSel').value,
+        text: b.querySelector('#entStatusText').value,
+      })).enterprise; render();
+    });
+    on('#entStarredBtn', async () => {
+      starredList = (await api('/api/enterprise/starred')).starred;
+      view = 'starred'; render();
+    });
+    on('#entNotifyBtn', async () => {
+      if (!('Notification' in window)) { alert('This browser does not support notifications.'); return; }
+      const perm = await Notification.requestPermission();
+      toast('🔔 Notifications ' + perm, perm === 'granted' ? 'You will be notified about new Enterprise messages.' : 'In-app toasts still work inside Enterprise.', null);
+    });
     /* roles */
     b.querySelectorAll('[data-role]').forEach(x => x.onchange = async () => {
       try { ent = (await api('/api/enterprise/role', { username: x.dataset.role, role: x.value })).enterprise; render(); }
@@ -577,16 +883,107 @@
         lines.push('', `== Private chat with ${name} ==`, ...list.map(m => `[${m.at}] ${m.from}: ${m.text}`));
       download(ent.name.replace(/\W+/g, '-') + '-chat.txt', lines.join('\n'), 'text/plain');
     });
+    /* org tools */
+    on('#entAnnPost', async () => {
+      ent = (await api('/api/enterprise/announce', { text: b.querySelector('#entAnnText').value })).enterprise; render();
+    });
+    b.querySelectorAll('[data-ack]').forEach(x => x.onclick = async () => {
+      try { ent = (await api('/api/enterprise/announce/ack', { id: x.dataset.ack })).enterprise; render(); } catch (e) { err(e); }
+    });
+    b.querySelectorAll('[data-remind]').forEach(x => x.onclick = async () => {
+      try { const j = await api('/api/enterprise/announce/remind', { id: x.dataset.remind }); toast('📣 Reminder sent', j.reminded + ' pending member(s) reminded.', null); } catch (e) { err(e); }
+    });
+    on('#entApAdd', async () => {
+      ent = (await api('/api/enterprise/approval', {
+        title: b.querySelector('#entApTitle').value, kind: b.querySelector('#entApKind').value,
+        amount: b.querySelector('#entApAmount').value, approver: b.querySelector('#entApApprover').value,
+        details: b.querySelector('#entApDetails').value,
+      })).enterprise; render();
+    });
+    const decide = (id, decision) => async () => {
+      try {
+        ent = (await api('/api/enterprise/approval/decide', {
+          id, decision, note: b.querySelector('#note-' + CSS.escape(id))?.value || '',
+        })).enterprise; render();
+      } catch (e) { err(e); }
+    };
+    b.querySelectorAll('[data-approve]').forEach(x => x.onclick = decide(x.dataset.approve, 'approved'));
+    b.querySelectorAll('[data-reject]').forEach(x => x.onclick = decide(x.dataset.reject, 'rejected'));
+    b.querySelectorAll('[data-apcancel]').forEach(x => x.onclick = decide(x.dataset.apcancel, 'cancelled'));
+    on('#entOncallSet', async () => {
+      ent = (await api('/api/enterprise/oncall', { username: b.querySelector('#entOncallSel').value })).enterprise; render();
+    });
+    on('#entIncAdd', async () => {
+      ent = (await api('/api/enterprise/incident', {
+        title: b.querySelector('#entIncTitle').value, severity: b.querySelector('#entIncSev').value,
+        details: b.querySelector('#entIncDetails').value,
+      })).enterprise; render();
+    });
+    b.querySelectorAll('[data-incack]').forEach(x => x.onclick = async () => {
+      try { ent = (await api('/api/enterprise/incident/update', { id: x.dataset.incack, status: 'acknowledged' })).enterprise; render(); } catch (e) { err(e); }
+    });
+    b.querySelectorAll('[data-incresolve]').forEach(x => x.onclick = async () => {
+      try { ent = (await api('/api/enterprise/incident/update', { id: x.dataset.incresolve, status: 'resolved' })).enterprise; render(); } catch (e) { err(e); }
+    });
+    const dirQEl = b.querySelector('#entDirQ');
+    if (dirQEl) dirQEl.oninput = () => { dirQ = dirQEl.value; render(); const n = shell().querySelector('#entDirQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+    b.querySelectorAll('[data-dept]').forEach(x => x.onclick = () => { dirQ = dirQ === x.dataset.dept ? '' : x.dataset.dept; render(); });
+    on('#entDirSave', async () => {
+      ent = (await api('/api/enterprise/directory', {
+        title: b.querySelector('#entMyTitle').value, department: b.querySelector('#entMyDept').value,
+        manager: b.querySelector('#entMyManager').value,
+      })).enterprise; render();
+    });
+    const kbQEl = b.querySelector('#entKbQ');
+    if (kbQEl) kbQEl.oninput = () => { kbQ = kbQEl.value; render(); const n = shell().querySelector('#entKbQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+    on('#entKbSave', async () => {
+      ent = (await api('/api/enterprise/kb', {
+        id: kbEditId, title: b.querySelector('#entKbTitle').value,
+        tags: b.querySelector('#entKbTags').value, body: b.querySelector('#entKbBody').value,
+      })).enterprise; kbEditId = null; render();
+    });
+    on('#entKbCancelEdit', async () => { kbEditId = null; render(); });
+    b.querySelectorAll('[data-kbpin]').forEach(x => x.onclick = async () => {
+      try { ent = (await api('/api/enterprise/kb/pin', { id: x.dataset.kbpin })).enterprise; render(); } catch (e) { err(e); }
+    });
+    b.querySelectorAll('[data-kbedit]').forEach(x => x.onclick = () => { kbEditId = x.dataset.kbedit; render(); });
+    b.querySelectorAll('[data-kbdel]').forEach(x => x.onclick = async () => {
+      if (!confirm('Delete this article?')) return;
+      try { ent = (await api('/api/enterprise/kb/delete', { id: x.dataset.kbdel })).enterprise; render(); } catch (e) { err(e); }
+    });
     /* chat */
     const input = b.querySelector('#entInput');
     if (input) {
       input.focus();
       input.oninput = () => {
         input.style.height = 'auto'; input.style.height = Math.min(120, input.scrollHeight) + 'px';
+        setDraft(room, input.value);
         if (Date.now() - lastTypingSent > 1800) {
           lastTypingSent = Date.now();
           api('/api/enterprise/typing', { room }).catch(() => {});
         }
+        // @mention autocomplete
+        const box = b.querySelector('#entMentions');
+        const before = input.value.slice(0, input.selectionStart);
+        const mm = before.match(/@([A-Za-z0-9_.-]*)$/);
+        if (mm) {
+          const q = mm[1].toLowerCase();
+          const opts = [{ username: 'all', name: 'Everyone' },
+            ...ent.members.filter(m => m.username !== ent.me)]
+            .filter(m => m.username.toLowerCase().includes(q) || (m.name || '').toLowerCase().includes(q))
+            .slice(0, 6);
+          if (opts.length) {
+            box.hidden = false;
+            box.innerHTML = opts.map(m => `<button data-mention="${esc(m.username)}">
+              <span class="ent-ava ent-ava-s">${m.username === 'all' ? '👥' : initial(m.name || m.username)}</span>
+              <b>${esc(m.name || m.username)}</b><small>@${esc(m.username)}</small></button>`).join('');
+            box.querySelectorAll('[data-mention]').forEach(x => x.onclick = () => {
+              const pos = input.selectionStart;
+              input.value = input.value.slice(0, pos - mm[0].length) + '@' + x.dataset.mention + ' ' + input.value.slice(pos);
+              box.hidden = true; setDraft(room, input.value); input.focus();
+            });
+          } else box.hidden = true;
+        } else box.hidden = true;
       };
       input.onkeydown = e => {
         if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
@@ -599,6 +996,34 @@
       const search = b.querySelector('#entSearch');
       search.oninput = () => { searchQ = search.value; renderMessages(false); };
       b.querySelector('#entHeadVoice').onclick = () => { view = 'voice'; render(); };
+      b.querySelector('#entMuteBtn').onclick = async () => {
+        try {
+          const j = await api('/api/enterprise/mute', { room, muted: !isMuted(room) });
+          ent.mutedRooms = j.mutedRooms; render();
+        } catch (e) { alert(e.message); }
+      };
+      b.querySelector('#entArchiveBtn').onclick = async () => {
+        try {
+          const j = await api('/api/enterprise/archive', { room, archived: !isArchived(room) });
+          ent.archivedRooms = j.archivedRooms;
+          toast('🗄 ' + (isArchived(room) ? 'Archived' : 'Unarchived'),
+            isArchived(room) ? 'Chat moved to Archived in the sidebar.' : 'Chat is back in your list.', room);
+          render();
+        } catch (e) { alert(e.message); }
+      };
+      b.querySelector('#entViewOnceBtn').onclick = () => {
+        viewOnceNext = !viewOnceNext;
+        b.querySelector('#entViewOnceBtn').classList.toggle('ent-vo-on', viewOnceNext);
+        toast('👁 View once ' + (viewOnceNext ? 'on' : 'off'),
+          viewOnceNext ? 'Your next message/photo can be opened only once, then it disappears.' : 'Next message sends normally.', null);
+        input.focus();
+      };
+      b.querySelector('#entDisappear').onchange = async e => {
+        try {
+          ent = (await api('/api/enterprise/disappear', { room, ms: +e.target.value })).enterprise;
+          render();
+        } catch (err2) { alert(err2.message); render(); }
+      };
 
       /* attach file / photo */
       const fileInput = b.querySelector('#entFile');
@@ -612,9 +1037,10 @@
         });
         try {
           const j = await api('/api/enterprise/message', {
-            room, text: input.value.trim(),
+            room, text: input.value.trim(), viewOnce: viewOnceNext,
             attachment: { name: f.name, dataUrl },
           });
+          viewOnceNext = false;
           input.value = '';
           if (!messages.some(m => m.id === j.message.id)) { messages.push(j.message); appendMessage(j.message); }
         } catch (e) { alert(e.message); }
@@ -695,6 +1121,58 @@
           } catch (e) { alert(e.message); }
         };
       };
+      /* sticker / location / contact panels */
+      const sendSpecial = async payload => {
+        const j = await api('/api/enterprise/message', { room, text: '', ...payload });
+        panel.hidden = true;
+        if (!messages.some(m => m.id === j.message.id)) { messages.push(j.message); appendMessage(j.message); }
+      };
+      b.querySelector('#entStickerBtn').onclick = () => {
+        if (!panel.hidden && panel.dataset.kind === 'sticker') { panel.hidden = true; return; }
+        panel.dataset.kind = 'sticker'; panel.hidden = false;
+        panel.innerHTML = `<b>🧸 Stickers</b><div class="ent-sticker-grid">
+          ${STICKERS.map(x => `<button data-sticker="${x}" title="Send sticker">${x}</button>`).join('')}</div>`;
+        panel.querySelectorAll('[data-sticker]').forEach(x => x.onclick = () =>
+          sendSpecial({ sticker: x.dataset.sticker }).catch(e => alert(e.message)));
+      };
+      b.querySelector('#entLocationBtn').onclick = () => {
+        if (!panel.hidden && panel.dataset.kind === 'location') { panel.hidden = true; return; }
+        panel.dataset.kind = 'location'; panel.hidden = false;
+        panel.innerHTML = `<b>📍 Share location</b>
+          <input id="entLocLabel" placeholder="Place name (optional)">
+          <div class="ent-loc-row"><input id="entLocLat" placeholder="Latitude" inputmode="decimal">
+          <input id="entLocLng" placeholder="Longitude" inputmode="decimal"></div>
+          <button class="ent-white ent-small" id="entLocMine">📍 Use my location</button>
+          <button class="ent-white ent-small" id="entLocGo">Send location</button>
+          <small id="entLocHint">Uses your browser location, or type coordinates manually.</small>`;
+        panel.querySelector('#entLocMine').onclick = () => {
+          const hint = panel.querySelector('#entLocHint');
+          if (!navigator.geolocation) { hint.textContent = 'Geolocation not supported — type coordinates.'; return; }
+          hint.textContent = 'Locating…';
+          navigator.geolocation.getCurrentPosition(pos => {
+            panel.querySelector('#entLocLat').value = pos.coords.latitude.toFixed(6);
+            panel.querySelector('#entLocLng').value = pos.coords.longitude.toFixed(6);
+            hint.textContent = 'Location found — press Send location.';
+          }, () => { hint.textContent = 'Location blocked — type coordinates manually.'; },
+          { timeout: 8000 });
+        };
+        panel.querySelector('#entLocGo').onclick = () => sendSpecial({ location: {
+          lat: panel.querySelector('#entLocLat').value,
+          lng: panel.querySelector('#entLocLng').value,
+          label: panel.querySelector('#entLocLabel').value,
+        } }).catch(e => alert(e.message));
+      };
+      b.querySelector('#entContactBtn').onclick = () => {
+        if (!panel.hidden && panel.dataset.kind === 'contact') { panel.hidden = true; return; }
+        panel.dataset.kind = 'contact'; panel.hidden = false;
+        panel.innerHTML = `<b>👤 Share contact card</b><div class="ent-contact-list">
+          ${ent.members.map(m => `<button data-contact="${esc(m.username)}">
+            <span class="ent-ava ent-ava-s">${initial(m.name || m.username)}</span>
+            <span class="ent-mid"><b>${esc(m.name || m.username)}${m.username === ent.me ? ' (you)' : ''}</b>
+            <small>@${esc(m.username)} · ${esc(m.role)}</small></span></button>`).join('')}</div>`;
+        panel.querySelectorAll('[data-contact]').forEach(x => x.onclick = () =>
+          sendSpecial({ contact: { username: x.dataset.contact } }).catch(e => alert(e.message)));
+      };
       renderSchedBar();
 
     }
@@ -711,12 +1189,14 @@
 
   /* ---------------- chat ---------------- */
   async function openRoom(r) {
-    room = r; view = 'chat'; replyTo = null; searchQ = ''; typingUsers.clear();
+    room = r; view = 'chat'; replyTo = null; searchQ = ''; typingUsers.clear(); threadMsgId = null;
     if (ent?.unread) {
       if (r === 'group') ent.unread.group = 0;
       else if (r.startsWith('dm:') && ent.unread.dms) ent.unread.dms[r.slice(3)] = 0;
     }
     render();
+    const draftInput = shell().querySelector('#entInput');
+    if (draftInput && getDraft(room)) { draftInput.value = getDraft(room); draftInput.dispatchEvent(new Event('input')); }
     try {
       const j = await api('/api/enterprise/messages?room=' + encodeURIComponent(room));
       messages = j.messages; ent.online = j.online;
@@ -734,10 +1214,12 @@
     const input = shell().querySelector('#entInput');
     const text = input.value.trim();
     if (!text) return;
-    input.value = ''; input.style.height = 'auto';
+    input.value = ''; input.style.height = 'auto'; setDraft(room, '');
     const reply = replyTo; replyTo = null; renderReplyBar();
     try {
-      const j = await api('/api/enterprise/message', { room, text, replyTo: reply?.id || null });
+      const j = await api('/api/enterprise/message', { room, text, replyTo: reply?.id || null, viewOnce: viewOnceNext });
+      viewOnceNext = false;
+      shell().querySelector('#entViewOnceBtn')?.classList.remove('ent-vo-on');
       if (!messages.some(m => m.id === j.message.id)) { messages.push(j.message); appendMessage(j.message); }
     } catch (e) {
       const n = shell().querySelector('.ent-err'); if (n) n.textContent = e.message;
@@ -760,6 +1242,26 @@
     if (a.kind === 'audio') return `<div class="ent-voice-note">🎤<audio controls preload="metadata" src="${a.dataUrl}"></audio>${a.duration ? `<small>${a.duration}s</small>` : ''}</div>`;
     return `<a class="ent-file" href="${a.dataUrl}" download="${esc(a.name)}">📎 <span><b>${esc(a.name)}</b><small>${fmtSize(a.size)} · tap to download</small></span></a>`;
   }
+  function specialHtml(m) {
+    if (m.sticker) return `<div class="ent-sticker-big">${esc(m.sticker)}</div>`;
+    if (m.location) {
+      const { lat, lng, label } = m.location;
+      return `<a class="ent-location" target="_blank" rel="noopener noreferrer"
+        href="https://www.google.com/maps?q=${encodeURIComponent(lat + ',' + lng)}">
+        <span class="ent-location-pin">📍</span><span><b>${esc(label || 'Shared location')}</b>
+        <small>${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)} · tap to open in Maps</small></span></a>`;
+    }
+    if (m.contact) {
+      const c = memberOf(m.contact.username) || m.contact;
+      return `<div class="ent-contact-card">
+        <span class="ent-ava">${initial(c.name || c.username)}<i class="ent-dot ${statusDot(c)}"></i></span>
+        <span class="ent-mid"><b>${esc(c.name || c.username)}</b>
+        <small>@${esc(c.username)} · ${esc(c.role || 'member')}${c.statusText ? ' · ' + esc(c.statusText) : ''}</small></span>
+        ${c.username !== ent.me ? `<button class="ent-white ent-small" data-contact-dm="${esc(c.username)}">Message</button>` : ''}
+      </div>`;
+    }
+    return '';
+  }
   function pollHtml(m) {
     const p = m.poll;
     if (!p) return '';
@@ -776,26 +1278,36 @@
     </div>`;
   }
   function msgHtml(m, prev) {
-    if (m.deleted) return `<div class="ent-msg ${m.from === ent.me ? 'me' : ''}" data-id="${m.id}"><div class="ent-bubble deleted">Message deleted</div></div>`;
+    if (m.deleted) return `<div class="ent-msg ${m.from === ent.me ? 'me' : ''}" data-id="${m.id}"><div class="ent-bubble deleted">${m.expired ? '⏱ Message disappeared' : 'Message deleted'}</div></div>`;
     const mineMsg = m.from === ent.me;
     const replied = m.replyTo ? messages.find(x => x.id === m.replyTo) : null;
     const reactions = Object.entries(m.reactions || {})
       .map(([e, users]) => `<button class="ent-reaction ${users.includes(ent.me) ? 'mine' : ''}" data-react="${esc(e)}">${esc(e)} ${users.length}</button>`).join('');
-    return `<div class="ent-msg ${mineMsg ? 'me' : ''} ${m.ai ? 'ai' : ''}" data-id="${m.id}">
+    const mentionedMe = (m.mentions || []).includes(ent.me);
+    const threadCount = (m.thread || []).length;
+    return `<div class="ent-msg ${mineMsg ? 'me' : ''} ${m.ai ? 'ai' : ''} ${mentionedMe ? 'mentioned' : ''}" data-id="${m.id}">
       ${!mineMsg ? `<span class="ent-ava ent-ava-s">${m.ai ? '✦' : initial(m.name)}</span>` : ''}
       <div class="ent-bubble">
-        <div class="ent-bname">${esc(m.name)}${m.ai ? ' <span class="ent-aitag">AI</span>' : ''}${m.pinned ? ' 📌' : ''}</div>
+        <div class="ent-bname">${esc(m.name)}${m.ai ? ' <span class="ent-aitag">AI</span>' : ''}${m.pinned ? ' 📌' : ''}${isStarred(m.id) ? ' ⭐' : ''}</div>
+        ${m.forwardedFrom ? `<div class="ent-forwarded">↪ Forwarded from ${esc(m.forwardedFrom)}</div>` : ''}
         ${replied ? `<div class="ent-quote"><b>${esc(replied.name)}</b> ${esc(replied.deleted ? 'Message deleted' : replied.text.slice(0, 120))}</div>` : ''}
-        ${m.text ? `<div class="ent-btext">${esc(m.text).replace(/\n/g, '<br>')}</div>` : ''}
-        ${attachmentHtml(m)}${pollHtml(m)}
-        <div class="ent-bmeta">${m.edited ? 'edited · ' : ''}${timeOf(m.at)} ${ticksHtml(m)}</div>
+        ${m.viewOnce && m.locked
+          ? `<button class="ent-viewonce-locked" data-act="viewonce">👁 <span><b>View once</b><small>Tap to view — it disappears after opening</small></span></button>`
+          : m.viewOnce && m.viewOnceOpened
+            ? `<div class="ent-viewonce-opened">👁 View once · opened${m.from === ent.me ? ' by recipient' : ''} — gone</div>`
+            : `${m.text ? `<div class="ent-btext">${richText(m.text)}</div>` : ''}${attachmentHtml(m)}${pollHtml(m)}${specialHtml(m)}${m.viewOnce ? `<div class="ent-viewonce-tag">👁 View once · ${m.from === ent.me ? 'not opened yet' : ''}</div>` : ''}`}
+        ${threadCount ? `<button class="ent-threadlink" data-act="thread">🧵 ${threadCount} repl${threadCount === 1 ? 'y' : 'ies'} · ${esc(m.thread[threadCount - 1].name)}: ${esc(m.thread[threadCount - 1].text.slice(0, 60))}</button>` : ''}
+        <div class="ent-bmeta">${m.expiresAt ? '⏱ ' : ''}${m.edited ? 'edited · ' : ''}${timeOf(m.at)} ${ticksHtml(m)}</div>
         ${reactions ? `<div class="ent-reactions">${reactions}</div>` : ''}
         <div class="ent-msgtools">
           ${['❤️', '👍', '🔥', '😂'].map(e => `<button data-react="${e}" title="React">${e}</button>`).join('')}
           <button data-act="reply" title="Reply">↩</button>
+          <button data-act="thread" title="Thread">🧵</button>
+          <button data-act="star" title="${isStarred(m.id) ? 'Unstar' : 'Star'}">${isStarred(m.id) ? '🌟' : '⭐'}</button>
+          ${m.viewOnce ? '' : '<button data-act="forward" title="Forward">⤴</button>'}
           <button data-act="pin" title="Pin">📌</button>
           <button data-act="copy" title="Copy">⧉</button>
-          ${mineMsg ? '<button data-act="edit" title="Edit">✎</button><button data-act="delete" title="Delete">🗑</button>' : ''}
+          ${mineMsg ? '<button data-act="info" title="Message info">ℹ️</button><button data-act="edit" title="Edit">✎</button><button data-act="delete" title="Delete">🗑</button>' : ''}
         </div>
       </div>
     </div>`;
@@ -832,6 +1344,7 @@
     });
   }
   function wireMessages(box) {
+    box.querySelectorAll('[data-contact-dm]').forEach(x => x.onclick = () => openRoom('dm:' + x.dataset.contactDm));
     box.querySelectorAll('.ent-msg').forEach(el => {
       const m = messages.find(x => x.id === el.dataset.id);
       if (!m) return;
@@ -850,7 +1363,27 @@
       el.querySelectorAll('[data-act]').forEach(btn => btn.onclick = async () => {
         const act = btn.dataset.act;
         try {
-          if (act === 'reply') { replyTo = m; renderReplyBar(); shell().querySelector('#entInput')?.focus(); }
+          if (act === 'viewonce') {
+            const j = await api('/api/enterprise/view-once/open', { room, id: m.id });
+            const r = j.message;
+            const p = shell().querySelector('.ent-pop');
+            p.hidden = false;
+            p.innerHTML = `<div class="ent-pop-wide"><h2>👁 View once</h2>
+              <p class="ent-sub">From ${esc(r.name)} · this disappears when you close it</p>
+              ${r.text ? `<div class="ent-btext">${richText(r.text)}</div>` : ''}
+              ${attachmentHtml(r)}${specialHtml(r)}
+              <button class="ent-white" id="entVoClose">Close</button></div>`;
+            p.querySelector('#entVoClose').onclick = () => { p.hidden = true; renderMessages(false); };
+            p.querySelectorAll('[data-contact-dm]').forEach(x => x.onclick = () => { p.hidden = true; openRoom('dm:' + x.dataset.contactDm); });
+            Object.assign(m, { viewOnceOpened: true, locked: false, text: '', attachment: null, location: null, sticker: null, contact: null });
+          }
+          else if (act === 'reply') { replyTo = m; renderReplyBar(); shell().querySelector('#entInput')?.focus(); }
+          else if (act === 'thread') { threadMsgId = m.id; renderThread(); }
+          else if (act === 'star') {
+            const j = await api('/api/enterprise/star', { room, id: m.id });
+            ent.starredIds = j.starredIds; renderMessages(false);
+          } else if (act === 'forward') openForward(m);
+          else if (act === 'info') openInfo(m);
           else if (act === 'copy') await navigator.clipboard.writeText(m.text || m.attachment?.name || m.poll?.question || '');
           else if (act === 'pin') { const j = await api('/api/enterprise/pin', { room, id: m.id }); Object.assign(m, j.message); renderMessages(false); }
           else if (act === 'edit') {
@@ -862,6 +1395,75 @@
         } catch (e) { alert(e.message); }
       });
     });
+  }
+  function openForward(m) {
+    const p = shell().querySelector('.ent-pop');
+    p.hidden = false;
+    p.innerHTML = `<div class="ent-pop-wide"><h2>⤴ Forward to…</h2>
+      <div class="ent-fwd-list">
+        <button class="ent-white" data-fwd="group">👥 ${esc(ent.name)} (group)</button>
+        ${ent.members.filter(x => x.username !== ent.me).map(x =>
+          `<button class="ent-ghost" data-fwd="dm:${esc(x.username)}">${esc(x.name || x.username)}</button>`).join('')}
+      </div>
+      <button class="ent-ghost" id="entFwdNo">Cancel</button></div>`;
+    p.querySelector('#entFwdNo').onclick = () => p.hidden = true;
+    p.querySelectorAll('[data-fwd]').forEach(x => x.onclick = async () => {
+      try {
+        await api('/api/enterprise/forward', { room, id: m.id, toRoom: x.dataset.fwd });
+        p.hidden = true;
+        toast('⤴ Forwarded', 'Message forwarded.', x.dataset.fwd);
+      } catch (e) { alert(e.message); }
+    });
+  }
+  async function openInfo(m) {
+    try {
+      const j = await api('/api/enterprise/message/info', { room, id: m.id });
+      const p = shell().querySelector('.ent-pop');
+      p.hidden = false;
+      p.innerHTML = `<div class="ent-pop-wide"><h2>ℹ️ Message info</h2>
+        <p class="ent-sub">Sent ${new Date(j.sentAt).toLocaleString()}</p>
+        <div class="ent-info-list">
+          <h3>✓✓ Read by ${j.readers.length}/${j.total}</h3>
+          ${j.readers.map(r => `<p><span class="ent-ticks blue">✓✓</span> <b>${esc(r.name)}</b>${r.at ? ' · ' + new Date(r.at).toLocaleString() : ''}</p>`).join('') || '<p>Nobody yet.</p>'}
+          ${j.notRead.length ? `<h3>Not read yet</h3>${j.notRead.map(r => `<p><span class="ent-ticks">✓✓</span> ${esc(r.name)}</p>`).join('')}` : ''}
+        </div>
+        <button class="ent-white" id="entInfoOk">Close</button></div>`;
+      p.querySelector('#entInfoOk').onclick = () => p.hidden = true;
+    } catch (e) { alert(e.message); }
+  }
+  function renderThread() {
+    const box = shell().querySelector('#entThread');
+    if (!box) return;
+    const m = messages.find(x => x.id === threadMsgId);
+    if (!m) { box.hidden = true; threadMsgId = null; return; }
+    box.hidden = false;
+    box.innerHTML = `<div class="ent-thread-head"><b>🧵 Thread</b>
+        <button id="entThreadX" title="Close thread">×</button></div>
+      <div class="ent-thread-orig"><b>${esc(m.name)}</b><div>${richText(m.text || m.poll?.question || m.attachment?.name || '')}</div>
+        <small>${timeOf(m.at)}</small></div>
+      <div class="ent-thread-list">${(m.thread || []).map(r => `<div class="ent-thread-reply ${r.from === ent.me ? 'me' : ''}">
+        <b>${esc(r.name)}</b><div>${richText(r.text)}</div><small>${timeOf(r.at)}</small></div>`).join('')
+        || '<p class="ent-sub">No replies yet — start the thread.</p>'}</div>
+      <div class="ent-thread-composer">
+        <input id="entThreadInput" placeholder="Reply in thread…">
+        <button class="ent-white ent-small" id="entThreadSend">Send</button>
+      </div>`;
+    box.querySelector('#entThreadX').onclick = () => { threadMsgId = null; box.hidden = true; };
+    const send = async () => {
+      const input = box.querySelector('#entThreadInput');
+      const text = input.value.trim();
+      if (!text) return;
+      try {
+        const j = await api('/api/enterprise/thread', { room, id: m.id, text });
+        Object.assign(m, j.message);
+        renderMessages(false); renderThread();
+        shell().querySelector('#entThreadInput')?.focus();
+      } catch (e) { alert(e.message); }
+    };
+    box.querySelector('#entThreadSend').onclick = send;
+    box.querySelector('#entThreadInput').onkeydown = e => { if (e.key === 'Enter') send(); };
+    const list = box.querySelector('.ent-thread-list');
+    list.scrollTop = list.scrollHeight;
   }
   function renderReplyBar() {
     const bar = shell().querySelector('#entReplyBar');

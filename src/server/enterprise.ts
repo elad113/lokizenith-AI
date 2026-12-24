@@ -332,14 +332,47 @@ export function registerEnterprise(app: express.Express, h: H) {
 
   app.post('/api/enterprise/leave', (req, res) => {
     const x = member(req, res); if (!x) return;
-    if (x.e.owner === x.u.username) return res.status(400).json({ ok: false, error: 'Owner must delete or transfer first' });
-    logActivity(x.e, '🚪', 'left the Enterprise', x.u.username);
-    x.e.members = x.e.members.filter((m: any) => m.username !== x.u.username);
-    voiceRooms.get(x.e.code)?.delete(x.u.username);
+    const e = x.e, me = x.u.username;
+    const remaining = e.members.filter((m: any) => m.username !== me);
+    const wasOwner = e.owner === me;
+    let newOwner: any = null;
+
+    logActivity(e, '🚪', 'left the Enterprise', me);
+    if (wasOwner && remaining.length) {
+      // Ownership passes to a random remaining member (crypto-random pick).
+      newOwner = remaining[crypto.randomInt(remaining.length)];
+      e.owner = newOwner.username;
+      e.ownerName = newOwner.name || newOwner.username;
+      newOwner.role = 'owner';
+      logActivity(e, '👑', `became the new owner (ownership transferred randomly after the previous owner left)`, newOwner.username);
+      addMemory(e, newOwner.username, newOwner.name || newOwner.username,
+        `Ownership of "${e.name}" transferred randomly to ${newOwner.name || newOwner.username} after the previous owner left.`, 'system');
+    }
+    e.members = remaining;
+    if (e.oncall === me) e.oncall = newOwner ? newOwner.username : null;
+    voiceRooms.get(e.code)?.delete(me);
+
+    if (!remaining.length) {
+      // Last member out: the Enterprise itself is removed.
+      delete pc()[e.code];
+      hub.delete(e.code);
+      voiceRooms.delete(e.code);
+      persistStore();
+      return res.json({ ok: true, deleted: true, newOwner: null });
+    }
     persistStore();
-    broadcast(x.e.code, 'members', { members: x.e.members, online: onlineOf(x.e.code) });
-    broadcast(x.e.code, 'voice', { voice: voiceList(x.e.code) });
-    res.json({ ok: true });
+    broadcast(e.code, 'members', { members: e.members, online: onlineOf(e.code) });
+    broadcast(e.code, 'voice', { voice: voiceList(e.code) });
+    // Full refresh so the new owner immediately gets Manage/owner UI.
+    broadcast(e.code, 'enterprise', { refresh: true });
+    if (newOwner) broadcast(e.code, 'org', {
+      icon: '👑', title: 'You are now the owner',
+      body: `Ownership of ${e.name} passed to you after the previous owner left.`,
+    }, newOwner.username);
+    res.json({
+      ok: true, deleted: false,
+      newOwner: newOwner ? { username: newOwner.username, name: newOwner.name || newOwner.username } : null,
+    });
   });
 
   app.post('/api/enterprise/remove', (req, res) => {
@@ -501,13 +534,16 @@ export function registerEnterprise(app: express.Express, h: H) {
   const cleanAttachment = (a: any) => {
     if (!a || typeof a.dataUrl !== 'string') return null;
     const m = a.dataUrl.match(/^data:([\w.+/-]+);base64,([A-Za-z0-9+/=]+)$/);
-    if (!m || a.dataUrl.length > 3_600_000) return 'too-big';
+    if (!m) return 'too-big';
+    const padding = m[2].endsWith('==') ? 2 : m[2].endsWith('=') ? 1 : 0;
+    const size = Math.floor(m[2].length * 0.75) - padding;
+    if (size > 50 * 1024 * 1024) return 'too-big';
     const mime = m[1].toLowerCase();
     const kind = mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : 'file';
     return {
       kind, mime, name: clean(a.name, 120) || (kind === 'audio' ? 'voice.webm' : 'file'),
-      size: Math.round(m[2].length * 0.75), dataUrl: a.dataUrl,
-      duration: Math.max(0, Math.min(600, Number(a.duration) || 0)),
+      size, dataUrl: a.dataUrl,
+      duration: Math.max(0, Number(a.duration) || 0), // no voice duration limit
     };
   };
   const cleanPoll = (p: any) => {
@@ -537,7 +573,7 @@ export function registerEnterprise(app: express.Express, h: H) {
     const room = String(req.body.room || 'group');
     const text = cleanText(req.body.text, 4000);
     const attachment = cleanAttachment(req.body.attachment);
-    if (attachment === 'too-big') return res.status(413).json({ ok: false, error: 'File too large (max ~2.5MB)' });
+    if (attachment === 'too-big') return res.status(413).json({ ok: false, error: 'File too large (max 50MB)' });
     const poll = cleanPoll(req.body.poll);
     if (poll === 'bad') return res.status(400).json({ ok: false, error: 'Poll needs a question and 2+ options' });
     const location = cleanLocation(req.body.location);

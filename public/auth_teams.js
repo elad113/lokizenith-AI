@@ -1284,12 +1284,14 @@ let lzLastEnvsRaw = (() => { try { return localStorage.getItem(LZ_RD41_ENVS_KEY)
 function lzReadLocalEnvs(){
   try { const v = JSON.parse(localStorage.getItem(LZ_RD41_ENVS_KEY) || '[]'); return Array.isArray(v) ? v.filter(e => e && e.id) : []; } catch(_){ return []; }
 }
+function lzDeletedEnvs(){ try { return JSON.parse(localStorage.getItem('lz.rd41.envDeleted') || '{}') || {}; } catch(_){ return {}; } }
 function lzMergeLokiCodeEnvs(existing, incoming){
+  const deleted = lzDeletedEnvs();
   const envMap = new Map();
   for (const list of [existing, incoming]){
     if (!Array.isArray(list)) continue;
     for (const env of list){
-      if (!env || typeof env !== 'object' || !env.id) continue;
+      if (!env || typeof env !== 'object' || !env.id || deleted[String(env.id)]) continue;
       const id = String(env.id);
       const prev = envMap.get(id);
       if (!prev){
@@ -1326,7 +1328,11 @@ function lzMergeLokiCodeEnvs(existing, incoming){
 function lzApplyLokiCodeEnvs(data){
   // Never absorb (or later re-upload) another account's envs while inspecting it.
   if (!data || typeof data !== 'object' || state.inspectBackup) return;
-  if (!Array.isArray(data.lokiCodeEnvs) || !data.lokiCodeEnvs.length) return;
+  if (data.lokiCodeEnvDeleted && typeof data.lokiCodeEnvDeleted === 'object'){
+    const mergedDel = Object.assign({}, lzDeletedEnvs(), data.lokiCodeEnvDeleted);
+    try { localStorage.setItem('lz.rd41.envDeleted', JSON.stringify(mergedDel)); } catch(_){}
+  }
+  if (!Array.isArray(data.lokiCodeEnvs)) return;
   try {
     const merged = lzMergeLokiCodeEnvs(lzReadLocalEnvs(), data.lokiCodeEnvs);
     if (!merged.length) return;
@@ -1525,7 +1531,8 @@ function buildLiveSyncPayload(){
   // the admin's envs never land in the inspected user's data.
   if (!state.inspectBackup){
     const envs = lzReadLocalEnvs();
-    if (envs.length) payload.lokiCodeEnvs = envs;
+    payload.lokiCodeEnvs = envs;
+    payload.lokiCodeEnvDeleted = lzDeletedEnvs();
   }
   return payload;
 }

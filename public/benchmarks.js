@@ -26,12 +26,12 @@ const isHe = () => (window.I18N && I18N.lang === 'he') || document.documentEleme
 const t = s => isHe() && HE[s] ? HE[s] : (window.I18N && !isHe() ? I18N.t(s) : s);
 const PL = ['1st','2nd','3rd','4th','5th'];
 const MEDAL = ['🥇','🥈','🥉','4','5'];
-const MONO = {vision:'V',ultron:'U',fera:'F',nemotron:'N'};
+const MONO = {vision:'V',gemini:'G',grok:'X',deepseek:'D'};
 let cache = null;
 
 async function load(){
   if (cache) return cache;
-  const r = await fetch('/benchmarks.json?v=20261224vision42c', {cache:'no-cache'});
+  const r = await fetch('/benchmarks.json?v=20261224vision42d', {cache:'no-cache'});
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return (cache = await r.json());
 }
@@ -160,7 +160,7 @@ async function render(el, opts = {}){
     </div>
     <div class="bm-filters" role="tablist">${cats.map((c, i) => `<button type="button" role="tab" data-cat="${esc(c)}" class="${i === 0 ? 'on' : ''}">${esc(t(c))}</button>`).join('')}</div>
     ${speedBoard(d, M)}
-    <section data-cat-wrap="h2h"><div class="bm-sec-h"><h3>${esc(t('Head-to-head'))}</h3><small>${esc(t('Same 16 tasks, measured live'))}</small></div>
+    <section data-cat-wrap="h2h"><div class="bm-sec-h"><h3>${esc(t('Head-to-head'))}</h3><small>Vision measured live · Gemini/Grok/DeepSeek published · directional only</small></div>
       <div class="bm-grid">${d.benchmarks.map(b => benchCard(b, M)).join('')}</div></section>
     ${extraGrid(d.extra)}
     ${podium(d, M)}

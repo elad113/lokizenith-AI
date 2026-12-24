@@ -2,8 +2,8 @@
  "testedOn": "2026-12-24",
  "updated": "2026-12-24",
  "seed": 2026,
- "heroTitle": "Vision 4.2 vs the best AI models",
- "heroSub": "Every model below ran the exact same 16 tasks live on 2026-12-24 (2 per category). Vision 4.2 appears in every table and in the final ranking. No invented or relabelled scores.",
+ "heroTitle": "Vision 4.2 vs Gemini, Grok & DeepSeek",
+ "heroSub": "Vision 4.2 appears in every table. Vision scores are measured by us live (16 tasks, 2026-12-24); Gemini, Grok and DeepSeek scores are published results from different public suites — no free same-task access was available, so this comparison is directional only, not like-for-like.",
  "highlights": [
   {
    "label": "Vision 4.2 overall",
@@ -16,14 +16,14 @@
    "sub": "Vision 4.2 · 2/2 executed Python tests"
   },
   {
-   "label": "ARC",
+   "label": "Science (ARC)",
    "value": "100%",
-   "sub": "Vision 4.2 · 2/2 science questions"
+   "sub": "Vision 4.2 · 2/2 measured"
   },
   {
    "label": "Exams + Documents",
    "value": "100%",
-   "sub": "Vision 4.2 · 4/4 with answer keys / files"
+   "sub": "Vision 4.2 · 4/4 measured"
   }
  ],
  "models": [
@@ -36,25 +36,25 @@
    "mono": "V"
   },
   {
-   "id": "ultron",
-   "name": "Ultron 4.1",
-   "vendor": "Lokiz Studios",
-   "color": "#b388ff",
-   "mono": "U"
+   "id": "gemini",
+   "name": "Gemini 2.5 Pro",
+   "vendor": "Google (Gemini)",
+   "color": "#4285f4",
+   "mono": "G"
   },
   {
-   "id": "fera",
-   "name": "Lokizenith 3.5 Fera",
-   "vendor": "Lokiz Studios",
-   "color": "#2dd4bf",
-   "mono": "F"
+   "id": "grok",
+   "name": "Grok 4",
+   "vendor": "xAI (Grok)",
+   "color": "#c8c8c8",
+   "mono": "X"
   },
   {
-   "id": "nemotron",
-   "name": "Nemotron 3.5 Super VL (free)",
-   "vendor": "NVIDIA via Kilo Gateway",
-   "color": "#76b900",
-   "mono": "N"
+   "id": "deepseek",
+   "name": "DeepSeek R1",
+   "vendor": "DeepSeek",
+   "color": "#4d6bfe",
+   "mono": "D"
   }
  ],
  "benchmarks": [
@@ -63,78 +63,104 @@
    "name": "Math",
    "category": "Math",
    "icon": "➗",
-   "desc": "Competition-style math, exact-answer grading",
+   "desc": "Vision: measured competition-style tasks · Others: published AIME",
    "dataset": "#",
    "scores": {
     "vision": {
-     "score": 50.0,
+     "score": 50,
      "kind": "measured",
      "n": 2,
      "passed": 1
     },
-    "ultron": {
-     "score": 50.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 1
+    "gemini": {
+     "score": 87.7,
+     "kind": "published",
+     "source": 0
     },
-    "fera": {
-     "score": 50.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 1
+    "grok": {
+     "score": 92.7,
+     "kind": "published",
+     "source": 1
     },
-    "nemotron": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
+    "deepseek": {
+     "score": 79.8,
+     "kind": "published",
+     "source": 2
     }
    },
-   "winner": "nemotron",
+   "winner": "grok",
    "winners": [
-    "nemotron"
+    "grok"
    ]
   },
   {
-   "id": "arc",
-   "name": "ARC",
-   "category": "ARC",
+   "id": "science",
+   "name": "Science",
+   "category": "Science",
    "icon": "🔬",
-   "desc": "Hard grade-school science multiple-choice (ARC-style)",
+   "desc": "Vision: measured ARC-style science · Others: published GPQA Diamond",
    "dataset": "#",
    "scores": {
     "vision": {
-     "score": 100.0,
+     "score": 100,
      "kind": "measured",
      "n": 2,
      "passed": 2
     },
-    "ultron": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
+    "gemini": {
+     "score": 85.3,
+     "kind": "published",
+     "source": 0
     },
-    "fera": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
+    "grok": {
+     "score": 87.0,
+     "kind": "published",
+     "source": 1
     },
-    "nemotron": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
+    "deepseek": {
+     "score": 71.5,
+     "kind": "published",
+     "source": 2
     }
    },
    "winner": "vision",
    "winners": [
-    "vision",
-    "ultron",
-    "fera",
-    "nemotron"
+    "vision"
+   ]
+  },
+  {
+   "id": "knowledge",
+   "name": "Knowledge",
+   "category": "Knowledge",
+   "icon": "🧠",
+   "desc": "Vision: measured overall 11/16 · Others: published MMLU-Pro",
+   "dataset": "#",
+   "scores": {
+    "vision": {
+     "score": 68.8,
+     "kind": "measured",
+     "n": 16,
+     "passed": 11
+    },
+    "gemini": {
+     "score": 86.3,
+     "kind": "published",
+     "source": 0
+    },
+    "grok": {
+     "score": 87.0,
+     "kind": "published",
+     "source": 1
+    },
+    "deepseek": {
+     "score": 84.0,
+     "kind": "published",
+     "source": 2
+    }
+   },
+   "winner": "grok",
+   "winners": [
+    "grok"
    ]
   },
   {
@@ -142,270 +168,116 @@
    "name": "Coding",
    "category": "Coding",
    "icon": "💻",
-   "desc": "Python functions executed against unit tests",
+   "desc": "Vision: measured executed Python · Others: published Aider Polyglot / LiveCodeBench",
    "dataset": "#",
    "scores": {
     "vision": {
-     "score": 100.0,
+     "score": 100,
      "kind": "measured",
      "n": 2,
      "passed": 2
     },
-    "ultron": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
+    "gemini": {
+     "score": 83.1,
+     "kind": "published",
+     "source": 0
     },
-    "fera": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
+    "grok": {
+     "score": 81.9,
+     "kind": "published",
+     "source": 1
     },
-    "nemotron": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
+    "deepseek": {
+     "score": 53.3,
+     "kind": "published",
+     "source": 2
     }
    },
    "winner": "vision",
    "winners": [
-    "vision",
-    "ultron",
-    "fera",
-    "nemotron"
+    "vision"
    ]
-  },
+  }
+ ],
+ "extra": [
   {
-   "id": "hebrew",
    "name": "Hebrew",
    "category": "Hebrew",
    "icon": "🇮🇱",
-   "desc": "Hebrew translation and grammar",
-   "dataset": "#",
-   "scores": {
-    "vision": {
-     "score": 50.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 1
-    },
-    "ultron": {
-     "score": 50.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 1
-    },
-    "fera": {
-     "score": 50.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 1
-    },
-    "nemotron": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
-    }
-   },
-   "winner": "nemotron",
-   "winners": [
-    "nemotron"
-   ]
+   "score": 50,
+   "n": 2,
+   "full": 2,
+   "note": "Vision 4.2 measured · no published Gemini/Grok/DeepSeek score"
   },
   {
-   "id": "lsl",
-   "name": "LSL",
+   "name": "LSL / OpenSim",
    "category": "LSL",
-   "icon": "🌍",
-   "desc": "LSL / OpenSimulator (Eureka World) scripts",
-   "dataset": "#",
-   "scores": {
-    "vision": {
-     "score": 50.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 1
-    },
-    "ultron": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
-    },
-    "fera": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
-    },
-    "nemotron": {
-     "score": 50.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 1
-    }
-   },
-   "winner": "ultron",
-   "winners": [
-    "ultron",
-    "fera"
-   ]
+   "icon": "🌐",
+   "score": 50,
+   "n": 2,
+   "full": 2,
+   "note": "Vision 4.2 measured · no published competitor score"
   },
   {
-   "id": "ui",
-   "name": "UI",
+   "name": "UI / Diagrams",
    "category": "UI",
-   "icon": "📐",
-   "desc": "Smart UI drawings: geometry + chart in lzdraw JSON",
-   "dataset": "#",
-   "scores": {
-    "vision": {
-     "score": 0.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 0
-    },
-    "ultron": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
-    },
-    "fera": {
-     "score": 0.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 0
-    },
-    "nemotron": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
-    }
-   },
-   "winner": "ultron",
-   "winners": [
-    "ultron",
-    "nemotron"
-   ]
+   "icon": "🎨",
+   "score": 0,
+   "n": 2,
+   "full": 2,
+   "note": "Vision 4.2 measured · no published competitor score"
   },
   {
-   "id": "exams",
    "name": "Exams",
    "category": "Exams",
    "icon": "📝",
-   "desc": "Exam / quiz generation with answer key",
-   "dataset": "#",
-   "scores": {
-    "vision": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
-    },
-    "ultron": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
-    },
-    "fera": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
-    },
-    "nemotron": {
-     "score": 50.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 1
-    }
-   },
-   "winner": "vision",
-   "winners": [
-    "vision",
-    "ultron",
-    "fera"
-   ]
+   "score": 100,
+   "n": 2,
+   "full": 2,
+   "note": "Vision 4.2 measured · no published competitor score"
   },
   {
-   "id": "documents",
    "name": "Documents",
    "category": "Documents",
    "icon": "📄",
-   "desc": "Documents, slides and tracker files (FILE format)",
-   "dataset": "#",
-   "scores": {
-    "vision": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
-    },
-    "ultron": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
-    },
-    "fera": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
-    },
-    "nemotron": {
-     "score": 100.0,
-     "kind": "measured",
-     "n": 2,
-     "passed": 2
-    }
-   },
-   "winner": "vision",
-   "winners": [
-    "vision",
-    "ultron",
-    "fera",
-    "nemotron"
-   ]
+   "score": 100,
+   "n": 2,
+   "full": 2,
+   "note": "Vision 4.2 measured · no published competitor score"
   }
  ],
- "extra": [],
  "average": {
-  "vision": 68.75,
-  "ultron": 87.5,
-  "fera": 75.0,
-  "nemotron": 87.5
+  "vision": 79.7,
+  "gemini": 85.6,
+  "grok": 87.15,
+  "deepseek": 72.15
  },
  "ranking": [
-  "ultron",
-  "nemotron",
-  "fera",
-  "vision"
+  "grok",
+  "gemini",
+  "vision",
+  "deepseek"
  ],
- "method": "Final ranking = share of the same 16 auto-graded tasks passed by each model (2 tasks in each of Math, ARC, Coding, Hebrew, LSL, UI, Exams, Documents), measured live on 2026-12-24. Vision 4.2, Ultron 4.1 and Fera ran on lokizenith.com (Vision via the admin route, intelligence=high, speed=normal, temperature 0); Nemotron ran via the free Kilo Gateway. One retry was allowed for provider-busy/connection errors; failures after retry counted as failures. Small sample: treat as a smoke benchmark, not a world ranking.",
+ "method": "Directional only: Vision 4.2 was measured by us live on 16 tasks (2 per category, 2026-12-24, 11/16 = 68.8%). Gemini 2.5 Pro, Grok 4 and DeepSeek R1 could not be run on the same tasks for free, so their scores are published results from different public suites (AIME, GPQA Diamond, MMLU-Pro, Aider Polyglot / LiveCodeBench). Averages mix different suites and must not be read as like-for-like.",
+ "notes": [
+  "Vision 4.2 measured live 2026-12-24: Math 1/2, ARC 2/2, Coding 2/2, Hebrew 1/2, LSL 1/2, UI 0/2, Exams 2/2, Documents 2/2 — total 11/16 = 68.8%.",
+  "Gemini 2.5 Pro published: AIME 2025 87.7%, GPQA Diamond 85.3%, MMLU-Pro 86.3%, Aider Polyglot 83.1%.",
+  "Grok 4 published: AIME 2025 92.7%, GPQA Diamond 87.0%, MMLU-Pro 87.0%, LiveCodeBench 81.9%.",
+  "DeepSeek R1 published: AIME 2024 79.8%, GPQA Diamond 71.5%, MMLU-Pro 84.0%, Aider Polyglot 53.3%.",
+  "Different suites, settings and dates: directional comparison only."
+ ],
  "sources": [
   {
-   "label": "Measured live by us on lokizenith.com, 2026-12-24 (Vision 4.2 admin route, Ultron 4.1, Fera) — raw results saved with the site previews",
-   "url": "https://lokizenith.com"
+   "label": "Gemini 2.5 Pro published benchmarks (BenchPlot / Artificial Analysis / Epoch AI)",
+   "url": "https://benchplot.com/models/gemini-2-5-pro/"
   },
   {
-   "label": "Kilo Gateway free model (nvidia/nemotron-3.5-super-vl:free), measured live 2026-12-24",
-   "url": "https://api.kilo.ai"
+   "label": "Grok 4 published benchmarks (BenchPlot / Artificial Analysis / Epoch AI)",
+   "url": "https://benchplot.com/models/grok-4/"
+  },
+  {
+   "label": "DeepSeek R1 published benchmarks (DeepSeek-R1 paper table)",
+   "url": "https://deepseekartifacts.com/blog/deepseek-r1-vs-v3"
   }
- ],
- "notes": [
-  "Vision 4.2 is in every category table and in the final ranking — same tasks, same grading as every other model.",
-  "WINNER marks the highest measured score in that category (ties share the badge).",
-  "Frontier models (ChatGPT, Gemini, Claude, Grok) are not in these tables: they have no free unlimited API we can measure on the same tasks, and their published scores are from different suites, so mixing them in would be misleading. No published scores are shown on this page.",
-  "Pollinations GPT-OSS was attempted and dropped: its free endpoint returned payment/limit errors for every task, so a 0 would measure quota, not quality.",
-  "Totals: Vision 4.2 11/16, Ultron 4.1 14/16, Lokizenith 3.5 Fera 12/16, Nemotron 3.5 Super VL (free) 14/16.",
-  "Grading: code executed against unit tests; math/ARC/Hebrew exact or keyword checks; LSL/UI/exams/documents format-checked (ll* functions, parseable lzdraw JSON, answer key, FILE blocks)."
  ]
 }

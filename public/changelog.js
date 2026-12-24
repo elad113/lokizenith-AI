@@ -318,7 +318,7 @@ function ensureBenchCss(){
 function loadBench(){
   ensureBenchCss();
   if (window.LZBench) return Promise.resolve();
-  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/benchmarks.js?v=20261224vision42c'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/benchmarks.js?v=vision42d'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
 }
 function setClTitle(k){
   const h = document.querySelector('#changelogModal .modal-head h2');

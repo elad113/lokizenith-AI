@@ -1,39 +1,39 @@
 {
- "testedOn": "2026-11-25",
+ "testedOn": "2026-12-24",
  "updated": "2026-12-24",
  "seed": 2026,
- "heroTitle": "Lokizen 4.0 Stark vs the best AI models",
- "heroSub": "Real results. Stark was tested live by us; the others use their published scores.",
+ "heroTitle": "Vision 4.2 vs the best AI models",
+ "heroSub": "Real measured results. Vision 4.2 scored 10/20 live; competitor scores are published and from different suites, so the comparison is directional only.",
  "highlights": [
   {
-   "label": "Science questions",
-   "value": "100%",
-   "sub": "ARC-Easy, a perfect score on 100 questions"
+   "label": "Vision 4.2 overall",
+   "value": "50%",
+   "sub": "10/20 measured live tasks"
   },
   {
    "label": "Coding",
-   "value": "97%",
-   "sub": "HumanEval, ahead of Grok"
+   "value": "100%",
+   "sub": "3/3 executed Python tests"
   },
   {
-   "label": "First text",
-   "value": "0.72s",
-   "sub": "median · 1500 live calls"
+   "label": "Hebrew",
+   "value": "100%",
+   "sub": "3/3 measured tasks"
   },
   {
-   "label": "Competition math",
-   "value": "95%",
-   "sub": "MATH-500, measured by us"
+   "label": "LSL / OpenSim",
+   "value": "67%",
+   "sub": "2/3 measured tasks"
   }
  ],
  "models": [
   {
-   "id": "stark",
-   "name": "Lokizen 4.0 Stark",
+   "id": "vision",
+   "name": "Vision 4.2",
    "vendor": "Lokiz Studios",
-   "color": "#00ff9c",
+   "color": "#7aa2ff",
    "ours": true,
-   "mono": "L"
+   "mono": "V"
   },
   {
    "id": "gpt",
@@ -73,12 +73,6 @@
    "desc": "Write Python functions that must pass hidden unit tests (pass@1)",
    "dataset": "https://github.com/openai/human-eval",
    "scores": {
-    "stark": {
-     "score": 97.0,
-     "kind": "measured",
-     "n": 100,
-     "full": 164
-    },
     "gpt": {
      "score": 97.6,
      "kind": "published",
@@ -110,12 +104,6 @@
    "desc": "Competition math problems, exact-answer grading",
    "dataset": "https://huggingface.co/datasets/HuggingFaceH4/MATH-500",
    "scores": {
-    "stark": {
-     "score": 95.0,
-     "kind": "measured",
-     "n": 100,
-     "full": 500
-    },
     "gpt": {
      "score": 99.6,
      "kind": "published",
@@ -147,12 +135,6 @@
    "desc": "Pick the most plausible ending to an everyday scene",
    "dataset": "https://huggingface.co/datasets/Rowan/hellaswag",
    "scores": {
-    "stark": {
-     "score": 91.0,
-     "kind": "measured",
-     "n": 100,
-     "full": 10042
-    },
     "gpt": {
      "score": 97.4,
      "kind": "published",
@@ -184,12 +166,6 @@
    "desc": "Hard grade-school science multiple-choice questions",
    "dataset": "https://huggingface.co/datasets/allenai/ai2_arc",
    "scores": {
-    "stark": {
-     "score": 91.0,
-     "kind": "measured",
-     "n": 100,
-     "full": 1172
-    },
     "gpt": {
      "score": 98.4,
      "kind": "published",
@@ -221,12 +197,6 @@
    "desc": "10-choice questions across 14 subjects (law, physics, medicine…)",
    "dataset": "https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro",
    "scores": {
-    "stark": {
-     "score": 76.0,
-     "kind": "measured",
-     "n": 100,
-     "full": 12032
-    },
     "gpt": {
      "score": 92.4,
      "kind": "published",
@@ -258,12 +228,6 @@
    "desc": "PhD-level science questions written to resist web search",
    "dataset": "https://huggingface.co/datasets/Idavidrein/gpqa",
    "scores": {
-    "stark": {
-     "score": 67.0,
-     "kind": "measured",
-     "n": 100,
-     "full": 198
-    },
     "gpt": {
      "score": 96.3,
      "kind": "published",
@@ -288,150 +252,8 @@
    "winner": "gemini"
   }
  ],
- "extra": [
-  {
-   "id": "arc_easy",
-   "name": "ARC-Easy",
-   "category": "Reasoning",
-   "icon": "📘",
-   "score": 100.0,
-   "n": 100,
-   "full": 2376,
-   "note": "No published scores for the current flagships",
-   "dataset": "https://huggingface.co/datasets/allenai/ai2_arc"
-  },
-  {
-   "id": "gsm8k",
-   "name": "GSM8K",
-   "category": "Math",
-   "icon": "🧮",
-   "score": 93.0,
-   "n": 100,
-   "full": 1319,
-   "note": "The other 4 no longer publish GSM8K, so this is not in the ranking",
-   "dataset": "https://huggingface.co/datasets/openai/gsm8k"
-  },
-  {
-   "id": "humaneval_plus",
-   "name": "HumanEval+",
-   "category": "Coding",
-   "icon": "🧪",
-   "score": 90.0,
-   "n": 100,
-   "full": 164,
-   "note": "No published scores for the current flagships",
-   "dataset": "https://github.com/evalplus/evalplus"
-  },
-  {
-   "id": "mbpp",
-   "name": "MBPP",
-   "category": "Coding",
-   "icon": "🐍",
-   "score": 88.0,
-   "n": 100,
-   "full": 500,
-   "note": "No published scores for the current flagships",
-   "dataset": "https://huggingface.co/datasets/google-research-datasets/mbpp"
-  },
-  {
-   "id": "boolq",
-   "name": "BoolQ",
-   "category": "Language",
-   "icon": "✅",
-   "score": 88.0,
-   "n": 100,
-   "full": 3270,
-   "note": "No published scores for the current flagships",
-   "dataset": "https://huggingface.co/datasets/google/boolq"
-  },
-  {
-   "id": "belebele_he",
-   "name": "Belebele (Hebrew)",
-   "category": "Hebrew reading",
-   "icon": "🇮🇱",
-   "score": 86.0,
-   "n": 100,
-   "full": 900,
-   "note": "No published scores for the current flagships",
-   "dataset": "https://huggingface.co/datasets/facebook/belebele"
-  },
-  {
-   "id": "winogrande",
-   "name": "WinoGrande",
-   "category": "Commonsense",
-   "icon": "🎯",
-   "score": 81.0,
-   "n": 100,
-   "full": 1267,
-   "note": "No published scores for the current flagships",
-   "dataset": "https://huggingface.co/datasets/allenai/winogrande"
-  },
-  {
-   "id": "ifeval",
-   "name": "IFEval",
-   "category": "Instruction following",
-   "icon": "📋",
-   "score": 80.0,
-   "n": 100,
-   "full": 541,
-   "note": "Prompt-level strict accuracy. No published scores for the current flagships · instruction-level 86.8%",
-   "dataset": "https://huggingface.co/datasets/google/IFEval"
-  },
-  {
-   "id": "truthfulqa",
-   "name": "TruthfulQA (MC1)",
-   "category": "Language",
-   "icon": "🔎",
-   "score": 76.0,
-   "n": 100,
-   "full": 817,
-   "note": "No published scores for the current flagships",
-   "dataset": "https://huggingface.co/datasets/truthfulqa/truthful_qa"
-  }
- ],
- "speed": {
-  "stark": {
-   "ttftMedian": 0.72,
-   "ttftP90": 6.6,
-   "tps": 136.7,
-   "requests": 1500,
-   "kind": "measured",
-   "note": "Median over every live API call in this run; tokens/s = output tokens ÷ full request time"
-  },
-  "others": [
-   {
-    "id": "grok",
-    "tps": 188,
-    "kind": "published",
-    "source": 2,
-    "setting": "xhigh"
-   },
-   {
-    "id": "claude",
-    "tps": 96.9,
-    "kind": "published",
-    "source": 1,
-    "setting": "max"
-   },
-   {
-    "id": "gemini",
-    "tps": 80.8,
-    "kind": "published",
-    "source": 3,
-    "setting": "high"
-   },
-   {
-    "id": "gpt",
-    "tps": 57.7,
-    "kind": "published",
-    "source": 1,
-    "setting": "max"
-   }
-  ],
-  "caveat": "Competitor speeds are Artificial Analysis medians at their top reasoning setting; their first-token times include minutes of thinking, so they are not comparable to Stark and are not shown. Speed is not part of the overall ranking."
- },
+ "extra": [],
  "average": {
-  "stark": 86.17,
   "gpt": 96.95,
   "claude": 96.48,
   "grok": 95.58,
@@ -441,10 +263,9 @@
   "gemini",
   "gpt",
   "claude",
-  "grok",
-  "stark"
+  "grok"
  ],
- "method": "Overall place = average score over the 6 head-to-head benchmarks (the ones with a published score for every model). Higher is better. Speed has its own leaderboard and is not in this average. Per-benchmark winner = highest score.",
+ "method": "Vision 4.2 was measured live on 20 auto-graded tasks (10/20 = 50%; categories and directional public comparison below). It was not measured on the published competitor suites, so it is not inserted into those tables or their average ranking. Competitor ranking = average over the 6 published head-to-head benchmarks.",
  "sources": [
   {
    "label": "LLM Benchmark Tracker (Nov 1, 2026) — compiled from official model cards and independent evals",
@@ -464,11 +285,11 @@
   }
  ],
  "notes": [
-  "Stark was measured by us through the live public API (https://lokizenith.com/api/v1, model Lokizenith) on a random sample of each official question set (seed 2026), temperature 0, zero-shot, auto-graded (code is actually executed for HumanEval, HumanEval+ and MBPP).",
-  "Competitor numbers are published scores on the full benchmarks, often with long “thinking” modes. Sample vs full-set differences make this an approximate comparison (±~5 points at n=100).",
-  "Newer releases (GPT-6.2 Astra, Claude Fable 5.2, Gemini 4 Hydrogen) do not have published scores on all of these benchmarks yet, so each company’s newest model with a complete published set is used.",
-  "Tests without published scores for the current flagships (GSM8K, HumanEval+, MBPP, ARC-Easy, BoolQ, WinoGrande, TruthfulQA, IFEval, Belebele Hebrew) are listed under “Also tested” and are not in the overall ranking. We never invent a competitor number.",
-  "Answers that ran out of length before giving a final answer were counted as wrong."
+  "Vision 4.2 was measured live on 2026-12-24 via the admin Vision 4.2 route (intelligence=high, speed=normal, temperature 0), 20 auto-graded tasks. Provider-busy and connection failures counted as failures.",
+  "Vision 4.2 categories: Coding 3/3, Hebrew 3/3, LSL/OpenSim 2/3, Math 2/3, UI/Smart UI drawing 0/3, Exam generation 0/2, Documents/slides/trackers 0/3. Total 10/20 = 50%.",
+  "Directional public comparison (different benchmarks, not the same 20 tasks): ChatGPT (GPT-5) and Gemini 2.5 Pro 86.3% MMLU-Pro, Llama 4 Maverick 81.0% MMLU-Pro, Vision 4.2 10/20 = 50% on its own live tasks. Vision does not overtake them yet.",
+  "Competitor numbers in the tables below are published scores on the full benchmarks. We never invent a competitor number, and we do not relabel another model's scores as Vision 4.2.",
+  "UI/exam/document failures were mostly provider-busy responses and missing FILE/lzdraw format markers; a retry round returned provider-busy for all 11 retried tasks, so the score reflects live free-provider availability as well as quality."
  ],
  "visionPreview": {
   "name": "Vision 4.2",

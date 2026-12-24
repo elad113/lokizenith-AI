@@ -5,10 +5,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const HE = {
   'Benchmarks':'מבחני ביצועים',
   'View Benchmarks':'צפה במבחני הביצועים',
-  'Lokizen 4.0 Stark vs the world’s best models':'Lokizen 4.0 Stark מול מודלי ה-AI הטובים בעולם',
+  'Vision 4.2 vs the best AI models':'Vision 4.2 מול מודלי ה-AI הטובים ביותר',
   'Back to Updates':'חזרה לעדכונים',
-  'Lokizen 4.0 Stark vs the best AI models':'Lokizen 4.0 Stark מול מודלי ה-AI הטובים ביותר',
-  'Real results. Stark was tested live by us; the others use their published scores.':'תוצאות אמיתיות. את Stark בדקנו בעצמנו בזמן אמת; לשאר יש ציונים שפורסמו.',
+  'Real measured results. Vision 4.2 scored 10/20 live; competitor scores are published and from different suites, so the comparison is directional only.':'תוצאות מדודות אמיתיות. Vision 4.2 קיבל 10/20 בזמן אמת; ציוני המתחרים פורסמו וממבחנים שונים, ולכן ההשוואה כיוונית בלבד.',
   'Tested on':'נבדק ב־','Winner':'מנצח','WINNER':'מנצח','measured by us':'נמדד על ידינו','published':'פורסם',
   'Final ranking':'דירוג סופי','Speed':'מהירות','Speed leaderboard':'דירוג מהירות',
   'First text in':'טקסט ראשון תוך','Output speed':'מהירות פלט','tokens/s':'טוקנים/שנ׳','median':'חציון',
@@ -20,19 +19,19 @@ const HE = {
   'Could not load benchmarks.':'לא הצלחנו לטעון את המבחנים.',
   '1st':'מקום 1','2nd':'מקום 2','3rd':'מקום 3','4th':'מקום 4','5th':'מקום 5',
   'Total winner':'המנצח הכולל','not in overall ranking':'לא בדירוג הכולל',
-  'Head-to-head':'ראש בראש','All':'הכול','Where Stark stands out':'איפה שסטארק בולט',
+  'Head-to-head':'ראש בראש','All':'הכול','Published competitor scores':'ציוני מתחרים שפורסמו',
   'Open':'פתח'
 };
 const isHe = () => (window.I18N && I18N.lang === 'he') || document.documentElement.lang === 'he';
 const t = s => isHe() && HE[s] ? HE[s] : (window.I18N && !isHe() ? I18N.t(s) : s);
 const PL = ['1st','2nd','3rd','4th','5th'];
 const MEDAL = ['🥇','🥈','🥉','4','5'];
-const MONO = {stark:'L',gpt:'G',claude:'C',grok:'X',gemini:'G'};
+const MONO = {vision:'V',gpt:'G',claude:'C',grok:'X',gemini:'G'};
 let cache = null;
 
 async function load(){
   if (cache) return cache;
-  const r = await fetch('/benchmarks.json?v=20261125c', {cache:'no-cache'});
+  const r = await fetch('/benchmarks.json?v=20261224vision42', {cache:'no-cache'});
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return (cache = await r.json());
 }
@@ -80,18 +79,17 @@ function benchCard(b, M){
     <header><span class="bm-ic">${b.icon}</span><div><h3>${esc(b.name)}</h3><p>${esc(t(b.category))} · ${esc(b.desc)}</p></div></header>
     <div class="bm-bars">${rowsHtml(b.scores, M)}</div>
     <footer>${esc(t('Winner'))}: <b>${esc(M[b.winner].name)}</b>
-      · Stark ${b.scores.stark.score.toFixed(1)}% (${b.scores.stark.n} ${esc(t('of'))} ${b.scores.stark.full} ${esc(t('questions'))})
       · <a href="${esc(b.dataset)}" target="_blank" rel="noopener">dataset</a></footer>
   </article>`;
 }
 function speedBoard(d, M){
-  const s = d.speed;
-  const all = [{id:'stark', tps:s.stark.tps, kind:'measured', n:s.stark.requests}, ...s.others].sort((a, b) => b.tps - a.tps);
+  const s = d.speed; if (!s || !s.ours) return '';
+  const all = [{id:'vision', tps:s.ours.tps, kind:'measured', n:s.ours.requests}, ...(s.others || [])].sort((a, b) => b.tps - a.tps);
   const max = Math.max(...all.map(x => x.tps));
   const win = all[0].id;
   const kpis = [
-    [t('First text in'), s.stark.ttftMedian + 's', `${t('median')} · Stark · n=${s.stark.requests}`],
-    [t('Output speed'), Math.round(s.stark.tps) + '', `${t('tokens/s')} · Stark`],
+    [t('First text in'), s.ours.ttftMedian + 's', `${t('median')} · Vision 4.2 · n=${s.ours.requests}`],
+    [t('Output speed'), Math.round(s.ours.tps) + '', `${t('tokens/s')} · Vision 4.2`],
     [t('Winner'), M[win].name, t('not in overall ranking')]
   ];
   return `<section class="bm-speed" data-cat="Speed">
@@ -105,7 +103,7 @@ function speedBoard(d, M){
         <div class="bm-track"><i style="--w:${pct.toFixed(1)}%;--c:${esc(m.color)}"></i></div>
       </div>`;
     }).join('')}</div>
-    <footer style="margin-top:12px;font-size:.78rem;color:var(--muted,#8fb8a5)" dir="auto">${esc(s.stark.note)}. ${esc(s.caveat)}</footer>
+    <footer style="margin-top:12px;font-size:.78rem;color:var(--muted,#8fb8a5)" dir="auto">${esc(s.ours.note || '')}. ${esc(s.caveat || '')}</footer>
   </section>`;
 }
 function extraGrid(list){
@@ -128,7 +126,7 @@ function podium(d, M){
 function catsOf(d){
   const set = new Set(['All']);
   (d.benchmarks || []).forEach(b => set.add(b.category));
-  set.add('Speed');
+  if (d.speed) set.add('Speed');
   (d.extra || []).forEach(x => set.add(x.category));
   return [...set];
 }
@@ -152,6 +150,7 @@ function visionBanner(d){
     <p style="margin:10px 0">${esc(vp.status)}</p>
     ${vp.categories ? `<table style="border-collapse:collapse;margin:10px 0">${vp.categories.map(c=>`<tr><td style="padding:6px 14px 6px 0">${esc(c.name)}</td><td style="padding:6px 14px">${c.passed}/${c.tasks}</td><td style="padding:6px 0"><b>${c.score}%</b></td></tr>`).join('')}<tr><td style="padding:6px 14px 6px 0"><b>Total</b></td><td style="padding:6px 14px"><b>${vp.total.passed}/${vp.total.tasks}</b></td><td style="padding:6px 0"><b>${vp.total.score}%</b></td></tr></table>` : ''}
     <ul style="margin:6px 0;padding-inline-start:20px">${vp.focus.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>
+    ${vp.publicComparison ? `<h4 style="margin:14px 0 6px">Public comparison (directional)</h4><p style="margin:4px 0">${esc(vp.publicComparison.note)}</p><ol style="margin:6px 0;padding-inline-start:20px">${vp.publicComparison.ranking.map(r=>`<li>${esc(r)}</li>`).join('')}</ol><table style="border-collapse:collapse;margin:8px 0">${vp.publicComparison.scores.map(x=>`<tr><td style="padding:5px 14px 5px 0">${esc(x.model)}</td><td style="padding:5px 14px"><b>${esc(x.mmluPro != null ? x.mmluPro + '% MMLU-Pro' : x.ownTasks)}</b></td><td style="padding:5px 0;opacity:.75">${esc(x.source)}</td></tr>`).join('')}</table>` : ''}
     <p style="opacity:.75;font-size:.86rem;margin:8px 0 0">${esc(vp.method)}</p></section>`;
 }
 async function render(el, opts = {}){
@@ -164,8 +163,8 @@ async function render(el, opts = {}){
   el.innerHTML = `${back}<div class="bm-page${isLight() ? '" data-scheme="light' : ''}">
     <div class="bm-hero">
       <div class="bm-hero-copy">
-        <h2>${esc(t(d.heroTitle || 'Lokizen 4.0 Stark vs the best AI models'))}</h2>
-        <p>${esc(t(d.heroSub || 'Real results. Stark was tested live by us; the others use their published scores.'))}</p>
+        <h2>${esc(t(d.heroTitle || 'Vision 4.2 vs the best AI models'))}</h2>
+        <p>${esc(t(d.heroSub || 'Real measured results. Vision 4.2 scored 10/20 live.'))}</p>
         <span class="bm-date">🗓 ${esc(t('Tested on'))} ${esc(fmtDate(d.testedOn))}</span>
       </div>
       <div class="bm-hi">${(d.highlights || []).map(h => `<article><span>${esc(t(h.label))}</span><b>${esc(h.value)}</b><small dir="auto">${esc(t(h.sub) === h.sub ? h.sub : t(h.sub))}</small></article>`).join('')}</div>
@@ -173,7 +172,7 @@ async function render(el, opts = {}){
     ${visionBanner(d)}
     <div class="bm-filters" role="tablist">${cats.map((c, i) => `<button type="button" role="tab" data-cat="${esc(c)}" class="${i === 0 ? 'on' : ''}">${esc(t(c))}</button>`).join('')}</div>
     ${speedBoard(d, M)}
-    <section data-cat-wrap="h2h"><div class="bm-sec-h"><h3>${esc(t('Head-to-head'))}</h3><small>${esc(t('Where Stark stands out'))}</small></div>
+    <section data-cat-wrap="h2h"><div class="bm-sec-h"><h3>${esc(t('Head-to-head'))}</h3><small>${esc(t('Published competitor scores'))}</small></div>
       <div class="bm-grid">${d.benchmarks.map(b => benchCard(b, M)).join('')}</div></section>
     ${extraGrid(d.extra)}
     ${podium(d, M)}

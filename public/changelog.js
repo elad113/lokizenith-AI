@@ -291,7 +291,7 @@ function open(){
   const b = document.getElementById('clBody');
   const he = (window.I18N && I18N.lang === 'he');
   const launchLbl = he ? 'צפה במבחני הביצועים' : t('View Benchmarks');
-  const launchSub = he ? 'Lokizen 4.0 Stark מול מודלי ה-AI הטובים בעולם — תוצאות אמיתיות' : t('Lokizen 4.0 Stark vs the world’s best models');
+  const launchSub = he ? 'Vision 4.2 מול מודלי ה-AI הטובים ביותר — 10/20 מדוד בזמן אמת' : 'Vision 4.2 vs the best AI models — measured live 10/20';
   const launchGo = he ? 'פתח' : t('Open');
   const artLbl = 'Introducing Lokizen 4 Stark';
   const artSub = 'The new model, Rewind 1.5, LokiCode, the API, and what it can do';
@@ -313,12 +313,12 @@ function open(){
 }
 function ensureBenchCss(){
   if (document.querySelector('link[href^="/benchmarks.css"]')) return;
-  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/benchmarks.css?v=20261224vision'; document.head.appendChild(l);
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/benchmarks.css?v=20261224vision42'; document.head.appendChild(l);
 }
 function loadBench(){
   ensureBenchCss();
   if (window.LZBench) return Promise.resolve();
-  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/benchmarks.js?v=20261224vision'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/benchmarks.js?v=20261224vision42'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
 }
 function setClTitle(k){
   const h = document.querySelector('#changelogModal .modal-head h2');

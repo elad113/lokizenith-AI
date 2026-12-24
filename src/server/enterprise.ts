@@ -533,8 +533,10 @@ export function registerEnterprise(app: express.Express, h: H) {
 
   const cleanAttachment = (a: any) => {
     if (!a || typeof a.dataUrl !== 'string') return null;
-    const m = a.dataUrl.match(/^data:([\w.+/-]+);base64,([A-Za-z0-9+/=]+)$/);
-    if (!m) return 'too-big';
+    // MediaRecorder yields e.g. data:audio/webm;codecs=opus;base64,... — accept
+    // mime parameters and normalize them away so the player gets a clean mime.
+    const m = a.dataUrl.match(/^data:([\w.+/-]+)(?:;[^;,]+)*;base64,([A-Za-z0-9+/=]+)$/);
+    if (!m) return 'bad';
     const padding = m[2].endsWith('==') ? 2 : m[2].endsWith('=') ? 1 : 0;
     const size = Math.floor(m[2].length * 0.75) - padding;
     if (size > 50 * 1024 * 1024) return 'too-big';
@@ -542,7 +544,7 @@ export function registerEnterprise(app: express.Express, h: H) {
     const kind = mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : 'file';
     return {
       kind, mime, name: clean(a.name, 120) || (kind === 'audio' ? 'voice.webm' : 'file'),
-      size, dataUrl: a.dataUrl,
+      size, dataUrl: `data:${mime};base64,${m[2]}`,
       duration: Math.max(0, Number(a.duration) || 0), // no voice duration limit
     };
   };
@@ -574,6 +576,7 @@ export function registerEnterprise(app: express.Express, h: H) {
     const text = cleanText(req.body.text, 4000);
     const attachment = cleanAttachment(req.body.attachment);
     if (attachment === 'too-big') return res.status(413).json({ ok: false, error: 'File too large (max 50MB)' });
+    if (attachment === 'bad') return res.status(400).json({ ok: false, error: 'Invalid attachment' });
     const poll = cleanPoll(req.body.poll);
     if (poll === 'bad') return res.status(400).json({ ok: false, error: 'Poll needs a question and 2+ options' });
     const location = cleanLocation(req.body.location);

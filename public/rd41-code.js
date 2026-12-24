@@ -36,7 +36,39 @@
   const isAdmin = () => { try { return !!(window.LZRD41 && LZRD41.isAdmin && LZRD41.isAdmin()); } catch(_){ return false; } };
   const ultronOK = () => isAdmin() || !window.rd41Live || !!rd41Live.ultronOpen; // open to everyone by default; admin lock arrives via rd41Live
   // Ultron 4.1 is the DEFAULT in LokiCode; only an explicit Stark pick overrides.
-  const model = () => (localStorage.getItem('lz.rd41.lcModel') === 'stark' || !ultronOK()) ? 'stark' : 'ultron';
+  const model = () => { const c = localStorage.getItem('lz.rd41.lcModel'); if (c === 'vision') return isAdmin() ? 'vision' : 'ultron'; return (c === 'stark' || !ultronOK()) ? 'stark' : 'ultron'; };
+  const INTEL = [['low','Low'],['medium','Medium'],['high','High'],['extra-high','Extra High'],['ultra','Ultra']];
+  const SPEEDS = [['normal','Normal'],['fast','Fast'],['turbo','Turbo']];
+  const intel = () => localStorage.getItem('lz.vision.intelligence') || 'medium';
+  const speed = () => localStorage.getItem('lz.vision.speed') || 'normal';
+  const modelName = () => model() === 'vision' ? 'Vision 4.2' : model() === 'ultron' ? 'Ultron 4.1' : 'Lokizen 4.0 Stark';
+  function openModelMenu(anchor){
+    document.querySelector('.lc2-mmenu')?.remove();
+    const menu = document.createElement('div'); menu.className = 'lc2-mmenu'; menu.setAttribute('role','dialog'); menu.setAttribute('aria-label','Model, intelligence and speed');
+    const row = (label, val, sub) => '<button type="button" class="lc2-mm-row" data-mm="' + label + '"><span class="lc2-mm-back">‹</span><span class="lc2-mm-txt"><b>' + label + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="lc2-mm-val">' + val + '</span></button>';
+    const render = (view) => {
+      if (view === 'intel') menu.innerHTML = '<div class="lc2-mm-h">Intelligence</div>' + INTEL.map(([id,n]) => '<button type="button" class="lc2-mm-opt" data-intel="' + id + '"><span class="lc2-mm-check">' + (intel()===id?'✓':'') + '</span>' + n + '</button>').join('');
+      else if (view === 'speed') menu.innerHTML = '<div class="lc2-mm-h">Speed</div>' + SPEEDS.map(([id,n]) => '<button type="button" class="lc2-mm-opt" data-speed="' + id + '"><span class="lc2-mm-check">' + (speed()===id?'✓':'') + '</span>' + n + '</button>').join('');
+      else if (view === 'model') menu.innerHTML = '<div class="lc2-mm-h">Model</div>' +
+        [['stark','Lokizen 4.0 Stark',''],['ultron','Ultron 4.1', ultronOK()?'Default':'Locked'],['vision','Vision 4.2', isAdmin()?'Coming soon · Admin':'Coming soon · Locked']].map(([id,n,tag]) =>
+          '<button type="button" class="lc2-mm-opt" data-model="' + id + '"><span class="lc2-mm-check">' + (model()===id?'✓':'') + '</span><span>' + n + (tag?' <em>' + tag + '</em>':'') + '</span></button>').join('');
+      else menu.innerHTML = '<div class="lc2-mm-h">Intelligence</div>' + INTEL.map(([id,n]) => '<button type="button" class="lc2-mm-opt" data-intel="' + id + '"><span class="lc2-mm-check">' + (intel()===id?'✓':'') + '</span>' + n + '</button>').join('') +
+        '<div class="lc2-mm-sep"></div>' + row('Model', modelName(), '') + row('Speed', SPEEDS.find(x=>x[0]===speed())[1], '');
+      menu.querySelectorAll('[data-mm]').forEach(b => b.onclick = e => { e.stopPropagation(); render(b.dataset.mm.toLowerCase()); });
+      menu.querySelectorAll('[data-intel]').forEach(b => b.onclick = e => { e.stopPropagation(); localStorage.setItem('lz.vision.intelligence', b.dataset.intel); render('main'); paint(); });
+      menu.querySelectorAll('[data-speed]').forEach(b => b.onclick = e => { e.stopPropagation(); localStorage.setItem('lz.vision.speed', b.dataset.speed); render('main'); paint(); });
+      menu.querySelectorAll('[data-model]').forEach(b => b.onclick = e => { e.stopPropagation(); const id = b.dataset.model;
+        if (id === 'vision' && !isAdmin()){ toast('Vision 4.2 is Coming soon — admin preview only'); return; }
+        if (id === 'ultron' && !ultronOK()){ toast('Ultron 4.1 is locked by the admin right now'); return; }
+        localStorage.setItem('lz.rd41.lcModel', id); menu.remove(); paint(); });
+    };
+    render('main');
+    document.body.appendChild(menu);
+    const r = anchor.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(innerWidth - 300, r.left)) + 'px';
+    menu.style.top = Math.min(innerHeight - 430, r.bottom + 8) + 'px';
+    setTimeout(() => document.addEventListener('click', function h(e){ if (!menu.contains(e.target)){ menu.remove(); document.removeEventListener('click', h); } }), 0);
+  }
 
   const SYS = [
     'You are LokiCode, a Codex-style autonomous coding agent inside Lokizenith. You are NOT a chat assistant: you do engineering tasks and deliver working files.',
@@ -168,7 +200,7 @@
     try {
       if (!window.LZ || typeof LZ.chat !== 'function') throw new Error('The coding engine is still loading, try again in a second.');
       am.log.push(V.mode === 'ask' ? 'Thinking about your question' : 'Planning the work');
-      const out = await LZ.chat(msgs, { tier: 'stark', ultron: model() === 'ultron', level: model() === 'ultron' ? 2 : 1, signal: V.ctl.signal, maxTokens: V.mode === 'code' ? 16384 : 12000, turnId: t.id,
+      const out = await LZ.chat(msgs, { tier: 'stark', ultron: model() === 'ultron', vision: model() === 'vision', intelligence: intel(), speed: speed(), level: model() !== 'stark' ? 2 : 1, signal: V.ctl.signal, maxTokens: V.mode === 'code' ? 16384 : 12000, turnId: t.id,
         onToken: (_d, full) => { am.content = typeof full === 'string' ? full : (am.content + (_d || '')); const p = parse(am.content); am.files = p.files; if (p.files.length) am.log[am.log.length - 1] !== 'Writing ' + p.files[p.files.length - 1].path && am.log.push('Writing ' + p.files[p.files.length - 1].path); paintThread(true); } });
       am.content = typeof out === 'string' ? out : (out && (out.text || out.content)) || am.content;
       for (let pass = 0; am.mode === 'code' && pass < 2; pass++) {
@@ -179,7 +211,7 @@
         paintThread(true);
         const more = await LZ.chat([...msgs, {role:'assistant', content:am.content.slice(-32000)},
           {role:'user', content:'Continue the unfinished file. Begin with these exact last three lines, then finish the file, close the fence and complete remaining files and SUMMARY. No introduction.\n' + anchor}],
-          {tier:'stark', ultron:model() === 'ultron', level:2, signal:V.ctl.signal, maxTokens:16384});
+          {tier:'stark', ultron:model() === 'ultron', vision:model() === 'vision', intelligence:intel(), speed:speed(), level:2, signal:V.ctl.signal, maxTokens:16384});
         const joined = window.LokiCode41.joinDraft(am.content, String(more?.text || more?.content || more || ''));
         if (!joined) break;
         am.content = joined;
@@ -221,7 +253,7 @@
 
   /* ---------- render ---------- */
   function root(){ const cv = $('#codeView'); if (!cv) return null; let r = $('#lc2', cv); if (!r){ cv.innerHTML = ''; r = document.createElement('div'); r.id = 'lc2'; r.className = 'lc2'; cv.appendChild(r); } return r; }
-  const modelChip = () => '<button type="button" class="lc2-chip' + (model() === 'ultron' ? ' on' : '') + (ultronOK() ? '' : ' lock') + '" data-act="model" title="' + (ultronOK() ? 'Ultron 4.1 — default model' : 'Locked by the admin') + '">Ultron 4.1 <em>Default</em>' + (ultronOK() ? '' : '<small>Locked</small>') + '</button><button type="button" class="lc2-chip' + (model() === 'stark' ? ' on' : '') + '" data-act="stark">Lokizen 4.0 Stark</button>';
+  const modelChip = () => '<button type="button" class="lc2-chip on" data-act="modelmenu" aria-haspopup="dialog" title="Model, intelligence and speed"><b>' + modelName() + '</b>' + (model() === 'vision' ? ' <em>Coming soon</em>' : model() === 'ultron' ? ' <em>Default</em>' : '') + '<small>' + INTEL.find(x=>x[0]===intel())[1] + ' · ' + SPEEDS.find(x=>x[0]===speed())[1] + '</small> ▾</button>';
   const modelTools = () => '<div class="lc2-model-tools" role="group" aria-label="LokiCode models and Studio">' + modelChip() + '<button type="button" class="lc2-chip lc2-studio" data-act="studio" aria-haspopup="dialog" title="Open LokiCode Studio">' + IC.code + '<span>Studio</span></button></div>';
   const modeSeg = () => '<div class="lc2-mode" role="tablist"><button type="button" data-mode="code" class="' + (V.mode === 'code' ? 'on' : '') + '">' + IC.code + 'Code</button><button type="button" data-mode="ask" class="' + (V.mode === 'ask' ? 'on' : '') + '">' + IC.ask + 'Ask</button><button type="button" data-mode="plan" class="' + (V.mode === 'plan' ? 'on' : '') + '">' + IC.plan + 'Plan</button></div>';
   function composer(ph){ return '<div class="lc2-box">' + attTray() + '<textarea id="lc2In" rows="2" dir="auto" placeholder="' + esc(ph) + '"></textarea><div class="lc2-bar"><button type="button" class="lc2-ib lc2-attach" data-act="attach" aria-label="Attach files or images" title="Attach files or images">' + IC.attach + '</button><input id="lc2File" type="file" multiple hidden accept="image/*,.txt,.md,.json,.js,.ts,.py,.html,.css,.csv,.pdf,.lsl,.xml,.yaml,.yml">' + modeSeg() + '<button type="button" class="lc2-chip" data-act="plugins" title="Plugins — type @github, @gmail and more">Plugins @</button><button type="button" class="lc2-chip" data-act="github" title="GitHub repository for this environment">' + (env().githubRepo ? 'GitHub: ' + esc(env().githubRepo) : 'GitHub repo') + '</button><span class="lc2-chip lc2-envchip">' + IC.env + esc(env().name) + '</span>' + '<span class="lc2-sp"></span>' + (V.busy ? '<button type="button" class="lc2-go stop" data-act="stop" aria-label="Stop">' + IC.stop + '</button>' : '<button type="button" class="lc2-go" data-act="send" aria-label="Send">' + IC.send + '</button>') + '</div></div>'; }
@@ -376,7 +408,7 @@
       else if (a === 'plugins'){ const i2 = $('#lc2In', r); if (i2){ i2.focus(); if (!/(^|\s)@$/.test(i2.value)) i2.value = (i2.value ? i2.value + ' ' : '') + '@'; i2.setSelectionRange(i2.value.length, i2.value.length); if (window.LZPlugins && LZPlugins.openPickerFor) LZPlugins.openPickerFor(i2); } }
       else if (a === 'github'){ pickGithubRepo(); }
       else if (a === 'studio'){ if (window.LokiCodeStudio) window.LokiCodeStudio.open(); }
-      else if (a === 'stark'){ localStorage.setItem('lz.rd41.lcModel', 'stark'); paint(); } else if (a === 'model'){ if (model() === 'ultron'){ return; } else if (ultronOK()){ localStorage.setItem('lz.rd41.lcModel', 'ultron'); paint(); } else toast('Ultron 4.1 is locked by the admin right now'); } });
+      else if (a === 'modelmenu'){ openModelMenu(b); } });
     $$('[data-mode]', r).forEach(b => b.onclick = () => { V.mode = b.dataset.mode; $$('[data-mode]', r).forEach(x => x.classList.toggle('on', x === b)); });
     $$('[data-sug]', r).forEach(b => b.onclick = () => { inp.value = b.dataset.sug; inp.focus(); });
     $$('[data-task]', r).forEach(b => b.onclick = () => { V.task = env().tasks.find(t => t.id === b.dataset.task); paint(); });

@@ -402,18 +402,10 @@ function openCodesModal(initialTab = 'gift'){
   const title = $('#codesModalTitle');
   if (!modal || !body) return;
 
-  let activeTab = initialTab === 'admin' && state.token && state.user ? 'admin' : initialTab === 'dev' ? 'dev' : 'gift';
+  let activeTab = initialTab === 'dev' ? 'dev' : 'gift';
 
   function render(){
-    if (title) title.textContent = activeTab === 'admin' ? 'Admin Dev Code' : activeTab === 'dev' ? '🛠 DEV CODE Redemption' : '🎁 Gift Code Redemption';
-    if(activeTab==='admin'){
-      body.innerHTML = '<div class="lz-code-tabs" role="tablist"><button type="button" class="lz-code-tab" data-t="gift">Gift Code</button><button type="button" class="lz-code-tab" data-t="dev">DEV CODE</button><button type="button" class="lz-code-tab on" data-t="admin">Admin Dev Code</button></div><div data-admin-invite-root></div>';
-      $$('[data-t]',body).forEach(btn=>btn.onclick=()=>{activeTab=btn.dataset.t;render();});
-      const panel=$('[data-admin-invite-root]',body);
-      import('/admin-invitations.js').then(m=>{if(panel?.isConnected)m.mountAdminInvitationPanel(panel,api);})
-        .catch(()=>{if(panel?.isConnected)panel.textContent='Admin invitations could not be loaded.';});
-      return;
-    }
+    if (title) title.textContent = activeTab === 'dev' ? '🛠 DEV CODE Redemption' : '🎁 Gift Code Redemption';
     const isUnlim = usage.isUnlimited();
     const rem = usage.remaining();
     const lim = usage.limit();
@@ -427,7 +419,6 @@ function openCodesModal(initialTab = 'gift'){
       <div class="lz-code-tabs" role="tablist">
         <button type="button" class="lz-code-tab ${activeTab === 'gift' ? 'on' : ''}" data-t="gift">🎁 Gift Code</button>
         <button type="button" class="lz-code-tab ${activeTab === 'dev' ? 'on' : ''}" data-t="dev">🛠 DEV CODE</button>
-        ${state.token && state.user ? '<button type="button" class="lz-code-tab" data-t="admin">Admin Dev Code</button>' : ''}
       </div>
       ${activeTab === 'gift' ? `
         <div class="lz-code-panel">
@@ -468,7 +459,7 @@ function openCodesModal(initialTab = 'gift'){
             method: 'POST',
             body: JSON.stringify({ code, kind: activeTab })
           });
-          if (res.account) updateAccount(res.account);
+          if (res.token && res.user) applyPayloadAfterAuth(res); else if (res.account) updateAccount(res.account);
           if (window.LokiPlans?.render) window.LokiPlans.render();
           if (window.LokiBenches?.render && $('#benchesView')?.classList.contains('active')) window.LokiBenches.render();
           if (fb){
@@ -666,7 +657,7 @@ function updateAccount(acc){
   const inviteTopBtn = $('#inviteTopBtn');
   const inviteSideBtn = $('#lzInviteBtn');
 
-  const isEffectiveAdmin = acc.ownerGoogleAdmin === true && !state.inspectBackup;
+  const isEffectiveAdmin = (acc.ownerGoogleAdmin === true || acc.isAdmin === true || acc.isRootAdmin === true || acc.adminAccessLevel === 'full' || acc.adminAccessLevel === 'partial' || acc.devAdmin === true) && !state.inspectBackup;
   const dispName = acc.displayName || acc.username || 'Account';
   const avatarSrc = acc.avatarUrl || acc.googlePicture || '';
   const effPlan = String(acc.plan || acc.effectivePlan || acc.planTier || 'free').toLowerCase();
@@ -989,7 +980,21 @@ async function startGoogleOAuthFlow(){
     const typedInvite = ($('#authInviteInput')?.value || '').trim();
     const activeInvite = typedInvite || state.pendingInvite || '';
 
-    // Ensure LZWorkspaceAuth is loaded from /src/main.tsx
+    // Standard Google OAuth first (accounts.google.com, app name Lokizenith).
+    // Firebase popup is only a fallback: it shows a firebaseapp.com domain
+    // and failed for the owner account.
+    try {
+      const res = await api('/api/auth/google/url?origin=' + encodeURIComponent(location.origin) + '&inviteCode=' + encodeURIComponent(activeInvite));
+      if (res && res.url){
+        const width = 520, height = 640;
+        const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - width) / 2));
+        const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - height) / 2));
+        const popup = window.open(res.url, 'lokizenith_google_oauth', `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`);
+        if (popup) return; // success arrives via postMessage listener below
+        location.assign(res.url); return; // popup blocked: full-page Google sign-in
+      }
+    } catch(_){ /* fall through to Firebase fallback */ }
+
     let googleAuthFn = window.LZWorkspaceAuth?.signInWithGoogleAccount;
     if (typeof googleAuthFn !== 'function'){
       for (let i = 0; i < 15; i++){
@@ -1014,34 +1019,13 @@ async function startGoogleOAuthFlow(){
           device: getClientDeviceHints()
         })
       });
-
-      if (verifyRes.banned && verifyRes.banInfo){
-        showBannedModal(verifyRes.banInfo);
-        return;
-      }
-
-      state.pendingInvite = '';
-      state.pendingInviterName = '';
+      if (verifyRes.banned && verifyRes.banInfo){ showBannedModal(verifyRes.banInfo); return; }
+      state.pendingInvite = ''; state.pendingInviterName = '';
       if ($('#authInviteInput')) $('#authInviteInput').value = '';
       sessionStorage.removeItem(INVITE_KEY);
-      try {
-        const url = new URL(location.href);
-        url.searchParams.delete('invite');
-        history.replaceState({}, '', url.pathname + url.search);
-      } catch(_){}
-
       applyPayloadAfterAuth(verifyRes);
       startPresenceHeartbeat();
-      toast(
-        verifyRes.isNewAccount
-          ? `🎉 Created account & signed in with Google as @${verifyRes.user?.username}!`
-          : `✓ Signed in with Google as @${verifyRes.user?.username}!`,
-        'ok'
-      );
-      if (verifyRes.isNewAccount){ try{ window.LZLoader && LZLoader.play('signup'); }catch(_){ } }
-      if (verifyRes.isNewAccount && window.LZAccountSecurity){
-        try { await LZAccountSecurity.requestConsent(); } catch(_){}
-      }
+      toast(verifyRes.isNewAccount ? `Created account & signed in with Google as @${verifyRes.user?.username}!` : `Signed in with Google as @${verifyRes.user?.username}!`, 'ok');
       return;
     }
 

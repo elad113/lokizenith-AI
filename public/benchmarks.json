@@ -1,6 +1,6 @@
 {
  "testedOn": "2026-11-25",
- "updated": "2026-11-25T19:30:00+02:00",
+ "updated": "2026-12-24",
  "seed": 2026,
  "heroTitle": "Lokizen 4.0 Stark vs the best AI models",
  "heroSub": "Real results. Stark was tested live by us; the others use their published scores.",
@@ -469,5 +469,18 @@
   "Newer releases (GPT-6.2 Astra, Claude Fable 5.2, Gemini 4 Hydrogen) do not have published scores on all of these benchmarks yet, so each company’s newest model with a complete published set is used.",
   "Tests without published scores for the current flagships (GSM8K, HumanEval+, MBPP, ARC-Easy, BoolQ, WinoGrande, TruthfulQA, IFEval, Belebele Hebrew) are listed under “Also tested” and are not in the overall ranking. We never invent a competitor number.",
   "Answers that ran out of length before giving a final answer were counted as wrong."
- ]
+ ],
+ "visionPreview": {
+  "name": "Vision 4.2",
+  "tag": "Coming soon · Admin preview",
+  "status": "Not yet benchmarked. Vision 4.2 is in admin preview; we will publish measured scores only after running the same suites against it. No estimated or invented scores are shown.",
+  "focus": [
+   "Coding in every language with pre-send self-check",
+   "LSL / OpenSim (Eureka World)",
+   "Smart UI drawings: geometry, graphs, charts",
+   "Exam generation with verified answer keys",
+   "Presentations, documents and tracking tables"
+  ],
+  "method": "Same suites as below (HumanEval-style coding, math, reasoning, Hebrew, speed), measured on the live Vision 4.2 route, compared with the published competitor scores already sourced on this page."
+ }
 }

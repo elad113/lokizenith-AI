@@ -18,12 +18,69 @@ function compile(expr){
   try { const f = new Function('x', 'return (' + e + ');'); f(1); return f; } catch { return null; }
 }
 const pt = (d) => Array.isArray(d) ? [+d[0], +d[1]] : (d && Number.isFinite(+d.x) && Number.isFinite(+d.y)) ? [+d.x, +d.y] : null;
+
+/* Smart UI geometry normalization: models emit many shapes; accept them all. */
+function normGeometry(s){
+  if (!s || typeof s !== 'object') return s;
+  const out = Object.assign({}, s);
+  let pts = {};
+  const addPt = (name, v) => { const q = pt(v) || (v && pt([v.x, v.y])); if (name && q) pts[String(name)] = q; };
+  const src = s.points || s.vertices || s.verts || {};
+  if (Array.isArray(src)) src.forEach((p, i) => addPt(p && (p.name || p.label || p.id) || String.fromCharCode(65 + i), p));
+  else if (src && typeof src === 'object') Object.entries(src).forEach(([k, v]) => addPt(k, v));
+  const shapeName = String(s.shape || s.figure || s.kind || s.name || s.title || '').toLowerCase();
+  const shapes = Array.isArray(s.shapes) ? s.shapes : [];
+  shapes.forEach(sh => {
+    if (!sh || typeof sh !== 'object') return;
+    const t = String(sh.type || sh.shape || '').toLowerCase();
+    const vs = sh.vertices || sh.points || sh.corners;
+    if (Array.isArray(vs)) vs.forEach((v, i) => { if (typeof v === 'string') return; addPt(v.name || v.label || String.fromCharCode(65 + Object.keys(pts).length), v); });
+    if (!Object.keys(pts).length) seedShape(t || shapeName, sh);
+  });
+  function seedShape(t, sh){
+    sh = sh || {};
+    const base = +sh.base || +sh.width || +sh.a || 6, h = +sh.height || +sh.h || 4, slant = +sh.slant || base * 0.25;
+    if (/parallelogram|מקבילית/.test(t)) pts = { A:[0,0], B:[base,0], C:[base+slant,h], D:[slant,h] };
+    else if (/triangle|משולש/.test(t)) pts = { A:[0,0], B:[base,0], C:[base/2,h] };
+    else if (/rectangle|מלבן|square|ריבוע/.test(t)) pts = { A:[0,0], B:[base,0], C:[base,h], D:[0,h] };
+    else if (/circle|מעגל/.test(t)) pts = { O:[0,0] };
+    else if (/trapez|טרפז/.test(t)) pts = { A:[0,0], B:[base,0], C:[base*0.75,h], D:[base*0.25,h] };
+  }
+  if (!Object.keys(pts).length) seedShape(shapeName, s);
+  out.points = pts;
+  const names = Object.keys(pts);
+  const nameList = (v) => {
+    if (Array.isArray(v)) return v.map(x => String(x && (x.name || x.label) || x)).filter(n => pts[n]);
+    if (typeof v === 'string') return v.replace(/[^A-Za-z]/g, '').split('').filter(n => pts[n]);
+    return [];
+  };
+  let polys = (s.polygons || s.polygon || []).map ? [].concat(s.polygons || s.polygon || []) : [];
+  polys = polys.map(nameList).filter(p2 => p2.length >= 3);
+  shapes.forEach(sh => { const vs = nameList(sh.vertices || sh.points || sh.corners || sh.name); if (vs.length >= 3) polys.push(vs); });
+  if (!polys.length && names.length >= 3 && !/circle|מעגל/.test(shapeName)) polys = [names];
+  out.polygons = polys;
+  let segs = [];
+  const addSeg = (a, b) => { if (pts[a] && pts[b] && a !== b && !segs.some(x => (x[0]===a&&x[1]===b)||(x[0]===b&&x[1]===a))) segs.push([a,b]); };
+  (Array.isArray(s.segments) ? s.segments : s.edges || s.lines || []).forEach(sg => {
+    if (typeof sg === 'string'){ const n = nameList(sg); if (n.length >= 2) addSeg(n[0], n[1]); }
+    else if (Array.isArray(sg)) addSeg(String(sg[0]), String(sg[1]));
+    else if (sg && typeof sg === 'object') addSeg(String(sg.from || sg.a || sg.start || ''), String(sg.to || sg.b || sg.end || ''));
+  });
+  polys.forEach(poly => poly.forEach((n, i) => addSeg(n, poly[(i + 1) % poly.length])));
+  out.segments = segs;
+  out.angles = (Array.isArray(s.angles) ? s.angles : []).map(a => nameList(a)).filter(a => a.length === 3);
+  out.circles = (Array.isArray(s.circles) ? s.circles : /circle|מעגל/.test(shapeName) ? [{ center: names[0] || 'O', r: +s.r || +s.radius || 3 }] : [])
+    .map(ci => ({ center: ci.center || ci.c || names[0], r: +ci.r || +ci.radius || 1 })).filter(ci => pts[ci.center] || pt(ci.center));
+  if (s.lengths == null) out.lengths = true;
+  return out;
+}
+
 function accepts(lang, raw){
   const s = parse(raw); if (!s || typeof s !== 'object') return false;
-  const t = String(s.type || '').toLowerCase();
+  const t = String(s.type || s.kind || '').toLowerCase();
   if (['bar', 'line', 'pie', 'donut'].includes(t)) return Array.isArray(s.labels) && Array.isArray(s.series);
   if (['plot', 'function', 'graph'].includes(t)) return Array.isArray(s.functions) && s.functions.every(f => compile(typeof f === 'string' ? f : (f.expr || f.fn || f.f || f.y)));
-  if (t === 'geometry'){ const p = s.points; if (!p || typeof p !== 'object') return false; const vals = Array.isArray(p) ? p.map(q => pt(q)) : Object.values(p).map(pt); return vals.length > 0 && vals.every(Boolean); }
+  if (t === 'geometry'){ const n = normGeometry(s); const vals = Object.values(n.points || {}); return vals.length > 0 && vals.every(v => Array.isArray(v) && v.every(Number.isFinite)); }
   return false;
 }
 function shell(title, kind){
@@ -64,7 +121,8 @@ function plot(s, box){
   svg.addEventListener('pointerleave', () => { cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); rd.innerHTML = legend + '<span class="lzd-hint">Hover or tap the graph to read values</span>'; });
   return svg;
 }
-function geometry(s, box){
+function geometry(s0, box){
+  const s = normGeometry(s0);
   const src = s.points; const P0 = {}; if (Array.isArray(src)) src.forEach((p, i) => { P0[p.name || p.label || String.fromCharCode(65 + i)] = pt(p); }); else for (const k in src) P0[k] = pt(src[k]);
   const P = JSON.parse(JSON.stringify(P0));
   const names = Object.keys(P); const xs = names.map(n => P[n][0]), ys = names.map(n => P[n][1]);
@@ -164,10 +222,10 @@ function formulaCard(raw){
 }
 
 function card(raw){
-  const s = parse(raw); const t = String(s.type || '').toLowerCase();
+  const s = parse(raw); const t = String(s.type || s.kind || '').toLowerCase();
   const kind = t === 'geometry' ? 'Geometry' : ['bar', 'line', 'pie', 'donut'].includes(t) ? 'Chart' : 'Graph';
   const box = shell(s.title || (kind === 'Graph' ? (s.functions || []).map(f => typeof f === 'string' ? f : (f.label || f.expr)).join(', ') : kind), kind);
-  let svg; try { svg = kind === 'Geometry' ? geometry(s, box) : kind === 'Chart' ? chart(s, box) : plot(s, box); } catch (e) { box.querySelector('.lzd-c').textContent = 'Could not draw this figure.'; }
+  let svg; try { svg = kind === 'Geometry' ? geometry(s, box) : kind === 'Chart' ? chart(s, box) : plot(s, box); } catch (e) { box.querySelector('.lzd-c').appendChild(fallback('lzdraw', raw)); }
   box.querySelector('.lzd-dl').onclick = () => { if (!svg) return; const clone = svg.cloneNode(true); clone.setAttribute('xmlns', NS); clone.setAttribute('style', 'background:#0d0d0d'); const blob = new Blob([clone.outerHTML], { type: 'image/svg+xml' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (s.title || 'figure').replace(/[^\w\- ]+/g, '').slice(0, 40) + '.svg'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
   return box;
 }

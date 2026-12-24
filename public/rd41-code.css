@@ -253,3 +253,11 @@ body.lcs-open{overflow:hidden}
 .lc2-gh-repos{display:grid;gap:6px;max-height:46vh;overflow:auto;margin:10px 0}
 .lc2-gh-repos button{display:flex;justify-content:space-between;gap:10px;text-align:start;background:#1b1b1b;border:1px solid #2b2b2b;border-radius:12px;color:#eee;padding:10px 12px;cursor:pointer;font:inherit}
 .lc2-gh-repos button.on{border-color:#ececec}.lc2-gh-repos small{color:#8a8a8a}
+.lc2-mmenu{position:fixed;z-index:9999;width:292px;max-width:calc(100vw - 16px);background:#1c1c1e;color:#f2f2f2;border:1px solid #333;border-radius:22px;padding:14px 10px;box-shadow:0 24px 60px rgba(0,0,0,.6);font:inherit}
+.lc2-mm-h{text-align:center;color:#9a9a9a;font-size:14px;padding:2px 0 10px}
+.lc2-mm-opt{display:flex;align-items:center;gap:14px;width:100%;background:none;border:0;color:inherit;font:inherit;font-size:17px;text-align:right;padding:11px 14px;border-radius:14px;cursor:pointer}
+.lc2-mm-opt:hover{background:#2a2a2c}.lc2-mm-opt em{font-style:normal;font-size:11px;background:#2b3550;color:#b9ccff;border-radius:6px;padding:1px 6px}
+.lc2-mm-check{width:22px;text-align:center;font-size:18px}
+.lc2-mm-sep{height:1px;background:#333;margin:10px 8px}
+.lc2-mm-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;padding:10px 14px;border-radius:14px;cursor:pointer;text-align:right}
+.lc2-mm-row:hover{background:#2a2a2c}.lc2-mm-back{color:#9a9a9a;font-size:20px}.lc2-mm-txt{flex:1;display:flex;flex-direction:column}.lc2-mm-txt b{font-size:16px}.lc2-mm-txt small{color:#9a9a9a}.lc2-mm-val{color:#c9c9c9;font-size:14px}

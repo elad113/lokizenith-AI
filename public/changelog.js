@@ -313,12 +313,12 @@ function open(){
 }
 function ensureBenchCss(){
   if (document.querySelector('link[href^="/benchmarks.css"]')) return;
-  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/benchmarks.css?v=20261125c'; document.head.appendChild(l);
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/benchmarks.css?v=20261224vision'; document.head.appendChild(l);
 }
 function loadBench(){
   ensureBenchCss();
   if (window.LZBench) return Promise.resolve();
-  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/benchmarks.js?v=20261125c'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/benchmarks.js?v=20261224vision'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
 }
 function setClTitle(k){
   const h = document.querySelector('#changelogModal .modal-head h2');

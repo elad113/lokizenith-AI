@@ -12,6 +12,7 @@ const ICON = {
   more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>',
   space: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2.5h6.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>',
   images: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-8 9"/></svg>',
+  lokibot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="12" rx="6"/><path d="M12 8V4M9 4h6"/><circle cx="9" cy="13.5" r=".6" fill="currentColor"/><circle cx="15" cy="13.5" r=".6" fill="currentColor"/><path d="M9.5 16.5c1.6 1.2 3.4 1.2 5 0"/></svg>',
   lock: '🔒'
 };
 
@@ -21,6 +22,7 @@ const PIC = {
   fera: PI('<path d="M12 3.5 19.5 12 12 20.5 4.5 12z"/>'),
   stark: PI('<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>'),
   ultron: PI('<path d="m12 3 2 5.5L19.5 10 14 12l-2 5.5L10 12 4.5 10 10 8.5z"/><path d="M18 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>'),
+  vision: PI('<path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'),
   auto: PI('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v4.5l3 2"/>'),
   turbo: PI('<path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/>'),
   medium: PI('<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8.5"/>'),
@@ -40,7 +42,8 @@ const PIC = {
 const MODELS = [
   { id: 'fera', name: 'Lokizenith 3.5 Fera', icon: PIC.fera, blurb: 'Fast everyday model. Chats, sees images and reads files.' },
   { id: 'ultron', name: 'Ultron 4.1', icon: PIC.ultron, blurb: 'Default. Next-gen: long-term private memory, live web grounding, interactive charts, connected plugins.', tag: 'Default' },
-  { id: 'stark', name: 'Lokizen 4.0 Stark', icon: PIC.stark, blurb: 'Flagship. Images, web search, PowerPoint and files. No hourly limit.' }
+  { id: 'stark', name: 'Lokizen 4.0 Stark', icon: PIC.stark, blurb: 'Flagship. Images, web search, PowerPoint and files. No hourly limit.' },
+  { id: 'vision', name: 'Vision 4.2', icon: PIC.vision, blurb: 'Coming soon. Coding-first, code self-check, LSL/OpenSim, exams, docs and Smart UI drawings.', tag: 'Coming soon' }
 ];
 const THINK = [
   { id: 'auto', name: 'Auto', icon: PIC.auto, blurb: 'Picks the right depth for each message automatically' },
@@ -61,12 +64,14 @@ const user = () => { try { return (window.LZAuth && LZAuth.getUser && LZAuth.get
 const isAdmin = () => { const u = user(); if (u && (u.isAdmin || u.isRootAdmin || u.adminAccessLevel === 'full' || u.adminAccessLevel === 'partial')) return true; const b = $('#adminPanelBtn'); return !!(b && !b.hidden && u); };
 let ultronOpen = true; // Ultron is open to everyone by default; admin Models toggle can lock it globally (server-persisted)
 const ultronAllowed = () => isAdmin() || ultronOpen;
+const visionAllowed = () => isAdmin(); // Vision 4.2: Coming soon, admin-only preview
 // Ultron 4.1 is the DEFAULT model. Only an explicit picker choice
 // (lz.rd41.modelChoice) overrides it; if the admin locks Ultron, everyone
 // falls back to Stark/Fera until it is opened again.
 let serverDefaultModel = 'ultron';
 const curModel = () => {
   const choice = LS.get('lz.rd41.modelChoice', '');
+  if (choice === 'vision') return visionAllowed() ? 'vision' : 'ultron';
   if (choice === 'ultron') return ultronAllowed() ? 'ultron' : 'stark';
   if (choice === 'stark' || choice === 'fera') return choice;
   if (serverDefaultModel === 'ultron' && ultronAllowed()) return 'ultron';
@@ -85,7 +90,12 @@ function clickExisting(menuSel, matcher){
 }
 function pickModel(id){
   LS.set('lz.rd41.modelChoice', id);
-  if (id === 'ultron'){
+  if (id === 'vision'){
+    if (!visionAllowed()) return;
+    LS.set('lz.rd41.ultron', '0');
+    document.body.classList.remove('rd-ultron');
+    clickExisting('#modelMenu', o => o.classList.contains('stark'));
+  } else if (id === 'ultron'){
     if (!ultronAllowed()) return;
     LS.set('lz.rd41.ultron', '1');
     clickExisting('#modelMenu', o => o.classList.contains('stark'));
@@ -152,6 +162,7 @@ window.fetch = function(input, init){
       if (curThink() === 'auto') body.level = autoLevel(txt);
       if (curLen() === 'auto' && 'answerLength' in body) body.answerLength = autoLen(txt);
       if (curModel() === 'ultron') body.ultron = true;
+      if (curModel() === 'vision'){ body.vision = true; body.intelligence = LS.get('lz.vision.intelligence', 'medium'); body.speed = LS.get('lz.vision.speed', 'normal'); }
       init = Object.assign({}, init, { body: JSON.stringify(body) });
     }
   } catch {}
@@ -187,10 +198,11 @@ function renderPop(){
   } else if (view === 'model'){
     pop.appendChild(head('Model', true));
     MODELS.forEach(md => {
-      const locked = md.id === 'ultron' && !ultronAllowed();
+      const locked = (md.id === 'ultron' && !ultronAllowed()) || (md.id === 'vision' && !visionAllowed());
       let tag = '';
       if (md.id === 'ultron') tag = locked ? ' <span class="rd-tag">Locked</span>' : ' <span class="rd-tag new">Default</span>' + (isAdmin() && !ultronOpen ? ' <span class="rd-tag">Admin</span>' : '');
-      list.appendChild(row({ icon: locked ? ICON.lock : md.icon, title: esc(md.name) + tag, sub: locked ? 'Locked by the admin right now' : md.blurb, sel: curModel() === md.id, locked, on: locked ? null : () => { pickModel(md.id); close(); } }));
+      if (md.id === 'vision') tag = ' <span class="rd-tag new">Coming soon</span>' + (locked ? ' <span class="rd-tag">Locked</span>' : ' <span class="rd-tag">Admin</span>');
+      list.appendChild(row({ icon: locked ? ICON.lock : md.icon, title: esc(md.name) + tag, sub: locked ? (md.id === 'vision' ? 'Coming soon — admin preview only' : 'Locked by the admin right now') : md.blurb, sel: curModel() === md.id, locked, on: locked ? null : () => { pickModel(md.id); close(); } }));
     });
   } else if (view === 'think'){
     pop.appendChild(head('Thinking', true));
@@ -248,7 +260,7 @@ function buildSide(){
   if ($('#rdSide')) return;
   rdSide = document.createElement('aside'); rdSide.id = 'rdSide'; rdSide.className = 'rd-side'; rdSide.setAttribute('aria-label', 'Sidebar');
   rdSide.innerHTML = '<div class="rd-side-head"><div class="rd-brand-wrap"><button type="button" id="rdBrand" class="rd-brand" aria-haspopup="menu" aria-expanded="false"></button><div class="rd-brand-menu" role="menu"><button type="button" class="rd-brand-opt" data-s="chats" role="menuitem"><span>Lokichats</span><small>Chat with Lokizenith</small></button><button type="button" class="rd-brand-opt" data-s="code" role="menuitem"><span>LokiCode</span><small>Code environments</small></button></div></div><button type="button" class="rd-icon" id="rdCollapse" aria-label="Close sidebar" title="Close sidebar"><span class="rd-ic-pc">' + SVG.side + '</span><span class="rd-ic-ph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></span></button></div>' +
-    '<nav class="rd-nav" id="rdNav" aria-label="Main"><button type="button" class="rd-nav-btn" id="rdNewChat"><span class="rd-ic">' + SVG.newchat + '</span><span>New chat</span></button><button type="button" class="rd-nav-btn" id="rdMoreBtn"><span class="rd-ic">' + ICON.more + '</span><span>More</span></button><button type="button" class="rd-nav-btn" id="rdSpaceBtn"><span class="rd-ic">' + ICON.space + '</span><span>Space</span></button><button type="button" class="rd-nav-btn" id="rdImagesBtn"><span class="rd-ic">' + ICON.images + '</span><span>Images</span></button><button type="button" class="rd-nav-btn" id="rdSettingsBtn"><span class="rd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><span>Settings</span></button></nav>' +
+    '<nav class="rd-nav" id="rdNav" aria-label="Main"><button type="button" class="rd-nav-btn" id="rdNewChat"><span class="rd-ic">' + SVG.newchat + '</span><span>New chat</span></button><button type="button" class="rd-nav-btn" id="rdMoreBtn"><span class="rd-ic">' + ICON.more + '</span><span>More</span></button><button type="button" class="rd-nav-btn" id="rdSpaceBtn"><span class="rd-ic">' + ICON.space + '</span><span>Space</span></button><button type="button" class="rd-nav-btn" id="rdLokiBotBtn"><span class="rd-ic">' + ICON.lokibot + '</span><span>LokiBot</span></button><button type="button" class="rd-nav-btn" id="rdImagesBtn"><span class="rd-ic">' + ICON.images + '</span><span>Images</span></button><button type="button" class="rd-nav-btn" id="rdSettingsBtn"><span class="rd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><span>Settings</span></button></nav>' +
     '<div class="rd-hist-head"><span>Chats</span><button type="button" class="rd-icon sm" id="rdSearchBtn" aria-label="Search chats" title="Search chats">' + SVG.search + '</button></div><div class="rd-hist-search" id="rdHistSearch" hidden></div><div class="rd-hist" id="rdHist"></div>';
   const app = $('#app') || document.body; app.insertBefore(rdSide, app.firstChild);
   brandBtn = $('#rdBrand', rdSide); brandMenu = $('.rd-brand-menu', rdSide);
@@ -258,6 +270,7 @@ function buildSide(){
   $('#rdNewChat').onclick = () => { closeSideMobile(); if (surface() === 'code') setSurface('chats'); $('#newChat')?.click(); };
   $('#rdMoreBtn').onclick = () => { closeSideMobile(); openMore(); };
   $('#rdSpaceBtn').onclick = () => { closeSideMobile(); window.dispatchEvent(new CustomEvent('rd41:open', { detail: 'space' })); };
+  $('#rdLokiBotBtn').onclick = () => { closeSideMobile(); import('/lokibot.js').then(m => m.open()).catch(e => console.warn('[rd41] LokiBot', e)); };
   $('#rdSettingsBtn').onclick = () => { closeSideMobile(); $('#openSettings')?.click(); };
   $('#rdImagesBtn').onclick = () => { closeSideMobile(); window.dispatchEvent(new CustomEvent('rd41:open', { detail: 'images' })); };
   $('#rdCollapse').onclick = () => { if ((window.lzIsPhone ? lzIsPhone() : innerWidth <= 820)) closeSideMobile(); else document.body.classList.add('rd-side-closed'); };
@@ -280,11 +293,12 @@ function buildTop(){
   rdTop = document.createElement('header'); rdTop.id = 'rdTop'; rdTop.className = 'rd-top';
   rdTop.innerHTML = '<div class="rd-top-l"><button type="button" class="rd-icon" id="rdMenuBtn" aria-label="Open sidebar" title="Open sidebar">' + SVG.menu + '</button><div class="rd-pick-slot"></div></div>' +
     '<div class="rd-top-r"><button type="button" class="rd-admin" id="rdAdminBtn" hidden><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4.5 6v6c0 4.5 3.2 7.8 7.5 9 4.3-1.2 7.5-4.5 7.5-9V6z"/></svg><span>Admin</span></button>' +
-    '<div class="rd-guest" id="rdGuest" hidden><button type="button" class="rd-btn ghost" id="rdLogin">Log in</button><button type="button" class="rd-btn solid" id="rdSignup">Create account</button></div>' +
+    '<div class="rd-guest" id="rdGuest" hidden><button type="button" class="rd-btn ghost" id="rdRedeem" title="Redeem a Gift or DEV CODE">Redeem code</button><button type="button" class="rd-btn ghost" id="rdLogin">Log in</button><button type="button" class="rd-btn solid" id="rdSignup">Create account</button></div>' +
     '<div class="rd-prof-wrap" id="rdProfWrap" hidden><button type="button" class="rd-avatar" id="rdAvatar" aria-haspopup="menu" aria-expanded="false" aria-label="Account"></button><div class="rd-prof-menu" id="rdProfMenu" role="menu"></div></div></div>';
   main.insertBefore(rdTop, main.firstChild);
   $('#rdMenuBtn').onclick = e => { e.stopPropagation(); if ((window.lzIsPhone ? lzIsPhone() : innerWidth <= 820)) document.body.classList.add('rd-side-open'); else document.body.classList.toggle('rd-side-closed'); };
   $('#rdAdminBtn').onclick = () => $('#adminPanelBtn')?.click();
+  const rdRedeem = $('#rdRedeem'); if (rdRedeem) rdRedeem.onclick = () => { if (window.LZAuth && LZAuth.openCodesModal) LZAuth.openCodesModal('dev'); };
   $('#rdLogin').onclick = () => { if (window.LZAuth && LZAuth.openAuth) LZAuth.openAuth('login'); else $('#guestSignInBtn')?.click(); };
   $('#rdSignup').onclick = () => { if (window.LZAuth && LZAuth.openAuth) LZAuth.openAuth('register'); else $('#guestSignUpBtn')?.click(); };
   profMenu = $('#rdProfMenu');
@@ -482,6 +496,6 @@ function boot(){
   setInterval(() => { if (window.rd41Live && typeof rd41Live.ultronOpen === 'boolean') applyFlags(rd41Live.ultronOpen); paintBtn(); paintAuth(); }, 3000);
   paintAuth(); loadFlags();
 }
-window.LZRD41 = { openMore, closeMore, setSurface, pickModel, pickThink, pickLen, curModel, curThink, curLen, autoLevel, autoLen, isAdmin };
+window.LZRD41 = { openMore, closeMore, setSurface, pickModel, pickThink, pickLen, curModel, curThink, curLen, autoLevel, autoLen, isAdmin, visionAllowed };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(boot, 0)); else setTimeout(boot, 0);
 })();

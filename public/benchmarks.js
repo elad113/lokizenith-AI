@@ -144,6 +144,15 @@ function filterTo(root, cat){
     sec.hidden = kids.length > 0 && kids.every(k => k.hidden);
   });
 }
+
+function visionBanner(d){
+  const vp = d.visionPreview; if (!vp) return '';
+  return `<section class="bm-vision" style="border:1px solid #35507a;border-radius:18px;padding:18px;margin:16px 0;background:linear-gradient(135deg,rgba(53,80,122,.25),rgba(0,255,156,.08))">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3 style="margin:0">👁 ${esc(vp.name)}</h3><span style="background:#2b3550;color:#b9ccff;border-radius:6px;padding:2px 8px;font-size:.78rem">${esc(vp.tag)}</span></div>
+    <p style="margin:10px 0">${esc(vp.status)}</p>
+    <ul style="margin:6px 0;padding-inline-start:20px">${vp.focus.map(f=>`<li>${esc(f)}</li>`).join('')}</ul>
+    <p style="opacity:.75;font-size:.86rem;margin:8px 0 0">${esc(vp.method)}</p></section>`;
+}
 async function render(el, opts = {}){
   if (!el) return;
   el.innerHTML = `<div class="bm-loading">${esc(t('Loading benchmarks…'))}</div>`;
@@ -160,6 +169,7 @@ async function render(el, opts = {}){
       </div>
       <div class="bm-hi">${(d.highlights || []).map(h => `<article><span>${esc(t(h.label))}</span><b>${esc(h.value)}</b><small dir="auto">${esc(t(h.sub) === h.sub ? h.sub : t(h.sub))}</small></article>`).join('')}</div>
     </div>
+    ${visionBanner(d)}
     <div class="bm-filters" role="tablist">${cats.map((c, i) => `<button type="button" role="tab" data-cat="${esc(c)}" class="${i === 0 ? 'on' : ''}">${esc(t(c))}</button>`).join('')}</div>
     ${speedBoard(d, M)}
     <section data-cat-wrap="h2h"><div class="bm-sec-h"><h3>${esc(t('Head-to-head'))}</h3><small>${esc(t('Where Stark stands out'))}</small></div>

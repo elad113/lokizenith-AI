@@ -202,6 +202,7 @@ import { registerAdminV2Routes, registerAdminAuditMiddleware } from './src/serve
 import { registerRd41Routes, rd41UltronOpenNow, registerRd41ChatMiddleware } from './src/server/rd41.ts';
 import { registerVision42Middleware } from './src/server/vision42.ts';
 import { createActionStream } from './src/server/workAction.ts';
+import { transcribeFast } from './src/server/voiceStt.ts';
 import { registerGithubChatMiddleware } from './src/server/pluginsGithub.ts';
 import { registerAdminV3Routes, registerAdminV3Middleware, adminDirectiveFor, publicPlatformConfig } from './src/server/adminV3.ts';
 import { registerEurekaWorkspaceRoutes } from './src/server/eurekaWorkspace.ts';
@@ -214,6 +215,7 @@ import { registerSeoRoutes, registerNoindexHeaders, sendIndexHtml } from './src/
 import { registerSeoEdge, registerStaticCompression } from './src/server/seoExtras.ts';
 import { registerApiKeyRoutes } from './src/server/apiKeys.ts';
 import { registerFileAnalysisRoutes } from './src/server/fileAnalysis.ts';
+import { registerEnterprise } from './src/server/enterprise.ts';
 import { registerAccountSecurityRoutes, acceptLegalOnRegister, applyLegalAcceptance, attachRegisterEmail, enhanceSanitizedAccount, sendPendingEmailConfirmation, LEGAL_VERSION } from './src/server/accountSecurity.ts';
 import { registerBrowseRoutes, browseOpen, browseContextFromMessages } from './src/server/browse.ts';
 import { registerSiteGeneratorRoutes } from './src/server/siteGenerator.ts';
@@ -2183,6 +2185,7 @@ How you work:
 
   // Feature batch 2026-11-26: skills, tier limits, admin API-call log (src/server/batch1126.ts)
   registerBatch1126(app, { getAuthUser });
+  registerEnterprise(app, { getAuthUser });
   registerLokiBot(app, req => getUserByToken(String(req.headers['x-lz-token'] || '')));
   registerSandbox(app, { getUser: getAuthUser, tierOf: tierOfUser, subjectOf: subjectOfReq }); // BUI-19 AI computer
   registerBui11(app, { getAuthUser });
@@ -5563,6 +5566,17 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       const lang = String(req.body?.lang || '').trim();
       const hint = String(req.body?.hint || '').replace(/[^\w ,()\-]/g, '').slice(0, 60); // BUI-40: soft language hint (never forces a language)
       if (!audioB64) return res.status(400).json({ error: 'Missing audio' });
+
+      // Fast hedged STT first (Groq Turbo + Deepgram Nova-3 + Cloudflare + OVH)
+      const fastStt = await transcribeFast({
+        audioB64, mime, mode: 'message',
+        ctx: {
+          ui: /hebrew/i.test(hint) || lang === 'he' ? 'he' : lang === 'en' ? 'en' : '',
+          prev: lang === 'he' || lang === 'en' ? [lang] : [],
+          lock: lang === 'he' || lang === 'en' ? lang : '',
+        },
+      }).catch(() => null);
+      if (fastStt?.text) return res.json({ text: fastStt.text, lang: fastStt.lang, provider: fastStt.provider, ms: fastStt.ms, confidence: fastStt.confidence });
 
       for (const slot of getHotGeminiSlots()) {
         try {

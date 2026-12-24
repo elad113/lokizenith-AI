@@ -93,7 +93,7 @@ function OPENAI_COMPAT_SPECS(): ProviderChainSpec[] {
     { id: 'moonshot', name: 'Moonshot Kimi', url: () => 'https://api.moonshot.ai/v1/chat/completions', env: ['MOONSHOT_API_KEY'], models: ['kimi-k2-turbo-preview', 'kimi-latest', 'moonshot-v1-8k'] },
     { id: 'zai', name: 'Z.ai GLM', url: () => 'https://api.z.ai/api/paas/v4/chat/completions', env: ['ZAI_API_KEY', 'ZHIPU_API_KEY'], models: ['glm-4.5-flash', 'glm-4.5-air', 'glm-4.6'] },
     // Keyless free lanes (rate-limited, no SLA; disable with LZ_KEYLESS_PROVIDERS=0).
-    // OVH anonymous: 2 req/min/IP/model. LLM7: ~60/hr keyless. Kilo: ~200/hr/IP.
+    // Quotas (Dec 2026, honest): Mistral Experiment ~1 req/s (~86k/day theoretical, account-dependent), NVIDIA NIM 40 RPM (~57k/day theoretical, trial terms), Gemma via Gemini 14,400/day (15K TPM), Kilo keyless 100-200/hr/IP, OVH anonymous 2 RPM/model/IP, LLM7 100K tokens/day. No free provider gives hundreds of thousands/day.
     { id: 'ovh', name: 'OVHcloud AI Endpoints', url: () => 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', env: ['OVH_API_KEY'], models: ['gpt-oss-120b', 'Qwen3-Coder-30B-A3B-Instruct', 'Meta-Llama-3.3-70B-Instruct'] },
     { id: 'llm7', name: 'LLM7.io', url: () => 'https://api.llm7.io/v1/chat/completions', env: ['LLM7_API_KEY'], models: ['default', 'deepseek-v4-flash', 'glm-5.3-flash'] },
     { id: 'kilo', name: 'Kilo Gateway', url: () => 'https://api.kilo.ai/api/gateway/chat/completions', env: ['KILO_API_KEY'], models: ['kilo-auto/free'] },

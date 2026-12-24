@@ -263,6 +263,7 @@ export interface UserSyncedDataPayload {
   rd41ChatLog?: any[];
   rd41Topics?: any[];
   lokiCodeEnvs?: any[];
+  lokiCodeEnvDeleted?: Record<string, number>;
   updatedAt?: number;
 }
 
@@ -278,6 +279,7 @@ export interface NormalizedUserSyncedData {
   rd41ChatLog?: any[];
   rd41Topics?: any[];
   lokiCodeEnvs?: any[];
+  lokiCodeEnvDeleted?: Record<string, number>;
   updatedAt: number;
 }
 
@@ -494,13 +496,14 @@ function mergeLokiCodeTask(existingTask: any, incomingTask: any): any {
  * be resurrected by another device's older copy — preservation wins, matching
  * how conversations without tombstones already behave.
  */
-export function mergeLokiCodeEnvs(existing: any, incoming: any): any[] {
+export function mergeLokiCodeEnvs(existing: any, incoming: any, deleted: Record<string, number> = {}): any[] {
   const envMap = new Map<string, any>();
   for (const list of [existing, incoming]) {
     if (!Array.isArray(list)) continue;
     for (const env of list) {
       if (!env || typeof env !== 'object' || !env.id) continue;
       const id = String(env.id);
+      if (deleted[id]) continue;
       const prev = envMap.get(id);
       if (!prev) {
         envMap.set(id, {
@@ -624,8 +627,10 @@ export function mergeUserSyncedData(
       60
     );
   }
-  if (hasField('lokiCodeEnvs')) {
-    rd41Preserved.lokiCodeEnvs = mergeLokiCodeEnvs(existing.lokiCodeEnvs, incoming.lokiCodeEnvs);
+  const lokiCodeEnvDeleted = normalizeTombstones((existing as any).lokiCodeEnvDeleted, (incoming as any).lokiCodeEnvDeleted, now);
+  if (hasField('lokiCodeEnvs') || Object.keys(lokiCodeEnvDeleted).length) {
+    rd41Preserved.lokiCodeEnvs = mergeLokiCodeEnvs(existing.lokiCodeEnvs, incoming.lokiCodeEnvs, lokiCodeEnvDeleted);
+    rd41Preserved.lokiCodeEnvDeleted = lokiCodeEnvDeleted;
   }
 
   return {

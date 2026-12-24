@@ -44,7 +44,42 @@ async function tfetch(url, opts = {}, ms = 30000, outer){
 
 function clean(text){
   if (!text) return '';
-  return String(text).replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^\s*<\/?think>\s*/gi,'').trim();
+  return String(text).replace(/\[\[ACTION:[^\]]*\]\]/gi,'').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^\s*<\/?think>\s*/gi,'').trim();
+}
+/* Working action protocol: the AI reports its current action with
+   [[ACTION: short name]] markers (stripped from the answer) and the server
+   heartbeats the current action every 100ms as SSE {action}. Display queue:
+   every shown name stays at least 400ms; faster reports wait in line. */
+const ACTION_SYSTEM = 'WORKING ACTION REPORTS (invisible to the user): While you work, report the name of the action you are doing right now by emitting a marker exactly like [[ACTION: Reading the task]] — first thing in your reply, again whenever what you are doing changes, and frequently as you go (every few seconds / every short paragraph or code section: e.g. [[ACTION: Planning]], [[ACTION: Writing app.js]], [[ACTION: Checking the code]], [[ACTION: Writing the answer]]). Keep each action name short (2-6 words, same language as the user). Markers are removed before display; never mention them, never put them inside code fences or JSON.';
+function makeActionQueue(onStatus){
+  if (typeof onStatus !== 'function') return null;
+  const q=[]; let showing='', shownAt=0, timer=null, stopped=false;
+  const pump=()=>{ timer=null; if(stopped||!q.length) return;
+    const wait=Math.max(0,400-(Date.now()-shownAt));
+    if(showing && wait>0){ timer=setTimeout(pump,wait); return; }
+    showing=q.shift(); shownAt=Date.now(); try{onStatus(showing);}catch(_){}
+    if(q.length) timer=setTimeout(pump,400); };
+  return {
+    report(name){ const n=String(name||'').replace(/\s+/g,' ').trim().slice(0,80);
+      if(!n||stopped||n===showing||q[q.length-1]===n) return;
+      q.push(n); if(q.length>24) q.splice(0,q.length-24); if(!timer) pump(); },
+    stop(){ stopped=true; q.length=0; if(timer)clearTimeout(timer); },
+    get current(){ return showing; }
+  };
+}
+/* Stateful [[ACTION:...]] stripper for streamed text (markers may split). */
+function makeActionStripper(onAction){
+  let hold='';
+  return {
+    push(chunk){
+      let text=hold+String(chunk||''); hold='';
+      text=text.replace(/\[\[ACTION:\s*([^\]]{1,80})\]\]/gi,(m,a)=>{ if(onAction)onAction(a); return ''; });
+      const partial=text.match(/\[\[A(?:C(?:T(?:I(?:O(?:N(?::[^\]]*)?)?)?)?)?)?$/i) || text.match(/\[$/);
+      if(partial){ hold=partial[0]; text=text.slice(0,-hold.length); }
+      return text;
+    },
+    flush(){ const t=hold; hold=''; return /\[\[ACTION:/i.test(t)?'':t; }
+  };
 }
 
 /* ---- one OpenAI-style call ---- */
@@ -60,7 +95,7 @@ async function callOpenAI(url, body, ms, signal){
 }
 
 /* ---- streaming call (SSE). Calls onToken(delta, full). Rejects if nothing arrives. ---- */
-async function streamOpenAI(url, body, ms, signal, onToken){
+async function streamOpenAI(url, body, ms, signal, onToken, onAction){
   const ctl = new AbortController();
   const onAbort = () => ctl.abort();
   if (signal){ if (signal.aborted) throw abortErr(); signal.addEventListener('abort', onAbort, {once:true}); }
@@ -72,7 +107,7 @@ async function streamOpenAI(url, body, ms, signal, onToken){
     if (r.status === 429){ const e = new Error('busy'); e.status = 429; throw e; }
     if (!r.ok || !r.body){ const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
     const reader = r.body.getReader(), dec = new TextDecoder();
-    let buf = '', inThink = false;
+    let buf = '', inThink = false; const stripper = makeActionStripper(onAction);
     for (;;){
       const {value, done} = await reader.read();
       if (done) break;
@@ -91,7 +126,7 @@ async function streamOpenAI(url, body, ms, signal, onToken){
         // hide <think> blocks some models emit
         if (raw.includes('<think>') && !raw.includes('</think>')){ inThink = true; continue; }
         if (inThink){ inThink = false; c = clean(raw).slice(full.length); }
-        if (!c) continue;
+        c = stripper.push(c); if (!c) continue;
         full += c; onToken(c, full);
       }
     }
@@ -206,7 +241,8 @@ async function streamBackendChat(messages, opts = {}, signal){
         turnId: opts.turnId || '',
         answerLength: opts.answerLength || undefined,
         bg: opts.bg || undefined,
-        chain: opts.chain || undefined
+        chain: opts.chain || undefined,
+        workActions: typeof opts.onStatus === 'function' ? true : undefined
       }),
       signal: ctl.signal
     });
@@ -236,6 +272,7 @@ async function streamBackendChat(messages, opts = {}, signal){
         try {
           const j = JSON.parse(data);
           if (j.gen){ genId = j.gen; if (typeof opts.onGen === 'function') opts.onGen(j.gen); }
+          if (j.action && typeof opts.onStatus === 'function') opts.onStatus(j.action);
           if (j.delta){
             full += j.delta;
             if (typeof opts.onToken === 'function') opts.onToken(j.delta, full);
@@ -473,6 +510,19 @@ async function runWithTypewriterPacer(upstreamFn, userOnToken, signal, minWriteM
  */
 async function chat(messages, opts = {}){
   if (!opts._noConsume) checkQuotaOrThrow();
+  const actionQueue = (!opts.json && typeof opts.onStatus === 'function') ? makeActionQueue(opts.onStatus) : null;
+  if (actionQueue){
+    opts = {...opts, onStatus: (a) => actionQueue.report(a)};
+    messages = [{role:'system', content: ACTION_SYSTEM}, ...(messages || [])];
+    // 100ms local heartbeat of the AI's last reported action (deduped by queue)
+    const hb = setInterval(() => { if (actionQueue.current) actionQueue.report(actionQueue.current); }, 100);
+    const origSignal = opts.signal;
+    try { return await chatInner(messages, opts, actionQueue); }
+    finally { clearInterval(hb); actionQueue.stop(); }
+  }
+  return chatInner(messages, opts, null);
+}
+async function chatInner(messages, opts = {}, actionQueue){
   const tier = opts.tier === 'stark' ? 'stark' : 'fera'; // unknown/removed tier falls back to Fera
   const level = opts.level ?? 1;
   const signal = opts.signal;
@@ -522,7 +572,7 @@ async function chat(messages, opts = {}){
       if (signal && signal.aborted) throw abortErr();
       try {
         const body = buildBody(model, messages, opts, level);
-        const out = await streamOpenAI(BASE + '/chat/completions', body, ms, signal, stream ? internalOnToken : NOOP);
+        const out = await streamOpenAI(BASE + '/chat/completions', body, ms, signal, stream ? internalOnToken : NOOP, actionQueue ? (a) => actionQueue.report(a) : null);
         if (out) return out;
       } catch(e){
         if ((signal && signal.aborted) || isQuotaHardLockErr(e)) throw e;
@@ -623,6 +673,7 @@ async function sha256HexBrowser(s){
 }
 async function streamBackendVision(body, opts = {}, signal){
   body = await shrinkVisionBody(body || {});
+  if (typeof opts.onStatus === 'function') body.workActions = true;
   const ctl = new AbortController();
   const onAbort = () => ctl.abort();
   if (signal){
@@ -662,6 +713,7 @@ async function streamBackendVision(body, opts = {}, signal){
         if (data === '[DONE]') continue;
         try {
           const j = JSON.parse(data);
+          if (j.action && typeof opts.onStatus === 'function') opts.onStatus(j.action);
           if (j.delta){
             full += j.delta;
             if (typeof opts.onToken === 'function') opts.onToken(j.delta, full);
@@ -685,6 +737,13 @@ async function streamBackendVision(body, opts = {}, signal){
 
 async function vision(messages, opts = {}){
   if (!opts._noConsume) checkQuotaOrThrow();
+  const vq = typeof opts.onStatus === 'function' ? makeActionQueue(opts.onStatus) : null;
+  if (vq){ opts = {...opts, onStatus: (a) => vq.report(a)};
+    const hb = setInterval(() => { if (vq.current) vq.report(vq.current); }, 100);
+    try { return await visionInner(messages, opts); } finally { clearInterval(hb); vq.stop(); } }
+  return visionInner(messages, opts);
+}
+async function visionInner(messages, opts = {}){
   const payload = {
     messages,
     temperature: opts.temperature ?? 0.2,
@@ -1961,7 +2020,7 @@ async function analyzeFiles(body, opts = {}){
         if (data === '[DONE]') continue;
         try {
           const j = JSON.parse(data);
-          if (j.status && typeof opts.onStatus === 'function') opts.onStatus(j.status);
+          if ((j.action || j.status) && typeof opts.onStatus === 'function') opts.onStatus(j.action || j.status);
           if (j.meta && typeof opts.onMeta === 'function') opts.onMeta(j.meta);
           if (j.delta){ full += j.delta; if (typeof opts.onToken === 'function') opts.onToken(j.delta, full); }
         } catch(_){}
@@ -2029,5 +2088,5 @@ const Usage = {
   }
 };
 
-window.LZ = {Usage, transcribe, chat, resumeGen, listGens, cancelGen, chatJSON, parseJSON, vision, generateImage, generateVideo, editImage, recompress, recompressFile, blobToDataURL, search, deepSearch, typewriterDurationMs, SEARCH_ENGINES, searchDuckDuckGo, searchWikipedia, searchHackerNews, searchArxiv, searchStackOverflow, searchGitHub, searchOpenAlex, searchReddit, readPage, domainOf, favicon, loadScript, pdfText, extractFileText, analyzeFiles, sha256Hex, extractVideoAnalysis, planKeyframeTimes, sleep, abortErr, tfetch, streamBackendChat, streamBackendVision, streamOpenAI, BASE, M, limitReachedErr};
+window.LZ = {makeActionQueue, ACTION_SYSTEM, Usage, transcribe, chat, resumeGen, listGens, cancelGen, chatJSON, parseJSON, vision, generateImage, generateVideo, editImage, recompress, recompressFile, blobToDataURL, search, deepSearch, typewriterDurationMs, SEARCH_ENGINES, searchDuckDuckGo, searchWikipedia, searchHackerNews, searchArxiv, searchStackOverflow, searchGitHub, searchOpenAlex, searchReddit, readPage, domainOf, favicon, loadScript, pdfText, extractFileText, analyzeFiles, sha256Hex, extractVideoAnalysis, planKeyframeTimes, sleep, abortErr, tfetch, streamBackendChat, streamBackendVision, streamOpenAI, BASE, M, limitReachedErr};
 })();

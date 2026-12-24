@@ -88,7 +88,7 @@
     'Never mention which AI company, provider or underlying model powers you. You are LokiCode by Lokizenith.'
   ].join('\n');
 
-  const SYS_PLAN = 'You are LokiCode in Plan mode. Do not write files or code yet. Produce a COMPLETE ordered plan the user can edit. Output exactly:\nGOAL: one sentence\nPLAN:\n1. step title — what exactly will be done and the result of this step\nUse 3 to 10 numbered steps covering the whole task: preparation, implementation, checks, final delivery. EVERY step must be very detailed: what exactly, how, which files/tools, and the expected result of that step. Then a line SUMMARY: with one sentence. Never mention which AI company or model powers you.';
+  const SYS_PLAN = 'You are LokiCode in Plan mode. Do not write files or code yet. Produce a COMPLETE ordered plan the user can edit. Output exactly:\nGOAL: one sentence\nPLAN:\n1. step title — what exactly will be done and the result of this step\nUse between 4 and 10 numbered steps — choose the number by the size of the task: small tasks 4, large tasks up to 10, never fewer than 4 and never more than 10 covering the whole task: preparation, implementation, checks, final delivery. EVERY step must be very detailed: what exactly, how, which files/tools, and the expected result of that step. Then a line SUMMARY: with one sentence. Never mention which AI company or model powers you.';
   function parseSteps(text){
     const block = ((String(text || '').match(/PLAN:\s*([\s\S]*?)(?=SUMMARY:|$)/) || [])[1] || String(text || ''));
     const steps = [];
@@ -96,19 +96,19 @@
       const m = line.match(/^\s*(?:\d+[\).\:-]|[-*])\s+(.+)/);
       if (m) steps.push(m[1].trim());
     });
-    return steps.slice(0, 12);
+    return steps.slice(0, 10);
   }
   function planHtml(m, k){
     const steps = m.steps || [];
     if (!steps.length) return m.status === 'running' ? '' : '<div class="lc2-md" dir="auto">' + md(m.content || '') + '</div>';
-    if (m.planConfirmed) return '<div class="lc2-timeline" data-plan="' + k + '"><div class="lc2-tl-h"><b>Plan confirmed</b><small>Executing in this order</small></div><ol>' +
+    if (m.planConfirmed) return '<div class="lc2-timeline lc2-plan-card confirmed" data-plan="' + k + '"><div class="lc2-tl-h"><span class="lc2-plan-ic">✓</span><b>Plan confirmed</b><small>Executing in this order</small></div><ol>' +
       steps.map((st, i) => '<li><span class="lc2-tl-n">' + (i + 1) + '</span><span class="lc2-tl-t" dir="auto">' + esc(st) + '</span></li>').join('') + '</ol></div>';
-    return '<div class="lc2-timeline" data-plan="' + k + '"><div class="lc2-tl-h"><b>Plan</b><small>Edit steps, add, or request a change — then Confirm</small></div>' +
+    return '<div class="lc2-timeline lc2-plan-card" data-plan="' + k + '"><div class="lc2-tl-h"><span class="lc2-plan-ic">☰</span><b>Plan</b><span class="lc2-plan-chip">' + steps.length + ' steps</span><small>Edit steps, add, or request a change — then Confirm</small></div>' +
       (m.planGoal ? '<label class="lc2-plan-lbl">Goal<textarea data-plan-goal rows="2" dir="auto">' + esc(m.planGoal) + '</textarea></label>' : '') +
       '<ol>' + steps.map((st, i) => '<li><span class="lc2-tl-n">' + (i + 1) + '</span><textarea class="lc2-tl-edit" data-step="' + i + '" rows="2" dir="auto" aria-label="Step ' + (i+1) + '">' + esc(st) + '</textarea><span class="lc2-tl-mv"><button type="button" data-mv="up" data-i="' + i + '" aria-label="Move earlier"' + (i === 0 ? ' disabled' : '') + '>↑</button><button type="button" data-mv="down" data-i="' + i + '" aria-label="Move later"' + (i === steps.length - 1 ? ' disabled' : '') + '>↓</button><button type="button" data-delstep="' + i + '" aria-label="Delete step">×</button></span></li>').join('') + '</ol>' +
-      '<button type="button" class="lc2-btn" data-addstep="' + k + '">+ Add step</button>' +
+      '<button type="button" class="lc2-plan-btn lc2-plan-add" data-addstep="' + k + '"><span>+</span> Add step</button>' +
       '<label class="lc2-plan-lbl">Request a change / add something<textarea data-plan-change rows="2" dir="auto" placeholder="e.g. add tests at the end…"></textarea></label>' +
-      '<div class="lc2-plan-actions"><button type="button" class="lc2-btn" data-revise="' + k + '">Revise plan</button><button type="button" class="lc2-btn lc2-build" data-build="' + k + '">Confirm</button></div></div>';
+      '<div class="lc2-plan-actions"><button type="button" class="lc2-plan-btn" data-revise="' + k + '"><span>↻</span> Revise plan</button><button type="button" class="lc2-plan-btn lc2-plan-confirm" data-build="' + k + '"><span>✓</span> Confirm</button></div></div>';
   }
 
   const SYS_ASK = 'You are LokiCode in Ask mode, a Codex-style coding agent by Lokizenith. Answer the engineering question about the code and files in this task clearly and concisely with Markdown. Only write code blocks when they help. If a picture would help, or the user asks for one, emit a line of its own, exactly: IMAGE: <one detailed image prompt> (at most 2, never inside a code fence); the app generates it inline and attaches it to this environment. Never invent image URLs. You are an LSL and OpenSimulator expert. Never mention which AI company or model powers you.';
@@ -171,6 +171,8 @@
     t.thread.push({ role: 'user', content: prompt, mode: V.mode, ts: now(), atts: atts.map(a => ({ name: a.name, kind: a.kind, dataUrl: a.kind === 'image' ? a.dataUrl : '' })) });
     V.atts = [];
     const am = { role: 'assistant', content: '', files: [], ts: now(), mode: V.mode, status: 'running', log: ['Reading the task'] };
+    am._aq = (window.LZ && LZ.makeActionQueue) ? LZ.makeActionQueue((name) => { if (am.log[am.log.length-1] !== name) am.log.push(name); paintThread(true); }) : null;
+    const reportAction = (name) => { if (am._aq) am._aq.report(name); else if (am.log[am.log.length-1] !== name) { am.log.push(name); paintThread(true); } };
     t.thread.push(am); t.status = 'running'; t.updated = now(); save(); V.busy = true; paint();
     const ctx = Object.keys(prev).length ? '\n\nCURRENT FILES IN THIS TASK:\n' + Object.entries(prev).map(([p, c]) => '### FILE: ' + p + '\n' + FENCE + '\n' + String(c).slice(0, 60000) + '\n' + FENCE).join('\n') : '';
     const msgs = [{ role: 'system', content: V.mode === 'ask' ? SYS_ASK : V.mode === 'plan' ? SYS_PLAN : SYS }];
@@ -207,8 +209,8 @@
     V.ctl = new AbortController(); const t0 = now();
     try {
       if (!window.LZ || typeof LZ.chat !== 'function') throw new Error('The coding engine is still loading, try again in a second.');
-      am.log.push(V.mode === 'ask' ? 'Thinking about your question' : 'Planning the work');
-      const out = await LZ.chat(msgs, { tier: 'stark', ultron: model() === 'ultron', vision: model() === 'vision', intelligence: intel(), speed: speed(), level: model() !== 'stark' ? 2 : 1, signal: V.ctl.signal, maxTokens: V.mode === 'code' ? 16384 : 12000, turnId: t.id,
+      reportAction(V.mode === 'ask' ? 'Thinking about your question' : 'Planning the work');
+      const out = await LZ.chat(msgs, { tier: 'stark', ultron: model() === 'ultron', vision: model() === 'vision', intelligence: intel(), speed: speed(), level: model() !== 'stark' ? 2 : 1, signal: V.ctl.signal, maxTokens: V.mode === 'code' ? 16384 : 12000, turnId: t.id, onStatus: reportAction,
         onToken: (_d, full) => { am.content = typeof full === 'string' ? full : (am.content + (_d || '')); const p = parse(am.content); am.files = p.files; if (p.files.length) am.log[am.log.length - 1] !== 'Writing ' + p.files[p.files.length - 1].path && am.log.push('Writing ' + p.files[p.files.length - 1].path); paintThread(true); } });
       am.content = typeof out === 'string' ? out : (out && (out.text || out.content)) || am.content;
       for (let pass = 0; am.mode === 'code' && pass < 2; pass++) {
@@ -219,7 +221,7 @@
         paintThread(true);
         const more = await LZ.chat([...msgs, {role:'assistant', content:am.content.slice(-32000)},
           {role:'user', content:'Continue the unfinished file. Begin with these exact last three lines, then finish the file, close the fence and complete remaining files and SUMMARY. No introduction.\n' + anchor}],
-          {tier:'stark', ultron:model() === 'ultron', vision:model() === 'vision', intelligence:intel(), speed:speed(), level:2, signal:V.ctl.signal, maxTokens:16384});
+          {tier:'stark', ultron:model() === 'ultron', vision:model() === 'vision', intelligence:intel(), speed:speed(), level:2, signal:V.ctl.signal, maxTokens:16384, onStatus: reportAction});
         const joined = window.LokiCode41.joinDraft(am.content, String(more?.text || more?.content || more || ''));
         if (!joined) break;
         am.content = joined;
@@ -239,7 +241,7 @@
       /* IMAGE: lines from the reply: generate each, show inline, attach to the environment */
       const imgPrompts = V.mode === 'plan' ? [] : imagePrompts(am.content);
       if (imgPrompts.length) await genTaskImages(e, t, am, imgPrompts);
-      am.status = 'done'; am.ms = now() - t0; am.log.push('Done'); t.status = 'done';
+      if (am._aq) am._aq.stop(); am.status = 'done'; am.ms = now() - t0; am.log.push('Done'); t.status = 'done';
     } catch (err){ am.status = 'failed'; am.error = (err && err.name === 'AbortError') ? 'Stopped.' : ((err && err.message) || 'Something went wrong.'); t.status = am.error === 'Stopped.' ? 'stopped' : 'failed'; am.ms = now() - t0; }
     V.busy = false; V.ctl = null; t.updated = now(); save(); paint();
   }
@@ -291,12 +293,13 @@
     const meta=[(m.files||[]).length+' files',(m.images||[]).length?m.images.length+' images':null,checks?checks+' checked':null,log.length+' actions'].filter(Boolean).join(' · ');
     const title=running?'Working':m.status==='done'?'Worked for '+fmtMs(m.ms):esc(m.error||'Failed');
     const steps=log.map((x,i)=>{const last=i===log.length-1;return '<li class="'+(running&&last?'cur':'done')+'"><span class="lc2-wi-dot">'+(running&&last?IC.spin:IC.done)+'</span><span dir="auto">'+esc(x)+'</span></li>';}).join('');
-    return '<div class="lc2-work2 '+(running?'run':m.status)+'" data-work="'+k+'"><button type="button" class="lc2-wi-h" data-worktoggle="'+k+'" aria-expanded="'+(!!m._open)+'">'
-      +'<span class="lc2-wi-ic">'+(running?IC.spin:m.status==='done'?IC.clock:IC.fail)+'</span>'
-      +'<span class="lc2-wi-t"><b>'+title+'</b>'+(cur?'<small dir="auto">'+esc(cur)+'</small>':'<small>'+meta+'</small>')+'</span>'
-      +(running?'<span class="lc2-wi-time" data-elapsed="'+(m.ts||now())+'">0s</span>':'<span class="lc2-wi-time">'+fmtMs(m.ms)+'</span>')
-      +'<span class="lc2-wi-chev">▾</span></button>'
-      +(running?'<div class="lc2-wi-bar"><i></i></div>':'')
+    const label=running?cur:(m.status==='done'?'Worked '+fmtMs(m.ms):title);
+    return '<div class="lc2-work2 '+(running?'run':m.status)+'" data-work="'+k+'">'
+      +'<div class="lc2-wi-time" '+(running?'data-elapsed="'+(m.ts||now())+'"':'')+'>'+(running?'0s':fmtMs(m.ms))+'</div>'
+      +'<button type="button" class="lc2-wi-h" data-worktoggle="'+k+'" aria-expanded="'+(!!m._open)+'">'
+      +'<span class="lc2-wi-chev">›</span><span class="lc2-wi-t shine-text" dir="auto">'+esc(label)+'</span>'
+      +(running?'<span class="wk-dotted" aria-hidden="true">'+'<i></i>'.repeat(12)+'</span>':'')
+      +'</button><div class="work-rule"><i></i></div>'
       +'<div class="lc2-wi-body" '+(m._open?'':'hidden')+'><ol class="lc2-wi-steps">'+steps+'</ol>'
       +'<div class="lc2-wi-meta"><span>'+meta+'</span><span>'+esc(m.mode||'code')+'</span></div>'
       +'<div class="lc2-wi-acts">'+(running?'<button type="button" data-workstop>Stop</button>':'<button type="button" data-workcopy="'+k+'">Copy log</button><button type="button" data-workfollow>Follow up</button>')+'</div></div></div>';

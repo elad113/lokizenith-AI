@@ -277,12 +277,12 @@
 
   /* Chat plan mode: /plan — the plan itself is a chat message; edit/revise/Confirm inside the chat. */
   function chatInput(){ return document.querySelector('#prompt, #composer textarea'); }
-  const PLAN_SYS = 'You are a complete planner. Do not execute the task yet. Return ONLY valid JSON, no markdown: {"goal":"...","summary":"one sentence","steps":[{"title":"...","detail":"VERY detailed: what exactly, how, which files/tools, and the expected result of this step"}]}. Use 3 to 10 ordered steps covering the whole request: goal, preparation, execution, checks, final delivery. Write in the user language. Never mention providers.';
+  const PLAN_SYS = 'You are a complete planner. Do not execute the task yet. Return ONLY valid JSON, no markdown: {"goal":"...","summary":"one sentence","steps":[{"title":"...","detail":"VERY detailed: what exactly, how, which files/tools, and the expected result of this step"}]}. Use between 4 and 10 ordered steps — choose the number by the size of the task: small tasks 4, large tasks up to 10, never fewer than 4 and never more than 10 covering the whole request: goal, preparation, execution, checks, final delivery. Write in the user language. Never mention providers.';
   function parsePlan(text, task){
     const raw = String(text || ''); const m = raw.match(/\{[\s\S]*\}/);
-    if (m) { try { const j = JSON.parse(m[0]); const steps = (j.steps || []).map(x => typeof x === 'string' ? { title: x, detail: '' } : { title: String(x.title || ''), detail: String(x.detail || '') }).filter(x => x.title.trim()).slice(0, 12);
+    if (m) { try { const j = JSON.parse(m[0]); const steps = (j.steps || []).map(x => typeof x === 'string' ? { title: x, detail: '' } : { title: String(x.title || ''), detail: String(x.detail || '') }).filter(x => x.title.trim()).slice(0, 10);
       if (steps.length) return { task, goal: String(j.goal || task), summary: String(j.summary || ''), steps }; } catch(_){} }
-    const steps = raw.split('\n').map(l => (l.match(/^\s*(?:\d+[\).:-]|[-*])\s+(.+)/) || [])[1]).filter(Boolean).map(t => ({ title: t.trim(), detail: '' })).slice(0, 12);
+    const steps = raw.split('\n').map(l => (l.match(/^\s*(?:\d+[\).:-]|[-*])\s+(.+)/) || [])[1]).filter(Boolean).map(t => ({ title: t.trim(), detail: '' })).slice(0, 10);
     return { task, goal: task, summary: '', steps };
   }
   async function askPlan(messages){
@@ -301,20 +301,20 @@
   }
   function renderPlanMsg(el, P){
     if (!P.steps.length){ el.innerHTML = '<div class="bubble">No plan came back. Try /plan again.</div>'; return; }
-    el.innerHTML = '<div class="bubble rd-plan-bubble"><h3>Plan</h3>' +
+    el.innerHTML = '<div class="bubble rd-plan-bubble"><div class="rd-plan-head"><span class="rd-plan-ic">☰</span><span class="rd-plan-ht"><b>Plan</b><small>Edit, reorder, add or request a change — then Confirm</small></span><span class="rd-plan-chip">' + P.steps.length + ' steps</span></div>' +
       '<label class="rd-plan-lbl">Goal<textarea data-p="goal" rows="2" dir="auto">' + esc(P.goal) + '</textarea></label>' +
       '<label class="rd-plan-lbl">Summary<textarea data-p="summary" rows="2" dir="auto">' + esc(P.summary) + '</textarea></label>' +
       '<ol class="rd-plan-steps">' + P.steps.map((st, i) =>
         '<li data-plan-step><span class="rd-plan-n">' + (i+1) + '</span><span class="rd-plan-fields">' +
         '<input data-f="title" dir="auto" value="' + esc(st.title) + '" aria-label="Step title">' +
-        '<textarea data-f="detail" rows="2" dir="auto" placeholder="Details / result of this step">' + esc(st.detail) + '</textarea></span>' +
+        '<textarea data-f="detail" rows="3" dir="auto" placeholder="Details / result of this step">' + esc(st.detail) + '</textarea></span>' +
         '<span class="rd-plan-mv"><button type="button" data-up="' + i + '"' + (i===0?' disabled':'') + '>↑</button>' +
         '<button type="button" data-down="' + i + '"' + (i===P.steps.length-1?' disabled':'') + '>↓</button>' +
         '<button type="button" data-del="' + i + '">×</button></span></li>').join('') + '</ol>' +
-      '<button type="button" class="ghost rd-plan-add" data-add>+ Add step</button>' +
+      '<button type="button" class="rd-plan-btn rd-plan-add" data-add><span>+</span> Add step</button>' +
       '<label class="rd-plan-lbl">Request a change / add something<textarea data-p="change" rows="2" dir="auto" placeholder="e.g. add a check at the end…"></textarea></label>' +
-      '<div class="rd-plan-actions"><button type="button" class="ghost" data-revise>Revise plan</button>' +
-      '<button type="button" class="pri" data-confirm>Confirm</button></div>' +
+      '<div class="rd-plan-actions"><button type="button" class="rd-plan-btn" data-revise><span>↻</span> Revise plan</button>' +
+      '<button type="button" class="rd-plan-btn rd-plan-confirm" data-confirm><span>✓</span> Confirm</button></div>' +
       '<div class="rd-plan-note" data-note hidden></div></div>';
     const collect = () => {
       P.goal = el.querySelector('[data-p="goal"]').value || P.goal;
@@ -334,14 +334,14 @@
       const change = el.querySelector('[data-p="change"]').value.trim();
       const note = el.querySelector('[data-note]');
       if (!change){ note.hidden = false; note.textContent = 'Write what to change or add first.'; return; }
-      collect(); note.hidden = false; note.textContent = 'Revising…';
+      collect(); note.hidden = false; note.textContent = 'Revising…'; el.querySelector('.rd-plan-bubble').classList.add('busy'); el.querySelectorAll('button').forEach(x=>x.disabled=true);
       try {
         const text = await askPlan([{ role: 'system', content: PLAN_SYS },
           { role: 'user', content: 'Original request: ' + P.task + '\nCurrent plan JSON: ' + JSON.stringify({ goal: P.goal, summary: P.summary, steps: P.steps }) + '\nUser change request: ' + change + '\nReturn the complete updated plan JSON only.' }]);
         const next = parsePlan(text, P.task);
         if (!next.steps.length) throw new Error('No revised plan came back.');
         renderPlanMsg(el, next);
-      } catch(err){ note.textContent = err.message || 'Revision failed'; }
+      } catch(err){ note.textContent = err.message || 'Revision failed'; el.querySelector('.rd-plan-bubble').classList.remove('busy'); el.querySelectorAll('button').forEach(x=>x.disabled=false); }
     };
     el.querySelector('[data-confirm]').onclick = () => {
       collect(); if (!P.steps.length) return;
@@ -354,7 +354,7 @@
   }
   async function runChatPlan(task){
     addChatMsg('user', '<div class="bubble" dir="auto">/plan ' + esc(task) + '</div>');
-    const el = addChatMsg('assistant', '<div class="bubble">Planning…</div>');
+    const el = addChatMsg('assistant', '<div class="bubble rd-plan-bubble rd-plan-loading"><div class="rd-plan-head"><span class="rd-plan-ic spin">◌</span><span class="rd-plan-ht"><b>Planning…</b><small>Building a detailed step-by-step plan</small></span></div><div class="rd-plan-bar"><i></i></div></div>');
     if (!el) return;
     try {
       const text = await askPlan([{ role: 'system', content: PLAN_SYS }, { role: 'user', content: task }]);

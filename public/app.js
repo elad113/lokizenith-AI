@@ -1747,31 +1747,21 @@ function Work(host, opts = {}){
   const wstyle = opts.forceStyle || S.workStyle || 'nebula';
   root.dataset.wstyle = wstyle;
   if (opts.forceStyle) root.dataset.previewLock = '1';
-  root.innerHTML = `<div class="work-head work-pill">
-    <span class="orb work-orb">
-      <span class="wk-ring r1"></span>
-      <span class="wk-ring r2"></span>
-      <span class="wk-ring r3"></span>
-      <span class="wk-spark"></span>
-      <span class="wk-fx" aria-hidden="true">${'<i></i>'.repeat(12)}</span>
-    </span>
-    <span class="working-word work-word"></span>
-    <span class="wk-bars" aria-hidden="true">${'<i></i>'.repeat(12)}</span>
-    <span class="work-dots"><i></i><i></i><i></i></span>
-    <span class="wk-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-    <span class="work-secs work-sec">0.0s</span>
-    <span class="wk-step-pill">0 steps</span>
-    <span class="work-now work-cur"></span>
-    <button type="button" class="work-toggle work-caret" title="Show what I'm doing" aria-label="Toggle activity">▾</button>
-    <div class="wk-progress-track"><div class="wk-progress-bar"></div></div>
-  </div>
+  root.innerHTML = `<div class="work-secs work-sec">0.0s</div><div class="work-head work-line">
+    <button type="button" class="work-toggle work-caret" title="Show what I'm doing" aria-label="Toggle activity">›</button>
+    <span class="work-now work-cur shine-text"></span>
+    <span class="wk-dotted" aria-hidden="true">${'<i></i>'.repeat(12)}</span>
+  </div><div class="work-rule"><i></i></div>
   <div class="work-log"><div class="work-body"><ol></ol></div></div>`;
-  $('.working-word', root).textContent = t((opts.words && opts.words.working) || 'Working');
+  $('.work-now', root).textContent = t((opts.words && opts.words.working) || 'Working');
   root._words = opts.words;
   host.appendChild(root);
   if (window.Mascot && !opts.quiet) Mascot.set('thinking');
-  const t0 = performance.now(), secsEl = $('.work-secs', root), nowEl = $('.work-now', root), stepPill = $('.wk-step-pill', root), ol = $('ol', root);
+  const t0 = performance.now(), secsEl = $('.work-secs', root), nowEl = $('.work-now', root), stepPill = null, ol = $('ol', root);
   const entries = [];
+  const actionQueue = (window.LZ && LZ.makeActionQueue) ? LZ.makeActionQueue((name) => {
+    if (nowEl && root.isConnected){ nowEl.textContent = name; nowEl.style.animation = 'none'; void nowEl.offsetWidth; nowEl.style.animation = ''; }
+  }) : null;
   $('.work-toggle', root).onclick = () => root.classList.toggle('open');
   if (opts.open) root.classList.add('open');
   let detachedTicks = 0;
@@ -1800,11 +1790,13 @@ function Work(host, opts = {}){
       if (root.isConnected){
         addLi(e, entries.length);
         if (stepPill) stepPill.textContent = entries.length + (entries.length === 1 ? ' step' : ' steps');
-        if (nowEl){ nowEl.textContent = text + (url ? ' ' + LZ.domainOf(url) : ''); nowEl.style.animation = 'none'; void nowEl.offsetWidth; nowEl.style.animation = ''; }
+        if (actionQueue) actionQueue.report(text + (url ? ' ' + LZ.domainOf(url) : ''));
+        else if (nowEl){ nowEl.textContent = text + (url ? ' ' + LZ.domainOf(url) : ''); }
       }
       if (opts.onLog) opts.onLog(e);
     },
     done(){
+      if (actionQueue) actionQueue.stop();
       clearInterval(timer);
       const secs = (performance.now() - t0) / 1000;
       if (root.isConnected){
@@ -1814,7 +1806,7 @@ function Work(host, opts = {}){
       return {secs, log: entries};
     },
     stopTimer(){ clearInterval(timer); },
-    now(text){ nowEl.textContent = text; }
+    now(text){ if (actionQueue) actionQueue.report(text); else nowEl.textContent = text; }
   };
   return api;
 }
@@ -1826,7 +1818,8 @@ function setDone(root, secs, stepCount){
   if (!head) return;
   const ww = t((root._words && root._words.worked) || 'Worked');
   const stepsBadge = stepCount ? `<span class="wk-done-steps">${stepCount} ${stepCount === 1 ? 'step' : 'steps'}</span>` : '';
-  head.innerHTML = `<span class="worked-word"><span class="wk-done-orb">✓</span>${CLOCK_SVG} <span class="ww"></span> <b>${fmtDur(secs)}</b>${stepsBadge}</span><button type="button" class="work-toggle work-caret" title="Show what I did" aria-label="Toggle activity">▾</button>`;
+  const secsEl2 = $('.work-secs', root); if (secsEl2) secsEl2.textContent = fmtDur(secs);
+  head.innerHTML = `<button type="button" class="work-toggle work-caret" title="Show what I did" aria-label="Toggle activity">›</button><span class="worked-word shine-text"><span class="ww"></span> <b>${fmtDur(secs)}</b>${stepsBadge}</span>`;
   $('.ww', head).textContent = ww;
   $('.work-toggle', head).onclick = () => root.classList.toggle('open');
 }

@@ -10,6 +10,7 @@ import WebSocket from 'ws';
 import { neuralTtsToken, adjustSkew, NEURAL_TTS_CLIENT_TOKEN } from './neuralTtsToken.ts';
 import { streamKeyedAiChain } from './aiKeyChain.ts';
 import { decideStt, languageBias, needsHebrewRerun, isPromptEcho, type SttPass, type LangCtx } from './voiceLang.ts';
+import { transcribeFast, sttProvidersConfigured } from './voiceStt.ts';
 import { currentFactsBlock, isTimeSensitive, liveSearchBlock } from './currentKnowledge.ts';
 
 type VoiceDef = { id: string; name: string; gender: 'male' | 'female'; style: string; en: string; he: string; pitch: string; rate: string; heRate?: string; hePitch?: string };
@@ -202,26 +203,22 @@ async function whisperPass(key: string, buf: Buffer, mime: string, o: { model: s
     return { text, label: o.language || LANG_NAMES[String(j?.language || '').toLowerCase()] || String(j?.language || '').toLowerCase(), duration, logprob, noSpeech };
   } catch { return null; } finally { clearTimeout(timer); }
 }
-export type SttResult = { text: string; lang: string; via: string };
+export type SttResult = { text: string; lang: string; via: string; provider?: string; ms?: number; confidence?: number };
 async function sttAuto(audioB64: string, mime: string, ctx: LangCtx = {}): Promise<SttResult | null> {
+  const fast = await transcribeFast({ audioB64, mime, ctx, mode: 'live' }).catch(() => null);
+  if (fast) return fast;
+  // last-resort legacy sequential Groq passes
   const keys = [process.env.GROQ_API_KEY, process.env.GROQ_API_KEY_2, process.env.GROQ_API_KEY_3].filter(Boolean) as string[];
   const buf = Buffer.from(audioB64, 'base64');
   const bias = languageBias(ctx);
   for (const key of keys) {
     try {
-      if (ctx.lock === 'he' || ctx.lock === 'en') {
-        const p = await whisperPass(key, buf, mime, { model: 'whisper-large-v3', language: ctx.lock, prompt: ctx.lock === 'he' ? STT_PROMPT_HE : STT_PROMPT_EN, timeoutMs: 7000 });
-        if (!p) continue;
-        const d = decideStt(p, ctx.lock === 'he' ? p : null, ctx, (l) => l);
-        return { text: d.text, lang: d.lang, via: d.via };
-      }
       const auto = await whisperPass(key, buf, mime, { model: 'whisper-large-v3-turbo', prompt: STT_PROMPT_AUTO, timeoutMs: 6000 });
       if (!auto) continue;
-      // re-check doubtful results (empty / odd language label / Hebrew greeting spelled in Latin letters) with a Hebrew-forced pass
       let he: SttPass | null = null;
       if (needsHebrewRerun(auto, bias)) he = await whisperPass(key, buf, mime, { model: 'whisper-large-v3', language: 'he', prompt: STT_PROMPT_HE, timeoutMs: 5000 });
       const d = decideStt(auto, he, ctx, (l) => l);
-      return { text: d.text, lang: d.lang, via: d.via };
+      return { text: d.text, lang: d.lang, via: d.via, provider: 'groq-legacy' };
     } catch {}
   }
   return null;
@@ -229,6 +226,7 @@ async function sttAuto(audioB64: string, mime: string, ctx: LangCtx = {}): Promi
 export const _sttForTest = { decideStt, sttAuto };
 
 export function registerVoiceCall(app: express.Express) {
+  app.get('/api/voice/stt/warm', (_req, res) => { res.json({ ok: true, providers: sttProvidersConfigured() }); });
   app.get('/api/voice/voices', (_req, res) => {
     res.json({ ok: true, voices: VOICES.map((v) => ({ id: v.id, name: v.name, gender: v.gender, style: v.style })) });
   });

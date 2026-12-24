@@ -27,6 +27,7 @@ import {
 import { hedgedStream, candidatesFor } from './fileAnalysis.ts';
 import { VISION_ROUTES, shrinkVisionMessages } from './visionFast.ts';
 import { createActionStream, ACTION_SYSTEM } from './workAction.ts';
+import { transcribeFast } from './voiceStt.ts';
 import { buildLokiCodeSkillSystemPrompt } from './lokicodeSkill.ts';
 import { verifyAndGateCode } from './lokicodeTurbo.ts';
 import { runPoolWithHardTimeout, type HardTimeoutPoolOpts } from '../utils/hardTimeout.ts';
@@ -517,6 +518,8 @@ Assistant answered: ${answer.slice(0, 1500)}`;
       const audio = String(req.body?.audio || '').trim();
       const mime = String(req.body?.mime || 'audio/webm').trim();
       if (!audio) return res.json({ ok: true, text: '' });
+      const fastStt = await transcribeFast({ audioB64: audio, mime, mode: 'message', ctx: {} }).catch(() => null);
+      if (fastStt?.text) return res.json({ ok: true, text: fastStt.text, lang: fastStt.lang, provider: fastStt.provider, ms: fastStt.ms });
       const gemText = await runWithGeminiPool(async (ai) => {
         const out = await ai.models.generateContent({
           model: 'gemini-3.1-flash-lite-preview',

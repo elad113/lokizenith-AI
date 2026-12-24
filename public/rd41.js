@@ -45,14 +45,21 @@ const MODELS = [
   { id: 'stark', name: 'Lokizen 4.0 Stark', icon: PIC.stark, blurb: 'Flagship. Images, web search, PowerPoint and files. No hourly limit.' },
   { id: 'vision', name: 'Vision 4.2', icon: PIC.vision, blurb: 'Coming soon. Coding-first, code self-check, LSL/OpenSim, exams, docs and Smart UI drawings.', tag: 'Coming soon' }
 ];
-const THINK = [
-  { id: 'auto', name: 'Auto', icon: PIC.auto, blurb: 'Picks the right depth for each message automatically' },
-  { id: '0', name: 'Turbo', icon: PIC.turbo, blurb: 'Instant, direct answers' },
-  { id: '1', name: 'Medium', icon: PIC.medium, blurb: 'Everyday reasoning' },
-  { id: '2', name: 'High', icon: PIC.high, blurb: 'Thinks longer for harder questions' },
-  { id: '3', name: 'Extra High', icon: PIC.xhigh, blurb: 'Drafts, self-reviews and refines' },
-  { id: '4', name: 'Ultra', icon: PIC.ultra, blurb: 'Fast high-quality answer plus a self-check (Ultimate)' }
+const INTEL = [
+  { id: 'auto', name: 'Auto', icon: PIC.auto, blurb: 'Picks the right intelligence for each message' },
+  { id: 'low', name: 'Low', icon: PIC.turbo, blurb: 'Instant, direct answers (0.4–5s)' },
+  { id: 'medium', name: 'Medium', icon: PIC.medium, blurb: 'Everyday reasoning' },
+  { id: 'high', name: 'High', icon: PIC.high, blurb: 'Deeper reasoning for harder questions' },
+  { id: 'extra-high', name: 'Extra High', icon: PIC.xhigh, blurb: 'Drafts, self-reviews and refines' },
+  { id: 'ultra', name: 'Ultra', icon: PIC.ultra, blurb: 'Maximum intelligence plus a self-check (Ultimate)' }
 ];
+const SPEED = [
+  { id: 'auto', name: 'Auto', icon: PIC.auto, blurb: 'Fast for simple, deeper for hard' },
+  { id: 'normal', name: 'Normal', icon: PIC.medium, blurb: 'Full depth, no rush' },
+  { id: 'fast', name: 'Fast', icon: PIC.high, blurb: 'Quicker answers, capped depth' },
+  { id: 'turbo', name: 'Turbo', icon: PIC.turbo, blurb: 'Fastest lane: 0.4–5 seconds' }
+];
+const INTEL_LEVEL = { low:0, medium:1, high:2, 'extra-high':3, ultra:4 };
 const LENGTH = [
   { id: 'auto', name: 'Auto', icon: PIC.auto, blurb: 'Matches the length to the question' },
   { id: 'short', name: 'Short', icon: PIC.short, blurb: 'A few sentences' },
@@ -78,7 +85,9 @@ const curModel = () => {
   if (serverDefaultModel === 'fera') return 'fera';
   const m = LS.get('lz.model', 'stark'); return m === 'fera' ? 'fera' : 'stark';
 };
-const curThink = () => LS.get('lz.rd41.think', 'auto');
+const curIntel = () => { const v = LS.get('lz.rd41.intelligence', ''); if (INTEL.some(x=>x.id===v)) return v; const old = LS.get('lz.rd41.think','auto'); return ({auto:'auto','0':'low','1':'medium','2':'high','3':'extra-high','4':'ultra'})[old] || 'auto'; };
+const curSpeed = () => { const v = LS.get('lz.rd41.speed','auto'); return SPEED.some(x=>x.id===v) ? v : 'auto'; };
+const curThink = () => curIntel() === 'auto' ? 'auto' : String(INTEL_LEVEL[curIntel()]);
 const curLen = () => LS.get('lz.rd41.len', 'auto');
 const nameOf = (list, id) => (list.find(x => x.id === id) || list[0]).name;
 
@@ -112,14 +121,20 @@ function thinkLocked(id){
   const opts = $$('#thinkMenu .think-opt');
   return !!(opts[4] && opts[4].classList.contains('locked-opt'));
 }
-function pickThink(id){
-  if (thinkLocked(id)) { $$('#thinkMenu .think-opt')[4]?.click(); return; }
-  LS.set('lz.rd41.think', id);
-  const lvl = id === 'auto' ? 1 : +id;
+function pickIntel(id){
+  if (id === 'ultra' && thinkLocked('4')) { $$('#thinkMenu .think-opt')[4]?.click(); return; }
+  LS.set('lz.rd41.intelligence', id); LS.set('lz.vision.intelligence', id === 'auto' ? 'medium' : id);
+  LS.set('lz.rd41.think', id === 'auto' ? 'auto' : String(INTEL_LEVEL[id]));
+  const lvl = id === 'auto' ? 1 : INTEL_LEVEL[id];
   const opts = $$('#thinkMenu .think-opt');
   if (opts[lvl]) opts[lvl].click();
   paintBtn();
 }
+function pickSpeed(id){
+  LS.set('lz.rd41.speed', id); LS.set('lz.vision.speed', id === 'auto' ? 'fast' : id);
+  paintBtn();
+}
+function pickThink(id){ pickIntel(id === 'auto' ? 'auto' : INTEL[+id+1].id); }
 function pickLen(id){
   LS.set('lz.rd41.len', id);
   const target = id === 'auto' ? 'medium' : id;
@@ -159,10 +174,16 @@ window.fetch = function(input, init){
     if (init && init.body && typeof init.body === 'string' && /\/api\/chat(\/stream)?(\?|$)/.test(url) && (!init.method || /post/i.test(init.method))){
       const body = JSON.parse(init.body);
       const txt = lastUserText(body.messages);
-      if (curThink() === 'auto') body.level = autoLevel(txt);
+      const lvlAuto = autoLevel(txt);
+      const intel = curIntel() === 'auto' ? ['low','medium','high','extra-high'][lvlAuto] : curIntel();
+      const speed = curSpeed() === 'auto' ? (lvlAuto === 0 ? 'turbo' : lvlAuto === 1 ? 'fast' : 'normal') : curSpeed();
+      body.intelligence = intel; body.speed = speed;
+      body.level = INTEL_LEVEL[intel];
+      if (speed === 'turbo') body.level = Math.min(body.level, 1);
+      if (speed === 'fast') body.level = Math.min(body.level, 2);
       if (curLen() === 'auto' && 'answerLength' in body) body.answerLength = autoLen(txt);
       if (curModel() === 'ultron') body.ultron = true;
-      if (curModel() === 'vision'){ body.vision = true; body.intelligence = LS.get('lz.vision.intelligence', 'medium'); body.speed = LS.get('lz.vision.speed', 'normal'); }
+      if (curModel() === 'vision') body.vision = true;
       init = Object.assign({}, init, { body: JSON.stringify(body) });
     }
   } catch {}
@@ -174,9 +195,9 @@ let pop, btn, view = 'main';
 function paintBtn(){
   if (!btn) return;
   const m = curModel();
-  const think = nameOf(THINK, curThink());
-  btn.innerHTML = '<span class="rd-mname">' + esc(nameOf(MODELS, m)) + '</span> <span class="rd-mode">' + esc(think === 'Auto' ? 'auto' : think) + '</span><span class="rd-chev">▾</span>';
-  btn.setAttribute('aria-label', 'Model: ' + nameOf(MODELS, m) + ', thinking ' + think + ', answer length ' + nameOf(LENGTH, curLen()));
+  const intel = nameOf(INTEL, curIntel());
+  btn.innerHTML = '<span class="rd-mname">' + esc(nameOf(MODELS, m)) + '</span> <span class="rd-mode">' + esc(intel) + '</span><span class="rd-chev">▾</span>';
+  btn.setAttribute('aria-label', 'Model: ' + nameOf(MODELS, m) + ', intelligence ' + intel + ', speed ' + nameOf(SPEED, curSpeed()));
 }
 function row(o){
   const b = document.createElement('button');
@@ -191,40 +212,44 @@ function renderPop(){
   pop.innerHTML = '';
   const head = (label, back) => { const h = document.createElement('div'); h.className = 'rd-pop-head'; if (back){ const bb = document.createElement('button'); bb.className = 'rd-pop-back'; bb.type = 'button'; bb.innerHTML = PIC.back; bb.setAttribute('aria-label', 'Back'); bb.onclick = e => { e.stopPropagation(); view = 'main'; renderPop(); }; h.appendChild(bb); } h.appendChild(document.createTextNode(label)); return h; };
   const list = document.createElement('div'); list.className = 'rd-pop-list';
-  if (view === 'main'){
-    list.appendChild(row({ icon: (MODELS.find(x => x.id === curModel()) || MODELS[1]).icon, title: 'Model', val: nameOf(MODELS, curModel()), on: () => { view = 'model'; renderPop(); } }));
-    list.appendChild(row({ icon: PIC.think, title: 'Thinking', val: nameOf(THINK, curThink()), on: () => { view = 'think'; renderPop(); } }));
-    list.appendChild(row({ icon: PIC.len, title: 'Answer length', val: nameOf(LENGTH, curLen()), on: () => { view = 'len'; renderPop(); } }));
-  } else if (view === 'model'){
-    pop.appendChild(head('Model', true));
-    MODELS.forEach(md => {
+  const modelRows = () => MODELS.forEach(md => {
       const locked = (md.id === 'ultron' && !ultronAllowed()) || (md.id === 'vision' && !visionAllowed());
       let tag = '';
       if (md.id === 'ultron') tag = locked ? ' <span class="rd-tag">Locked</span>' : ' <span class="rd-tag new">Default</span>' + (isAdmin() && !ultronOpen ? ' <span class="rd-tag">Admin</span>' : '');
       if (md.id === 'vision') tag = ' <span class="rd-tag new">Coming soon</span>' + (locked ? ' <span class="rd-tag">Locked</span>' : ' <span class="rd-tag">Admin</span>');
-      list.appendChild(row({ icon: locked ? ICON.lock : md.icon, title: esc(md.name) + tag, sub: locked ? (md.id === 'vision' ? 'Coming soon — admin preview only' : 'Locked by the admin right now') : md.blurb, sel: curModel() === md.id, locked, on: locked ? null : () => { pickModel(md.id); close(); } }));
+      list.appendChild(row({ icon: locked ? ICON.lock : md.icon, title: esc(md.name) + tag, sub: locked ? (md.id === 'vision' ? 'Coming soon — admin preview only' : 'Locked by the admin right now') : md.blurb, sel: curModel() === md.id, locked, on: locked ? null : () => { pickModel(md.id); renderPop(); } }));
     });
-  } else if (view === 'think'){
-    pop.appendChild(head('Thinking', true));
-    THINK.forEach(t => { const locked = thinkLocked(t.id); list.appendChild(row({ icon: locked ? ICON.lock : t.icon, title: esc(t.name) + (t.id === 'auto' ? ' <span class="rd-tag">Default</span>' : ''), sub: t.blurb, sel: curThink() === t.id, locked: false, on: () => { pickThink(t.id); close(); } })); });
+  if (view === 'main'){
+    pop.appendChild(head('Model', false));
+    modelRows();
+    const sep = document.createElement('div'); sep.className = 'rd-pop-sep'; list.appendChild(sep);
+    list.appendChild(row({ icon: PIC.think, title: 'Intelligence', val: nameOf(INTEL, curIntel()), on: () => { view = 'intel'; renderPop(); } }));
+    list.appendChild(row({ icon: PIC.turbo, title: 'Speed', val: nameOf(SPEED, curSpeed()), on: () => { view = 'speed'; renderPop(); } }));
+    list.appendChild(row({ icon: PIC.len, title: 'Answer length', val: nameOf(LENGTH, curLen()), on: () => { view = 'len'; renderPop(); } }));
+  } else if (view === 'intel'){
+    pop.appendChild(head('Intelligence', true));
+    INTEL.forEach(t => { const locked = t.id === 'ultra' && thinkLocked('4'); list.appendChild(row({ icon: locked ? ICON.lock : t.icon, title: esc(t.name) + (t.id === 'auto' ? ' <span class="rd-tag">Default</span>' : ''), sub: t.blurb, sel: curIntel() === t.id, locked: false, on: () => { pickIntel(t.id); view = 'main'; renderPop(); } })); });
+  } else if (view === 'speed'){
+    pop.appendChild(head('Speed', true));
+    SPEED.forEach(t => list.appendChild(row({ icon: t.icon, title: esc(t.name) + (t.id === 'auto' ? ' <span class="rd-tag">Default</span>' : ''), sub: t.blurb, sel: curSpeed() === t.id, on: () => { pickSpeed(t.id); view = 'main'; renderPop(); } })));
   } else {
     pop.appendChild(head('Answer length', true));
-    LENGTH.forEach(t => list.appendChild(row({ icon: t.icon, title: esc(t.name) + (t.id === 'auto' ? ' <span class="rd-tag">Default</span>' : ''), sub: t.blurb, sel: curLen() === t.id, on: () => { pickLen(t.id); close(); } })));
+    LENGTH.forEach(t => list.appendChild(row({ icon: t.icon, title: esc(t.name) + (t.id === 'auto' ? ' <span class="rd-tag">Default</span>' : ''), sub: t.blurb, sel: curLen() === t.id, on: () => { pickLen(t.id); view = 'main'; renderPop(); } })));
   }
   pop.appendChild(list);
 }
-function place(){ const r = btn.getBoundingClientRect(); if (innerWidth > 820){ pop.style.left = Math.max(8, r.left - 6) + 'px'; pop.style.top = Math.max(6, r.top - 6) + 'px'; } else { pop.style.left = ''; pop.style.top = ''; } }
+function place(){ const r = btn.getBoundingClientRect(); pop.style.left = Math.max(8, Math.min(innerWidth - 340, r.left - 6)) + 'px'; pop.style.top = 'auto'; pop.style.bottom = Math.round(innerHeight - r.top + 8) + 'px'; }
 function open(){ view = 'main'; renderPop(); place(); pop.classList.add('open'); document.body.classList.add('rd-pop-open'); btn.setAttribute('aria-expanded', 'true'); }
 function close(){ document.body.classList.remove('rd-pop-open'); pop && pop.classList.remove('open'); btn && btn.setAttribute('aria-expanded', 'false'); }
 function buildPicker(){
-  const bar = $('.rd-pick-slot'); if (!bar || $('#rdModelBtn')) return;
+  const bar = $('#composer'); if (!bar || $('#rdModelBtn')) return;
   const wrap = document.createElement('div'); wrap.className = 'rd-pick-wrap';
   btn = document.createElement('button'); btn.type = 'button'; btn.id = 'rdModelBtn'; btn.className = 'rd-model-btn'; btn.setAttribute('aria-haspopup', 'dialog'); btn.setAttribute('aria-expanded', 'false');
-  pop = document.createElement('div'); pop.className = 'rd-pop'; pop.id = 'rdPicker'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Model and thinking');
+  pop = document.createElement('div'); pop.className = 'rd-pop'; pop.id = 'rdPicker'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Model, intelligence and speed');
   btn.onclick = e => { e.stopPropagation(); pop.classList.contains('open') ? close() : open(); };
   pop.onclick = e => e.stopPropagation();
   wrap.append(btn); document.body.appendChild(pop);
-  bar.appendChild(wrap);
+  const anchor = $('#skillsBtn'); if (anchor) bar.insertBefore(wrap, anchor); else bar.appendChild(wrap);
   document.addEventListener('click', close);
   addEventListener('resize', () => pop.classList.contains('open') && place());
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { close(); closeMore(); closeBrand(); } });
@@ -496,6 +521,6 @@ function boot(){
   setInterval(() => { if (window.rd41Live && typeof rd41Live.ultronOpen === 'boolean') applyFlags(rd41Live.ultronOpen); paintBtn(); paintAuth(); }, 3000);
   paintAuth(); loadFlags();
 }
-window.LZRD41 = { openMore, closeMore, setSurface, pickModel, pickThink, pickLen, curModel, curThink, curLen, autoLevel, autoLen, isAdmin, visionAllowed };
+window.LZRD41 = { openMore, closeMore, setSurface, pickModel, pickThink, pickIntel, pickSpeed, pickLen, curModel, curThink, curIntel, curSpeed, curLen, autoLevel, autoLen, isAdmin, visionAllowed };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(boot, 0)); else setTimeout(boot, 0);
 })();

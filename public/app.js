@@ -23,7 +23,7 @@ function isModelLockedForUser(){
   return false; /* no admin-only models; kept for window.App API compatibility */
 }
 const THINK_LEVELS = [
-  {id:0, name:'Turbo', icon:'⚡', blurb:'Answers in about 0.5–3 seconds, sharp and direct', recommended:false},
+  {id:0, name:'Turbo', icon:'⚡', blurb:'Answers in 0.4–5 seconds, sharp and direct', recommended:false},
   {id:1, name:'Medium', icon:'◆', blurb:'Everyday reasoning in about 1.2–5.5 seconds', recommended:false},
   {id:2, name:'High', icon:'✦', blurb:'Deeper reasoning in about 2.5–7.5 seconds', recommended:true},
   {id:3, name:'Extra High', icon:'★', blurb:'Drafts, self-reviews and refines in about 3.5–11 seconds', recommended:false},
@@ -32,7 +32,7 @@ const THINK_LEVELS = [
 const LEVELS = ['Turbo','Medium','High','Extra High','Ultra'];
 /* BUI-21: must match src/server/thinkingBudgets.ts — upper bound is for complex/web; simple answers return early. */
 const THINK_BUDGETS = [
-  {minMs:500, maxMs:3000, searchMs:1500, check:'none'},
+  {minMs:400, maxMs:5000, searchMs:1200, check:'none'},
   {minMs:1200, maxMs:5500, searchMs:1800, check:'none'},
   {minMs:2500, maxMs:7500, searchMs:2800, check:'inline'},
   {minMs:3500, maxMs:11000, searchMs:4000, check:'review'},
@@ -2099,7 +2099,7 @@ function setLevel(l, quiet){
   renderThinkMenu();
   const blurbs = [' — 10× faster direct answers', ' — balanced', ' — deep & structured reasoning', ' — drafts & self-reviews', ' — Turbo-fast speed + Extra-High perfection'];
   if (typeof renderFeatureChips === 'function') renderFeatureChips();
-  if (!quiet){ toast('Thinking: ' + info.name + blurbs[l]); sound('click'); }
+  if (!quiet){ toast('Intelligence: ' + info.name + blurbs[l]); sound('click'); }
 }
 function renderThinkMenu(){
   const m = $('#thinkMenu'); if (!m) return;
@@ -4291,29 +4291,38 @@ async function deliberate(msgs, ctx){
   const on = t => work.log(t);
   const lengthId = normalizeAnswerLength(state.answerLength);
   const maxT = ANSWER_LENGTH_TOKENS[lengthId] || 2400;
-  const budget = thinkBudget(level);
-  const isFast = level === 0 || level === 4;
-  const minWriteMs = (S.typewriter !== false && !S.reduceMotion) ? (isFast ? 200 : 400) : 0;
+  const speedPref = (()=>{ try { return localStorage.getItem('lz.rd41.speed') || 'auto'; } catch { return 'auto'; } })();
+  const intelPref = (()=>{ try { return localStorage.getItem('lz.rd41.intelligence') || 'auto'; } catch { return 'auto'; } })();
+  const q0 = String((ctx.um && ctx.um.content) || '');
+  const autoLvl = /\b(prove|derive|debug|architecture|step[- ]by[- ]step|compare|analy[sz]e|algorithm|refactor)\b/i.test(q0) || q0.includes('```') || q0.length > 900 ? 3
+    : /\b(why|how|explain|code|script|write|plan|calculate|solve|lsl|function|error)\b/i.test(q0) || q0.length > 220 ? 2
+    : q0.trim().length < 40 ? 0 : 1;
+  const intelLevel = intelPref === 'auto' ? autoLvl : ({low:0,medium:1,high:2,'extra-high':3,ultra:4}[intelPref] ?? level);
+  const effSpeed = speedPref === 'auto' ? (autoLvl === 0 ? 'turbo' : autoLvl === 1 ? 'fast' : 'normal') : speedPref;
+  const effLevel = effSpeed === 'turbo' ? Math.min(intelLevel, 1) : effSpeed === 'fast' ? Math.min(intelLevel, 2) : intelLevel;
+  const budget = thinkBudget(effLevel);
+  const isFast = effLevel === 0 || effLevel === 4 || effSpeed === 'turbo' || effSpeed === 'fast';
+  const minWriteMs = effSpeed === 'turbo' ? 0 : (S.typewriter !== false && !S.reduceMotion) ? (isFast ? 120 : 300) : 0;
   // BUI-39: Long/Detailed need a long client window so the stream is not cut off at the thinking-level cap (3–11s).
   const lengthTimeoutMs = lengthId === 'long' ? 180000 : lengthId === 'detailed' ? 120000 : 0;
   const chatTimeoutMs = Math.max(budget.maxMs, lengthTimeoutMs);
-  const base = {tier, level, signal, onStatus: on, turnId: turnId || '', answerLength: lengthId, minWriteMs, bg: ctx.bg, timeout: chatTimeoutMs};
+  const base = {tier, level: effLevel, signal, onStatus: on, turnId: turnId || '', answerLength: lengthId, minWriteMs, bg: ctx.bg, timeout: chatTimeoutMs};
   const q = String((ctx.um && ctx.um.content) || (msgs.filter(m => m.role==='user').pop() || {}).content || '');
   const simpleQ = isSmallTalk(q) || (q.trim().length < 48 && !RX.liveFacts.test(q) && !RX.officeHolder.test(q) && !RX.searchImplicit.test(q));
   const remaining = (t0) => Math.max(600, chatTimeoutMs - (performance.now() - t0));
 
-  if (level === 0){
-    on('⚡ Turbo reasoning · streaming live answer');
+  if (effLevel === 0){
+    on('⚡ Turbo · streaming live answer');
     return LZ.chat(msgs, {...base, maxTokens: maxT, onToken});
   }
-  if (level === 1){ on('Writing live answer…'); return LZ.chat(msgs, {...base, maxTokens: maxT, onToken}); }
-  if (level === 2){
+  if (effLevel === 1){ on('Writing live answer…'); return LZ.chat(msgs, {...base, maxTokens: maxT, onToken}); }
+  if (effLevel === 2){
     on('Reasoning carefully & writing answer…');
     const a = await LZ.chat(msgs, {...base, maxTokens: maxT, onToken});
     on('Double-checked the answer');
     return a;
   }
-  if (level === 4){
+  if (effLevel === 4){
     on('⚡ Ultra reasoning · streaming live answer');
     const t0 = performance.now();
     const a = await LZ.chat(msgs, {...base, level: 4, maxTokens: maxT, onToken});
@@ -4337,16 +4346,16 @@ async function deliberate(msgs, ctx){
   }
   // Extra High: simple questions answer in one pass; richer ones get a hidden draft then a streamed review.
   if (simpleQ){
-    on('Thinking · Extra High');
+    on('Intelligence · Extra High');
     return LZ.chat(msgs, {...base, level: 3, maxTokens: maxT, onToken});
   }
-  on('Thinking pass 1/2 · Draft');
+  on('Intelligence pass 1/2 · Draft');
   const t0 = performance.now();
   let draft = '';
   try {
     draft = await LZ.chat(msgs, {...base, level: 2, maxTokens: maxT, onToken: undefined, minWriteMs: 0, timeout: Math.min(5000, budget.maxMs - 2000)});
   } catch(e){ if (e && e.name === 'AbortError') throw e; }
-  on('Thinking pass 2/2 · Self-review & answer');
+  on('Intelligence pass 2/2 · Self-review & answer');
   if (!draft) return LZ.chat(msgs, {...base, level: 3, maxTokens: maxT, onToken, timeout: remaining(t0)});
   return LZ.chat([
     ...msgs,
@@ -5707,7 +5716,7 @@ async function runAssistant(mode){
     work.log(
       isCreationTask
         ? (intent === 'image' || isEdit ? 'Preparing AI image generator…' : intent === 'video' ? 'Preparing AI video generator…' : 'Analyzing task & planning build…')
-        : (['Thinking · Low (Turbo 10×)', 'Thinking · Medium', 'Thinking · High — careful reasoning', 'Thinking · Extra High — draft + self-review', 'Thinking · Ultra'][level] || 'Analyzing request & planning')
+        : (['Intelligence · Low (Turbo)', 'Intelligence · Medium', 'Intelligence · High', 'Intelligence · Extra High — draft + self-review', 'Intelligence · Ultra'][level] || 'Analyzing request & planning')
     );
     // Recall relevant facts from the AI Self-Learning Community Knowledge Base (skip pre-hop in Turbo/Ultra for 0ms startup)
     let learnedKnowledgeCtx = '';
@@ -7033,7 +7042,7 @@ function renderSettings(){
         ${row('Sounds', 'Soft chimes for send, answers, background answers, tools & routines', sw('sounds'))}
         ${row('Sound volume', Math.round((S.soundVolume ?? 0.6) * 100) + '%', `<input type="range" min="0" max="1" step="0.05" data-k="soundVolume" value="${S.soundVolume ?? 0.6}">`)}
         ${row('Default model', '', seg('defaultModel', [['fera', '3.5 Fera'], ['stark', '4.0 Stark']]))}
-        ${row('Default thinking', '', seg('defaultLevel', LEVELS.map((l, i) => [i, (i === 4 && getUserPlanTier() !== 'ultimate' ? '🔒 ' : '') + l])))}
+        ${row('Default intelligence', '', seg('defaultLevel', LEVELS.map((l, i) => [i, (i === 4 && getUserPlanTier() !== 'ultimate' ? '🔒 ' : '') + l])))}
         ${row('Default answer length', 'Short, medium (a bit detailed), detailed, or long', seg('answerLength', ANSWER_LENGTHS.map(a => [a.id, a.name])))}
       </div>
       <div class="set-sec set-page ${activeSettingsTab === 4 ? 'active-page' : ''}" data-sec="4" ${activeSettingsTab === 4 ? '' : 'hidden'}><h3>🎙️ Voice</h3>
@@ -7087,7 +7096,7 @@ function renderSettings(){
         ${row('Reset settings', 'Back to defaults, keeps chats', '<button class="btn-ghost" id="setReset">↺ Reset</button>')}
         ${row('Clear all data', 'Deletes all chats & settings on this device', '<button class="danger-btn" id="setClear">Clear everything</button>')}
         <h3 style="margin-top:14px">Keyboard shortcuts</h3><div class="shortcuts">
-        <span>New chat</span><kbd>Ctrl K</kbd><span>Focus message box</span><kbd>Ctrl /</kbd><span>Settings</span><kbd>Ctrl ,</kbd><span>LokiCode</span><kbd>Ctrl Shift L</kbd><span>Toggle sidebar</span><kbd>Ctrl B</kbd><span>Switch model</span><kbd>Alt M</kbd><span>Cycle thinking level</span><kbd>Alt T</kbd><span>Close dialogs</span><kbd>Esc</kbd></div>
+        <span>New chat</span><kbd>Ctrl K</kbd><span>Focus message box</span><kbd>Ctrl /</kbd><span>Settings</span><kbd>Ctrl ,</kbd><span>LokiCode</span><kbd>Ctrl Shift L</kbd><span>Toggle sidebar</span><kbd>Ctrl B</kbd><span>Switch model</span><kbd>Alt M</kbd><span>Cycle intelligence</span><kbd>Alt T</kbd><span>Close dialogs</span><kbd>Esc</kbd></div>
       </div>
       ${EXTRA_SECS.map((x, i) => `<div class="set-sec set-page ${activeSettingsTab === (7 + i) ? 'active-page' : ''}" data-sec="${7 + i}" data-xsec="${x.id}" ${activeSettingsTab === (7 + i) ? '' : 'hidden'}></div>`).join('')}
       <div class="madeby" style="padding-top:10px">Lokizenith AI · made by <b>Lokiz Studios</b></div>

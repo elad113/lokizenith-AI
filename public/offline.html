@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>אין חיבור — Lokizenith</title>
+<style>
+  :root{
+    --bg:#000; --fg:#fff; --muted:#a3a3a3; --line:#262626;
+    --card:#0a0a0a; --chip:#171717;
+  }
+  @media (prefers-color-scheme: light){
+    :root{ --bg:#fff; --fg:#000; --muted:#525252; --line:#e5e5e5; --card:#fafafa; --chip:#f5f5f5; }
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html,body{ height:100%; }
+  body{
+    background:var(--bg); color:var(--fg);
+    font-family:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+    display:flex; align-items:center; justify-content:center;
+    padding:24px 16px; line-height:1.6;
+  }
+  main{ width:100%; max-width:560px; }
+  .badge{
+    display:inline-flex; align-items:center; gap:8px;
+    border:1px solid var(--line); border-radius:999px;
+    padding:5px 14px; font-size:13px; color:var(--muted);
+    margin-bottom:22px;
+  }
+  .dot{
+    width:9px; height:9px; border-radius:50%;
+    background:var(--fg); flex:none;
+    animation:pulse 1.6s ease-in-out infinite;
+  }
+  .dot.online{ animation:none; }
+  @keyframes pulse{ 0%,100%{ opacity:1; } 50%{ opacity:.25; } }
+  @media (prefers-reduced-motion: reduce){ .dot{ animation:none; } }
+
+  h1{ font-size:clamp(34px,8vw,52px); font-weight:800; letter-spacing:-.02em; line-height:1.15; }
+  .lead{ color:var(--muted); font-size:17px; margin:14px 0 28px; }
+  .lead strong{ color:var(--fg); font-weight:600; }
+
+  .actions{ display:flex; flex-wrap:wrap; gap:12px; margin-bottom:36px; }
+  button,a.btn{
+    font:inherit; font-size:16px; font-weight:600; cursor:pointer;
+    border-radius:12px; padding:13px 26px; text-decoration:none;
+    transition:opacity .15s ease, transform .15s ease;
+  }
+  button:active,a.btn:active{ transform:scale(.98); }
+  .primary{ background:var(--fg); color:var(--bg); border:1px solid var(--fg); }
+  .primary:hover{ opacity:.85; }
+  .primary:disabled{ opacity:.5; cursor:wait; }
+  .ghost{ background:transparent; color:var(--fg); border:1px solid var(--line); }
+  .ghost:hover{ border-color:var(--fg); }
+  :focus-visible{ outline:2px solid var(--fg); outline-offset:3px; }
+
+  section{
+    border:1px solid var(--line); border-radius:16px;
+    background:var(--card); padding:20px 22px; margin-bottom:16px;
+  }
+  h2{ font-size:15px; font-weight:700; letter-spacing:.04em; margin-bottom:12px; }
+  ul{ list-style:none; }
+  li{
+    display:flex; align-items:center; gap:10px;
+    padding:7px 0; font-size:15px; color:var(--muted);
+    border-bottom:1px solid var(--line);
+  }
+  li:last-child{ border-bottom:none; }
+  li .mark{
+    flex:none; width:22px; height:22px; border-radius:50%;
+    border:1px solid var(--line); display:grid; place-items:center;
+    font-size:12px; color:var(--fg);
+  }
+  li .state{
+    margin-inline-start:auto; flex:none; font-size:12px;
+    background:var(--chip); border:1px solid var(--line);
+    border-radius:999px; padding:2px 10px;
+  }
+  li .state.ok{ background:var(--fg); color:var(--bg); border-color:var(--fg); font-weight:700; }
+
+  .check{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  .check .status{ font-size:15px; font-weight:600; }
+  .check .when{ color:var(--muted); font-size:13px; }
+  .check button{
+    margin-inline-start:auto; font-size:14px; padding:8px 16px;
+    background:transparent; color:var(--fg); border:1px solid var(--line);
+  }
+  .check button:hover{ border-color:var(--fg); }
+
+  #back{
+    display:none; border:1px solid var(--fg); border-radius:16px;
+    padding:18px 22px; margin-bottom:16px; font-size:16px; font-weight:600;
+  }
+  #back.show{ display:block; }
+  #back button{
+    margin-inline-start:10px; font-size:14px; padding:6px 14px;
+    background:transparent; color:var(--fg); border:1px solid var(--line);
+  }
+  footer{ color:var(--muted); font-size:13px; text-align:center; margin-top:8px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="badge"><span class="dot" id="dot" aria-hidden="true"></span><span id="badgeText">מצב אופליין</span></div>
+
+  <h1>אין חיבור לאינטרנט</h1>
+  <p class="lead">
+    נראה שהחיבור נקטע. <strong>Lokizenith</strong> שמר במכשיר את מה שכבר נטען,
+    כך שחלק מהאתר ממשיך לעבוד — וברגע שהחיבור יחזור, נחזור אוטומטית.
+  </p>
+
+  <div id="back" role="status">
+    החיבור חזר! טוענים מחדש…
+    <button type="button" id="stay">הישאר כאן</button>
+  </div>
+
+  <div class="actions">
+    <button type="button" class="primary" id="retry">נסה שוב</button>
+    <a class="btn ghost" href="/">לדף הבית</a>
+  </div>
+
+  <section aria-labelledby="worksTitle">
+    <h2 id="worksTitle">מה עובד גם בלי חיבור</h2>
+    <ul>
+      <li data-cache="/">
+        <span class="mark" aria-hidden="true">✓</span> דף הבית של Lokizenith
+        <span class="state">בודק…</span>
+      </li>
+      <li data-cache="/enterprise.css">
+        <span class="mark" aria-hidden="true">✓</span> עיצוב וקוד Enterprise
+        <span class="state">בודק…</span>
+      </li>
+      <li data-cache="/power-hub.css">
+        <span class="mark" aria-hidden="true">✓</span> עיצוב וקוד Power Hub
+        <span class="state">בודק…</span>
+      </li>
+      <li>
+        <span class="mark" aria-hidden="true">✓</span> דפים ותוכן שכבר נפתחו ונשמרו במכשיר
+        <span class="state ok">זמין</span>
+      </li>
+      <li>
+        <span class="mark" aria-hidden="true">✕</span> צ׳אט AI חדש, התחברות וסנכרון — יחזרו עם החיבור
+        <span class="state">ממתין</span>
+      </li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="checkTitle">
+    <h2 id="checkTitle">בדיקת חיבור חיה</h2>
+    <div class="check">
+      <span class="dot" id="checkDot" aria-hidden="true"></span>
+      <span class="status" id="checkStatus">בודק חיבור…</span>
+      <span class="when" id="checkWhen"></span>
+      <button type="button" id="checkNow">בדוק עכשיו</button>
+    </div>
+  </section>
+
+  <footer>Lokizenith · הדף הזה נשמר במכשיר וזמין גם בלי רשת</footer>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var dot = document.getElementById('dot');
+  var checkDot = document.getElementById('checkDot');
+  var badgeText = document.getElementById('badgeText');
+  var checkStatus = document.getElementById('checkStatus');
+  var checkWhen = document.getElementById('checkWhen');
+  var retryBtn = document.getElementById('retry');
+  var backBox = document.getElementById('back');
+
+  var wasOnline = null;      // last confirmed state (null = unknown yet)
+  var reloadTimer = null;
+  var checking = false;
+
+  function setUi(online) {
+    dot.classList.toggle('online', online);
+    checkDot.classList.toggle('online', online);
+    badgeText.textContent = online ? 'מחובר' : 'מצב אופליין';
+    checkStatus.textContent = online ? 'יש חיבור לאינטרנט' : 'אין חיבור לאינטרנט';
+    checkWhen.textContent = 'נבדק לאחרונה: ' +
+      new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  function onConfirmedOnline() {
+    if (wasOnline === false && !reloadTimer) {
+      // Connection just came back: reload the page the user wanted,
+      // unless they choose to stay on this screen.
+      backBox.classList.add('show');
+      reloadTimer = setTimeout(function () { location.reload(); }, 2000);
+    }
+    wasOnline = true;
+  }
+
+  function onConfirmedOffline() {
+    wasOnline = false;
+    backBox.classList.remove('show');
+    if (reloadTimer) { clearTimeout(reloadTimer); reloadTimer = null; }
+  }
+
+  // A HEAD request bypasses the service worker (it only handles GET),
+  // so a success here means the network really is back — not the cache.
+  function checkConnection() {
+    if (checking) return Promise.resolve(wasOnline);
+    if (!navigator.onLine) {
+      setUi(false);
+      onConfirmedOffline();
+      return Promise.resolve(false);
+    }
+    checking = true;
+    var controller = ('AbortController' in window) ? new AbortController() : null;
+    var timeout = controller
+      ? setTimeout(function () { controller.abort(); }, 4000)
+      : null;
+
+    return fetch('/offline.html?ping=' + Date.now(), {
+      method: 'HEAD',
+      cache: 'no-store',
+      signal: controller ? controller.signal : undefined
+    }).then(function (res) {
+      var online = res.ok;
+      setUi(online);
+      if (online) onConfirmedOnline(); else onConfirmedOffline();
+      return online;
+    }).catch(function () {
+      setUi(false);
+      onConfirmedOffline();
+      return false;
+    }).then(function (result) {
+      if (timeout) clearTimeout(timeout);
+      checking = false;
+      return result;
+    });
+  }
+
+  retryBtn.addEventListener('click', function () {
+    retryBtn.disabled = true;
+    retryBtn.textContent = 'בודק חיבור…';
+    checkConnection().then(function (online) {
+      if (online) {
+        location.reload();
+      } else {
+        retryBtn.disabled = false;
+        retryBtn.textContent = 'נסה שוב';
+      }
+    });
+  });
+
+  document.getElementById('checkNow').addEventListener('click', checkConnection);
+
+  document.getElementById('stay').addEventListener('click', function () {
+    if (reloadTimer) { clearTimeout(reloadTimer); reloadTimer = null; }
+    backBox.classList.remove('show');
+  });
+
+  window.addEventListener('online', checkConnection);
+  window.addEventListener('offline', function () {
+    setUi(false);
+    onConfirmedOffline();
+  });
+
+  // Show what is actually in the cache on this device.
+  if ('caches' in window) {
+    document.querySelectorAll('li[data-cache]').forEach(function (li) {
+      var state = li.querySelector('.state');
+      caches.match(li.getAttribute('data-cache'), { ignoreSearch: true })
+        .then(function (hit) {
+          state.textContent = hit ? 'במטמון' : 'לא נשמר עדיין';
+          state.classList.toggle('ok', !!hit);
+        })
+        .catch(function () { state.textContent = 'לא ידוע'; });
+    });
+  } else {
+    document.querySelectorAll('li[data-cache] .state').forEach(function (state) {
+      state.textContent = 'לא נתמך';
+    });
+  }
+
+  checkConnection();
+  setInterval(checkConnection, 5000);
+})();
+</script>
+</body>
+</html>

@@ -14,7 +14,7 @@
   let dirQ = '', kbQ = '', kbEditId = null;
   let viewOnceNext = false, showArchived = false;
   const STICKERS = ['😀','😂','🥰','😎','🤔','😴','🥳','😱','🙏','👍','👏','🔥','❤️','💯','🎉','🚀','🐸','🦁','🍕','⚽','🎮','💡','⭐','🌈'];
-  let voice = { joined: false, stream: null, peers: new Map(), muted: false, startedAt: 0, timer: 0, analysers: new Map() };
+  let voice = { joined: false, stream: null, peers: new Map(), muted: false, startedAt: 0, timer: 0, analysers: new Map(), videoStream: null, screenStream: null, recog: null, transcript: '' };
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const tok = () => { try { return localStorage.getItem('lz.authToken') || ''; } catch { return ''; } };
@@ -694,10 +694,16 @@
         <div class="ent-voice-controls">
           ${voice.joined
             ? `<button class="ent-white" id="entMute">${voice.muted ? '🔇 Unmute' : '🎙 Mute'}</button>
+               <button class="ent-white" id="entCam">${voice.videoStream ? '📷 Camera off' : '📹 Camera'}</button>
+               <button class="ent-white" id="entScreen">${voice.screenStream ? '🖥 Stop share' : '🖥 Share screen'}</button>
+               <button class="ent-white" id="entTranscriptBtn">${voice.recog ? '⏹ Transcript' : '📝 Live transcript'}</button>
                <button class="ent-white ent-danger" id="entVoiceLeave">Leave voice</button>`
             : `<button class="ent-white ent-joinvoice" id="entVoiceJoin">Join voice</button>`}
           <button class="ent-ghost" data-v="chat" data-room="group">Group chat</button>
         </div>
+        <video id="entLocalVideo" autoplay muted playsinline style="display:${(voice.videoStream||voice.screenStream)?'block':'none'};width:100%;max-height:320px;border-radius:16px;background:#111;object-fit:contain"></video>
+        <div id="entTranscript" style="display:${voice.transcript?'block':'none'};text-align:start;background:#161616;border:1px solid #333;border-radius:14px;padding:12px;max-height:160px;overflow:auto;white-space:pre-wrap">${esc(voice.transcript)}</div>
+        ${voice.transcript?'<button class="ent-white" id="entSummarizeMeeting">✨ Summarize meeting + tasks</button>':''}
         <p class="ent-err" id="entVoiceErr"></p>
       </div>`;
     } else {
@@ -1258,6 +1264,34 @@
     /* voice */
     on('#entVoiceJoin', joinVoice);
     on('#entVoiceLeave', async () => { leaveVoice(); render(); });
+    on('#entCam', async () => {
+      try {
+        if (voice.videoStream) { voice.videoStream.getTracks().forEach(t=>t.stop()); voice.videoStream=null; }
+        else { voice.videoStream = await navigator.mediaDevices.getUserMedia({video:true}); attachLocalVideo(voice.videoStream); addStreamToPeers(voice.videoStream); }
+      } catch { alert('Camera blocked.'); }
+      render(); attachLocalVideo(voice.screenStream||voice.videoStream);
+    });
+    on('#entScreen', async () => {
+      try {
+        if (voice.screenStream) { voice.screenStream.getTracks().forEach(t=>t.stop()); voice.screenStream=null; }
+        else { voice.screenStream = await navigator.mediaDevices.getDisplayMedia({video:true,audio:true}); voice.screenStream.getVideoTracks()[0].onended=()=>{voice.screenStream=null;render();}; addStreamToPeers(voice.screenStream); }
+      } catch { alert('Screen share cancelled or blocked.'); }
+      render(); attachLocalVideo(voice.screenStream||voice.videoStream);
+    });
+    on('#entTranscriptBtn', () => {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (voice.recog) { try{voice.recog.stop();}catch{} voice.recog=null; render(); return; }
+      if (!SR) { alert('Live transcript needs Chrome/Edge speech recognition.'); return; }
+      const r = new SR(); r.continuous=true; r.interimResults=true; r.lang = document.documentElement.lang==='he'?'he-IL':'en-US';
+      r.onresult = e => { let fin=''; for (const res of e.results) if (res.isFinal) fin += res[0].transcript + ' '; if (fin.trim()) { voice.transcript += (voice.transcript?'\n':'') + (ent?.me||'Me') + ': ' + fin.trim(); const el=shell().querySelector('#entTranscript'); if(el){el.style.display='block';el.textContent=voice.transcript;el.scrollTop=el.scrollHeight;} } };
+      r.onend = () => { if (voice.recog===r) { try{r.start();}catch{} } };
+      voice.recog=r; try{r.start();}catch{}
+      render();
+    });
+    on('#entSummarizeMeeting', async () => {
+      try { const j = await api('/api/power/meeting', { transcript: voice.transcript }); alert('Summary:\n'+(j.summary||'')+'\n\nTasks:\n'+(j.tasks||[]).map(t=>'• '+t.title).join('\n')); }
+      catch(e){ alert(e.message||'Failed'); }
+    });
     on('#entMute', async () => {
       voice.muted = !voice.muted;
       voice.stream?.getAudioTracks().forEach(t => t.enabled = !voice.muted);
@@ -1666,6 +1700,8 @@
     const sub = shell().querySelector('#entVoiceSub');
     if (sub) sub.textContent = parts.length ? `${parts.length} in voice · live` : 'Live voice room';
   }
+  function attachLocalVideo(stream){ const v=shell().querySelector('#entLocalVideo'); if(v&&stream){v.srcObject=stream;v.style.display='block';} }
+  function addStreamToPeers(stream){ for (const pc of voice.peers.values()) stream.getTracks().forEach(t=>{ try{pc.addTrack(t,stream);}catch{} }); }
   async function joinVoice() {
     const errEl = shell().querySelector('#entVoiceErr');
     try {
@@ -1700,6 +1736,9 @@
     voice.peers.clear();
     voice.stream?.getTracks().forEach(t => t.stop());
     voice.stream = null;
+    voice.videoStream?.getTracks().forEach(t=>t.stop()); voice.videoStream=null;
+    voice.screenStream?.getTracks().forEach(t=>t.stop()); voice.screenStream=null;
+    if(voice.recog){try{voice.recog.stop();}catch{} voice.recog=null;}
     if (ent && !silent) api('/api/enterprise/voice/leave', {}).then(j => { ent.voice = j.voice; }).catch(() => {});
     else if (ent) api('/api/enterprise/voice/leave', {}).catch(() => {});
   }

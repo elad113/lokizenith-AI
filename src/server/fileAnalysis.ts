@@ -261,8 +261,8 @@ export function registerFileAnalysisRoutes(
     const send = (obj: any) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`); };
     const status = (s: string) => send({ status: s, t: Date.now() - t0 });
     const hb = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 5000);
-    let full = '';
-    const delta = (d: string) => { if (!d) return; full += d; send({ delta: d }); };
+    let full = ''; let firstTokenMs = 0;
+    const delta = (d: string) => { if (!d) return; if (!firstTokenMs) firstTokenMs = Date.now() - t0; full += d; send({ delta: d }); };
     try {
       const body = req.body || {};
       const question = String(body.question || '').slice(0, 20_000).trim();
@@ -378,8 +378,8 @@ export function registerFileAnalysisRoutes(
         maxTokens,
         promptTokens,
         hedgeMs: imageUrls.length ? 0 : promptTokens > 6500 ? 1800 : 1100,
-        maxParallel: imageUrls.length ? 2 : 3,
-        firstTokenTimeoutMs: imageUrls.length ? 2500 : promptTokens > 6500 ? 12_000 : 6000,
+        maxParallel: imageUrls.length ? 3 : 3,
+        firstTokenTimeoutMs: imageUrls.length ? 1500 : promptTokens > 6500 ? 12_000 : 6000,
         totalTimeoutMs: longMode ? 150_000 : 60_000,
         onDelta: delta,
         signal: abort.signal,
@@ -404,7 +404,7 @@ export function registerFileAnalysisRoutes(
       } else {
         cacheSet(answerCache, ckey, { at: Date.now(), text: full }, 150);
       }
-      send({ meta: { ms: Date.now() - t0, provider: winner.split('|')[0], model: winner.split('|')[1] || '', promptTokens } });
+      send({ meta: { ms: Date.now() - t0, firstTokenMs, provider: winner.split('|')[0], model: winner.split('|')[1] || '', promptTokens } });
     } catch (e: any) {
       if (!full) delta(`Could not analyze the file right now (${e?.message || 'error'}).`);
     } finally {

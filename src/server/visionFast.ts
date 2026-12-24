@@ -10,8 +10,14 @@ export type VisionRoute = { provider: ChainProviderId; model: string };
 
 /** Only multimodal models — never send a photo to a text-only host (they hang or "win" without seeing it). */
 export const VISION_ROUTES: VisionRoute[] = [
+  // Fast free vision lanes (Dec 2026): Groq Qwen, SambaNova Llama-4 Maverick
+  // (free tier, ~0.2s TTFT), Z.ai GLM-4.6V-Flash (printed Free, ~1 req/s),
+  // Gemini Flash, Cloudflare Llama-3.2-11B-Vision (10k Neurons/day free).
   { provider: 'groq', model: 'qwen/qwen3.8-27b' },
+  { provider: 'sambanova', model: 'Llama-4-Maverick-17B-128E-Instruct' },
+  { provider: 'zai', model: 'glm-4.6v-flash' },
   { provider: 'gemini', model: GEMINI_CHAIN_IDS[0] },
+  { provider: 'cloudflare', model: '@cf/meta/llama-3.2-11b-vision-instruct' },
   { provider: 'openrouter', model: 'nvidia/nemotron-3.5-super-vl:free' },
   { provider: 'nvidia', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b' },
   ...GEMINI_CHAIN_IDS.slice(1).map((model) => ({ provider: 'gemini' as const, model })),

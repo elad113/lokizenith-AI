@@ -293,6 +293,35 @@ function textFileToMarkdown(name: string, raw: string): { text: string; kindLabe
   return { text: raw, kindLabel: /\.md|markdown$/.test(lower) ? 'markdown' : 'text' };
 }
 
+
+/** Minimal PDF text extraction: inflate FlateDecode streams, pull Tj/TJ strings. Scanned PDFs yield little text (client renders pages for OCR). */
+export function pdfToText(buf: Buffer): { text: string; pages: number } {
+  const pages = (buf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+  const out: string[] = [];
+  let i = 0;
+  while (true) {
+    const st = buf.indexOf('stream', i); if (st < 0) break;
+    let start = st + 6; if (buf[start] === 13) start++; if (buf[start] === 10) start++;
+    const en = buf.indexOf('endstream', start); if (en < 0) break;
+    i = en + 9;
+    let data: Buffer;
+    try { data = zlib.inflateSync(buf.subarray(start, en)); } catch { try { data = zlib.inflateRawSync(buf.subarray(start, en)); } catch { continue; } }
+    const t = data.toString('latin1');
+    if (!/\b(Tj|TJ|BT)\b/.test(t)) continue;
+    const parts: string[] = [];
+    for (const m of t.matchAll(/\((?:\\.|[^\\()])*\)\s*(?:Tj|'|")|\[((?:\((?:\\.|[^\\()])*\)|[^\]])*)\]\s*TJ/g)) {
+      const seg = m[0];
+      for (const sm of seg.matchAll(/\((?:\\.|[^\\()])*\)/g)) {
+        parts.push(sm[0].slice(1, -1).replace(/\\n/g,'\n').replace(/\\r/g,'').replace(/\\([()\\])/g,'$1').replace(/\\(\d{1,3})/g,(_,o)=>String.fromCharCode(parseInt(o,8))));
+      }
+      parts.push(' ');
+    }
+    const txt = parts.join('').replace(/[ \t]{2,}/g,' ').trim();
+    if (txt) out.push(txt);
+  }
+  return { text: out.join('\n\n'), pages };
+}
+
 export function extractFileBuffer(name: string, mime: string, buf: Buffer): ExtractedFile {
   const t0 = Date.now();
   const lower = String(name || 'file').toLowerCase();
@@ -301,6 +330,10 @@ export function extractFileBuffer(name: string, mime: string, buf: Buffer): Extr
     const truncated = text.length > MAX_TEXT;
     return { name, text: truncated ? text.slice(0, MAX_TEXT) : text, kindLabel, hash, ms: Date.now() - t0, truncated, ...extra };
   };
+  if (/\.pdf$/.test(lower) || mime === 'application/pdf' || buf.subarray(0,5).toString() === '%PDF-') {
+    const r = pdfToText(buf);
+    return done(r.text, 'pdf', { pages: r.pages || undefined });
+  }
   const isZip = buf.length > 4 && buf.readUInt32LE(0) === 0x04034b50;
   if (isZip && /\.(docx|docm|dotx)$/.test(lower)) {
     const z = unzipBuffer(buf, (n) => n === 'word/document.xml');

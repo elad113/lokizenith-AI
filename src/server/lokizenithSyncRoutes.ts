@@ -26,6 +26,7 @@ import {
 } from './aiKeyChain.ts';
 import { hedgedStream, candidatesFor } from './fileAnalysis.ts';
 import { VISION_ROUTES, shrinkVisionMessages } from './visionFast.ts';
+import { createActionStream, ACTION_SYSTEM } from './workAction.ts';
 import { buildLokiCodeSkillSystemPrompt } from './lokicodeSkill.ts';
 import { verifyAndGateCode } from './lokicodeTurbo.ts';
 import { runPoolWithHardTimeout, type HardTimeoutPoolOpts } from '../utils/hardTimeout.ts';
@@ -422,7 +423,14 @@ Assistant answered: ${answer.slice(0, 1500)}`;
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
-    const writeDelta = (delta: string) => {
+    const actionStream = createActionStream({
+      enabled: !!(req.body as any)?.workActions,
+      initial: 'Looking at the image',
+      send: (ev) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`); },
+    });
+    res.on('close', () => actionStream.stop());
+    const writeDelta = (raw: string) => {
+      const delta = actionStream.push(raw);
       if (!delta || res.writableEnded) return;
       res.write(`data: ${JSON.stringify({ delta })}\n\n`);
     };
@@ -431,7 +439,7 @@ Assistant answered: ${answer.slice(0, 1500)}`;
 
     try {
       const { messages = [], answerLength } = req.body || {};
-      let sysText = buildAnswerLengthInstruction(answerLength);
+      let sysText = buildAnswerLengthInstruction(answerLength) + ((req.body as any)?.workActions ? '\n' + ACTION_SYSTEM : '');
       const rawMsgs = Array.isArray(messages) ? messages : [];
       for (const m of rawMsgs) {
         if (m?.role === 'system') sysText += '\n' + String(m.content || '');
@@ -479,6 +487,9 @@ Assistant answered: ${answer.slice(0, 1500)}`;
     } catch (e: any) {
       writeDelta(`Could not analyze the image right now (${e?.message || 'vision error'}).`);
     } finally {
+      const tail = actionStream.flush();
+      if (tail && !res.writableEnded) res.write(`data: ${JSON.stringify({ delta: tail })}\n\n`);
+      actionStream.stop();
       if (!res.writableEnded) {
         res.write('data: [DONE]\n\n');
         res.end();

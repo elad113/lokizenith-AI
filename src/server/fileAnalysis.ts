@@ -23,6 +23,7 @@ import {
 import { GEMINI_CHAIN_IDS } from './geminiModels.ts';
 import { isAvailable as healthAvailable } from './aiHealth.ts';
 import { VISION_ROUTES, shrinkVisionImageList } from './visionFast.ts';
+import { createActionStream, ACTION_SYSTEM } from './workAction.ts';
 import { extractDataUrl, type ExtractedFile } from './fileExtract.ts';
 import { buildLongFormDirective } from '../utils/fastChatRouting.ts';
 import { buildAnswerLengthInstruction, consumeGuestQuota, getGuestQuota, normalizeAnswerLength } from '../utils/guestAndLength.ts';
@@ -259,10 +260,12 @@ export function registerFileAnalysisRoutes(
     const abort = new AbortController();
     res.on('close', () => { if (!res.writableEnded) abort.abort(); });
     const send = (obj: any) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`); };
-    const status = (s: string) => send({ status: s, t: Date.now() - t0 });
+    const actionStream = createActionStream({ enabled: true, initial: 'Reading your files', send });
+    res.on('close', () => actionStream.stop());
+    const status = (s: string) => { actionStream.report(s); send({ status: s, action: s, t: Date.now() - t0 }); };
     const hb = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 5000);
     let full = ''; let firstTokenMs = 0;
-    const delta = (d: string) => { if (!d) return; if (!firstTokenMs) firstTokenMs = Date.now() - t0; full += d; send({ delta: d }); };
+    const delta = (raw: string) => { const d = actionStream.push(raw); if (!d) return; if (!firstTokenMs) firstTokenMs = Date.now() - t0; full += d; send({ delta: d }); };
     try {
       const body = req.body || {};
       const question = String(body.question || '').slice(0, 20_000).trim();
@@ -318,7 +321,7 @@ export function registerFileAnalysisRoutes(
           return `<<<FILE ${i + 1}: ${f.name}${meta ? ` (${meta})` : ''}>>>\n${f.text}\n<<<END FILE ${i + 1}>>>`;
         });
       let docText = docBlocks.join('\n\n');
-      const sys = [clientSys, FILE_RULES, buildAnswerLengthInstruction(lengthId) + buildLongFormDirective(lengthId, question), deps.aiDirective?.() || ''].filter(Boolean).join('\n\n') + langHint(question);
+      const sys = [clientSys, ACTION_SYSTEM, FILE_RULES, buildAnswerLengthInstruction(lengthId) + buildLongFormDirective(lengthId, question), deps.aiDirective?.() || ''].filter(Boolean).join('\n\n') + langHint(question);
       const userQ = question || 'Analyze the attached file(s) and give a clear structured summary.';
       const histMsgs = history
         .filter((h) => h && (h.role === 'user' || h.role === 'assistant'))
@@ -408,7 +411,7 @@ export function registerFileAnalysisRoutes(
     } catch (e: any) {
       if (!full) delta(`Could not analyze the file right now (${e?.message || 'error'}).`);
     } finally {
-      clearInterval(hb);
+      clearInterval(hb); actionStream.stop();
       if (!res.writableEnded) {
         res.write('data: [DONE]\n\n');
         res.end();

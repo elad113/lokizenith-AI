@@ -432,6 +432,7 @@ const TILE_ICONS = {
   'Notifications': TI('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),
   'Settings': TI('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   'Updates': TI('<path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/><path d="m6 6 2 2M16 16l2 2M6 18l2-2M16 8l2-2"/><circle cx="12" cy="12" r="2.5"/>'),
+  'Benchmarks': TI('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
   'Get the App': TI('<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/><path d="M12 7v6M9.5 10.5 12 13l2.5-2.5"/>'),
   'Support': TI('<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6"/><path d="M12 17h.01"/>'),
   'Admin Panel': TI('<path d="M12 3 4.5 6v6c0 4.5 3.2 7.8 7.5 9 4.3-1.2 7.5-4.5 7.5-9V6z"/><path d="m9 12 2 2 4-4"/>'),
@@ -470,6 +471,7 @@ function pages(){
     ]],
     ['Lokizenith', [
       { ic: '✨', name: 'Updates', sub: 'What\'s new', on: click('#openChangelog') },
+      { ic: '📊', name: 'Benchmarks', sub: 'Model scores & ranking', on: call(async () => { if (!window.Changelog && window.LZ) { try { await LZ.loadScript('/changelog.js'); } catch (_) {} } if (window.Changelog?.openBenchmarks) Changelog.openBenchmarks(); else $('#openChangelog')?.click(); }) },
       { ic: '📲', name: 'Get the App', sub: 'Windows · Android', on: click('#openDownloadApp') },
       { ic: '💬', name: 'Support', sub: 'Help & tickets', on: click('#openSupportBtn') }
     ]],

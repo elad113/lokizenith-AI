@@ -532,6 +532,37 @@
    "Presentations, documents and tracking tables"
   ],
   "method": "20 deterministic tasks (code executed, exact-answer math/Hebrew, format-checked LSL/UI/exams/documents) on the live Vision 4.2 route. No direct competitor comparison: published competitor scores on this page are from different suites, so comparing them to these 20 tasks would be misleading.",
-  "notes": "Small sample (20 tasks); treat as a smoke benchmark, not a ranking. UI/exam/document failures were mostly provider-busy responses and missing FILE/lzdraw format markers."
+  "notes": "Small sample (20 tasks); treat as a smoke benchmark, not a ranking. UI/exam/document failures were mostly provider-busy responses and missing FILE/lzdraw format markers.",
+  "publicComparison": {
+   "note": "Different public benchmarks, not the same 20 tasks; directional only. Vision score reflects live free-provider availability.",
+   "ranking": [
+    "ChatGPT (GPT-5)",
+    "Gemini 2.5 Pro",
+    "Llama 4 Maverick",
+    "Vision 4.2"
+   ],
+   "scores": [
+    {
+     "model": "GPT-5",
+     "mmluPro": 86.3,
+     "source": "HELM via BenchLeader 2026-12-24"
+    },
+    {
+     "model": "Gemini 2.5 Pro",
+     "mmluPro": 86.3,
+     "source": "HELM via BenchLeader 2026-12-24"
+    },
+    {
+     "model": "Llama 4 Maverick",
+     "mmluPro": 81.0,
+     "source": "HELM via BenchLeader 2026-12-24"
+    },
+    {
+     "model": "Vision 4.2",
+     "ownTasks": "10/20 = 50%",
+     "source": "Measured live 2026-12-24"
+    }
+   ]
+  }
  }
 }

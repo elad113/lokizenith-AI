@@ -66,3 +66,30 @@
 .rd-dev-field{display:flex;flex-direction:column;gap:4px;margin:8px 0;color:#ddd;font-size:13px}
 .rd-dev-card select{background:#0c0c0c;border:1px solid #333;color:#fff;border-radius:12px;padding:9px 10px;font:inherit}
 .rd-dev-pglog{white-space:pre-wrap;background:#0c0c0c;border-radius:12px;padding:10px;min-height:80px;margin:8px 0;color:#fff}
+
+.rd-plan-card{width:min(820px,100%)}
+.rd-plan-lbl{display:flex;flex-direction:column;gap:5px;color:#ddd;font-size:13px;font-weight:600}
+.rd-plan-bubble textarea{width:100%;box-sizing:border-box;background:#0c0c0c;border:1px solid #333;color:#fff;border-radius:12px;padding:10px 12px;font:inherit;font-weight:400;resize:vertical}
+.rd-plan-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.rd-plan-steps li{display:flex;gap:10px;align-items:flex-start;background:#171717;border:1px solid #262626;border-radius:16px;padding:12px}
+.rd-plan-n{flex:none;width:26px;height:26px;border-radius:50%;background:#fff;color:#000;display:grid;place-items:center;font-size:13px;font-weight:700;margin-top:4px}
+.rd-plan-fields{flex:1;display:flex;flex-direction:column;gap:7px;min-width:0}
+.rd-plan-fields input{width:100%;box-sizing:border-box}
+.rd-plan-mv{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.rd-plan-mv button{background:transparent;border:1px solid #333;color:#fff;border-radius:999px;padding:3px 9px;cursor:pointer;font:inherit}
+.rd-plan-mv button:disabled{opacity:.35;cursor:default}
+.rd-plan-add{align-self:flex-start}
+.rd-plan-actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.rd-plan-actions .pri{min-width:150px;padding:11px 20px}
+@media (max-width:820px){.rd-plan-steps li{flex-wrap:wrap}.rd-plan-mv{width:100%;justify-content:flex-start}}
+.rd-plan-bubble{display:flex;flex-direction:column;gap:10px;max-width:820px}.rd-plan-bubble h3{margin:0}.rd-plan-note{color:#aaa;font-size:13px}
+/* gray max, no white: Plan in chat */
+.rd-plan-bubble,.rd-plan-card{color:#b5b5b5}
+.rd-plan-lbl{color:#b0b0b0}
+.rd-plan-bubble textarea,.rd-plan-bubble input{background:#2b2b2b!important;border:1px solid #454545!important;color:#bdbdbd!important}
+.rd-plan-steps li{background:#2e2e2e;border-color:#454545}
+.rd-plan-n{background:#4a4a4a;color:#c2c2c2}
+.rd-plan-mv button{background:#333;border-color:#4a4a4a;color:#b5b5b5}
+.rd-plan-note{color:#8f8f8f}
+.rd-plan-actions button,.rd-plan-add{background:#3a3a3a!important;color:#c2c2c2!important;border:1px solid #4f4f4f!important}
+.rd-plan-actions .pri{background:#4d4d4d!important;color:#c8c8c8!important}

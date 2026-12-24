@@ -261,3 +261,51 @@ body.lcs-open{overflow:hidden}
 .lc2-mm-sep{height:1px;background:#333;margin:10px 8px}
 .lc2-mm-row{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:inherit;font:inherit;padding:10px 14px;border-radius:14px;cursor:pointer;text-align:right}
 .lc2-mm-row:hover{background:#2a2a2c}.lc2-mm-back{color:#9a9a9a;font-size:20px}.lc2-mm-txt{flex:1;display:flex;flex-direction:column}.lc2-mm-txt b{font-size:16px}.lc2-mm-txt small{color:#9a9a9a}.lc2-mm-val{color:#c9c9c9;font-size:14px}
+
+.lc2-tl-edit{flex:1;min-width:0;background:#111;border:1px solid #2c2c2c;color:#fff;border-radius:12px;padding:9px 11px;font:inherit;resize:vertical}
+.lc2-plan-lbl{display:flex;flex-direction:column;gap:5px;color:#ddd;font-size:13px;font-weight:600;margin:10px 0 0 8px}
+.lc2-plan-lbl textarea{background:#111;border:1px solid #2c2c2c;color:#fff;border-radius:12px;padding:9px 11px;font:inherit;font-weight:400;resize:vertical}
+.lc2-plan-actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin:12px 0 0 8px}
+.lc2-plan-actions .lc2-build{margin:0;min-width:150px}
+/* work indicator v2 */
+.lc2-work2{align-self:stretch;max-width:560px;background:linear-gradient(180deg,#141414,#0d0d0d);border:1px solid #262626;border-radius:18px;overflow:hidden;animation:lc2wiIn .35s ease}
+@keyframes lc2wiIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.lc2-wi-h{display:flex;align-items:center;gap:10px;width:100%;background:transparent;border:0;color:#eee;font:inherit;padding:10px 14px;cursor:pointer;text-align:start}
+.lc2-wi-h:hover{background:#181818}.lc2-wi-ic{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:50%;background:#222;color:#ddd}
+.lc2-wi-ic svg{width:16px;height:16px}.lc2-work2.run .lc2-wi-ic svg{animation:lc2spin 1s linear infinite}
+.lc2-work2.done .lc2-wi-ic{color:#b9ccff}.lc2-work2.failed .lc2-wi-ic{color:#ff9a9a;background:#2a1616}
+.lc2-wi-t{flex:1;min-width:0}.lc2-wi-t b{display:block;font-size:14px;font-weight:600}.lc2-wi-t small{display:block;color:#8a8a8a;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lc2-wi-time{font-variant-numeric:tabular-nums;color:#bdbdbd;background:#1d1d1d;border:1px solid #2b2b2b;border-radius:999px;padding:3px 10px;font-size:12.5px}
+.lc2-wi-chev{color:#888;transition:transform .25s}.lc2-work2:has(.lc2-wi-body:not([hidden])) .lc2-wi-chev{transform:rotate(180deg)}
+.lc2-wi-bar{height:3px;background:#1c1c1c;overflow:hidden}.lc2-wi-bar i{display:block;height:100%;width:40%;background:linear-gradient(90deg,transparent,#b9ccff,transparent);animation:lc2wiSlide 1.2s ease-in-out infinite}
+@keyframes lc2wiSlide{from{transform:translateX(-100%)}to{transform:translateX(260%)}}
+.lc2-wi-body{padding:6px 14px 12px;border-top:1px solid #1e1e1e;animation:lc2wiIn .25s ease}
+.lc2-wi-steps{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:2px}
+.lc2-wi-steps li{display:flex;gap:9px;align-items:center;color:#a8a8a8;font-size:13px;padding:4px 6px;border-radius:9px}
+.lc2-wi-steps li.cur{color:#fff;background:#1a1a1a}.lc2-wi-dot{width:20px;height:20px;flex:none;display:grid;place-items:center;border-radius:50%;background:#1e1e1e;color:#b9ccff}
+.lc2-wi-dot svg{width:11px;height:11px}.lc2-wi-steps li.cur .lc2-wi-dot svg{animation:lc2spin 1s linear infinite}
+.lc2-wi-meta{display:flex;gap:14px;color:#777;font-size:12px;padding:6px}
+.lc2-wi-acts{display:flex;gap:8px;padding:2px 6px}.lc2-wi-acts button{border:1px solid #2c2c2c;background:#181818;color:#e6e6e6;font:inherit;font-size:12.5px;padding:6px 12px;border-radius:999px;cursor:pointer;transition:.15s}
+.lc2-wi-acts button:hover{background:#262626;transform:translateY(-1px)}
+@media(prefers-reduced-motion:reduce){.lc2-work2,.lc2-wi-bar i,.lc2-wi-ic svg{animation:none!important}}
+/* gray max, no white: work indicator + LokiCode plan */
+.lc2-work2,.lc2-timeline{color:#b5b5b5}
+.lc2-work2{background:linear-gradient(180deg,#2b2b2b,#222);border-color:#454545}
+.lc2-wi-h{color:#b5b5b5}.lc2-wi-h:hover{background:#333}
+.lc2-wi-ic{background:#3a3a3a;color:#b5b5b5}
+.lc2-work2.done .lc2-wi-ic,.lc2-wi-dot{color:#a8a8a8;background:#383838}
+.lc2-work2.failed .lc2-wi-ic{color:#b5b5b5;background:#3a3a3a}
+.lc2-wi-t small{color:#8f8f8f}.lc2-wi-time{color:#b0b0b0;background:#333;border-color:#4a4a4a}
+.lc2-wi-chev{color:#8f8f8f}.lc2-wi-bar{background:#333}
+.lc2-wi-bar i{background:linear-gradient(90deg,transparent,#8f8f8f,transparent)}
+.lc2-wi-body{border-top-color:#3d3d3d}
+.lc2-wi-steps li{color:#9a9a9a}.lc2-wi-steps li.cur{color:#bdbdbd;background:#343434}
+.lc2-wi-meta{color:#8a8a8a}
+.lc2-wi-acts button{border-color:#4a4a4a;background:#333;color:#b5b5b5}
+.lc2-wi-acts button:hover{background:#3f3f3f}
+.lc2-tl-h small{color:#9a9a9a}.lc2-timeline ol{border-left-color:#4a4a4a}
+.lc2-tl-n{background:#4a4a4a;color:#c2c2c2}
+.lc2-tl-mv button{border-color:#4a4a4a;color:#b5b5b5;background:#2e2e2e}
+.lc2-build{background:#4a4a4a;color:#c8c8c8}
+.lc2-tl-edit,.lc2-plan-lbl textarea{background:#2b2b2b;border-color:#454545;color:#bdbdbd}
+.lc2-plan-lbl{color:#b5b5b5}

@@ -30,6 +30,8 @@
   const ago = ts => { const m = Math.round((now() - ts) / 60000); return m < 1 ? 'now' : m < 60 ? m + 'm' : m < 1440 ? Math.round(m / 60) + 'h' : Math.round(m / 1440) + 'd'; };
   let envs = []; try { envs = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch(_){}
   envs = envs.filter(e => e && e.id && !deletedEnvs()[e.id]).map(e => Object.assign({ tasks: [], images: [] }, e, { tasks: (e.tasks || []).filter(t => t && t.id && Array.isArray(t.thread)), images: (e.images || []).filter(x => x && x.id && x.dataUrl).slice(-8) }));
+  /* stale running state (reload/crash) must never stay 'Reading the task' */
+  envs.forEach(e=>e.tasks.forEach(t=>{let changed=false;t.thread.forEach(m=>{if(m.role==='assistant'&&m.status==='running'){m.status=(m.content||(m.files||[]).length)?'done':'failed';if(m.status==='failed')m.error=m.error||'Interrupted.';m.log=(m.log||[]).concat(m.status==='done'?['Done']:[]);changed=true;}});if(t.status==='running'&&changed)t.status=t.thread.some(m=>m.status==='done')?'done':'failed';}));
   function save(){ try { localStorage.setItem(KEY, JSON.stringify(envs.slice(0, 30))); } catch(_){ envs.forEach(e => { e.tasks = e.tasks.slice(0, 10); if (e.images) e.images = e.images.slice(-3); }); try { localStorage.setItem(KEY, JSON.stringify(envs)); } catch(__){ envs.forEach(e => { if (e.images) e.images = e.images.slice(-1); }); try { localStorage.setItem(KEY, JSON.stringify(envs)); } catch(___){} } } }
   function ensure(){ if (!envs.length){ envs.push({ id: 'env' + uid(), name: 'My environment', created: now(), tasks: [] }); save(); localStorage.setItem(CUR, envs[0].id); } }
   const env = () => { ensure(); return envs.find(e => e.id === localStorage.getItem(CUR)) || envs[0]; };
@@ -86,7 +88,7 @@
     'Never mention which AI company, provider or underlying model powers you. You are LokiCode by Lokizenith.'
   ].join('\n');
 
-  const SYS_PLAN = 'You are LokiCode in Plan mode. Do not write files or code. Produce an ordered plan the user can rearrange. Output exactly:\nPLAN:\n1. first step title — one short sentence\n2. second step title — one short sentence\nUse 3 to 8 numbered steps. Then a line SUMMARY: with one sentence. Never mention which AI company or model powers you.';
+  const SYS_PLAN = 'You are LokiCode in Plan mode. Do not write files or code yet. Produce a COMPLETE ordered plan the user can edit. Output exactly:\nGOAL: one sentence\nPLAN:\n1. step title — what exactly will be done and the result of this step\nUse 3 to 10 numbered steps covering the whole task: preparation, implementation, checks, final delivery. EVERY step must be very detailed: what exactly, how, which files/tools, and the expected result of that step. Then a line SUMMARY: with one sentence. Never mention which AI company or model powers you.';
   function parseSteps(text){
     const block = ((String(text || '').match(/PLAN:\s*([\s\S]*?)(?=SUMMARY:|$)/) || [])[1] || String(text || ''));
     const steps = [];
@@ -99,9 +101,14 @@
   function planHtml(m, k){
     const steps = m.steps || [];
     if (!steps.length) return m.status === 'running' ? '' : '<div class="lc2-md" dir="auto">' + md(m.content || '') + '</div>';
-    return '<div class="lc2-timeline" data-plan="' + k + '"><div class="lc2-tl-h"><b>Plan</b><small>Move steps to choose what comes first</small></div><ol>' +
-      steps.map((st, i) => '<li><span class="lc2-tl-n">' + (i + 1) + '</span><span class="lc2-tl-t" dir="auto">' + esc(st) + '</span><span class="lc2-tl-mv"><button type="button" data-mv="up" data-i="' + i + '" aria-label="Move earlier"' + (i === 0 ? ' disabled' : '') + '>↑</button><button type="button" data-mv="down" data-i="' + i + '" aria-label="Move later"' + (i === steps.length - 1 ? ' disabled' : '') + '>↓</button><button type="button" data-first="' + i + '"' + (i === 0 ? ' disabled' : '') + '>Do this first</button></span></li>').join('') +
-      '</ol><button type="button" class="lc2-btn lc2-build" data-build="' + k + '">Build in this order</button></div>';
+    if (m.planConfirmed) return '<div class="lc2-timeline" data-plan="' + k + '"><div class="lc2-tl-h"><b>Plan confirmed</b><small>Executing in this order</small></div><ol>' +
+      steps.map((st, i) => '<li><span class="lc2-tl-n">' + (i + 1) + '</span><span class="lc2-tl-t" dir="auto">' + esc(st) + '</span></li>').join('') + '</ol></div>';
+    return '<div class="lc2-timeline" data-plan="' + k + '"><div class="lc2-tl-h"><b>Plan</b><small>Edit steps, add, or request a change — then Confirm</small></div>' +
+      (m.planGoal ? '<label class="lc2-plan-lbl">Goal<textarea data-plan-goal rows="2" dir="auto">' + esc(m.planGoal) + '</textarea></label>' : '') +
+      '<ol>' + steps.map((st, i) => '<li><span class="lc2-tl-n">' + (i + 1) + '</span><textarea class="lc2-tl-edit" data-step="' + i + '" rows="2" dir="auto" aria-label="Step ' + (i+1) + '">' + esc(st) + '</textarea><span class="lc2-tl-mv"><button type="button" data-mv="up" data-i="' + i + '" aria-label="Move earlier"' + (i === 0 ? ' disabled' : '') + '>↑</button><button type="button" data-mv="down" data-i="' + i + '" aria-label="Move later"' + (i === steps.length - 1 ? ' disabled' : '') + '>↓</button><button type="button" data-delstep="' + i + '" aria-label="Delete step">×</button></span></li>').join('') + '</ol>' +
+      '<button type="button" class="lc2-btn" data-addstep="' + k + '">+ Add step</button>' +
+      '<label class="lc2-plan-lbl">Request a change / add something<textarea data-plan-change rows="2" dir="auto" placeholder="e.g. add tests at the end…"></textarea></label>' +
+      '<div class="lc2-plan-actions"><button type="button" class="lc2-btn" data-revise="' + k + '">Revise plan</button><button type="button" class="lc2-btn lc2-build" data-build="' + k + '">Confirm</button></div></div>';
   }
 
   const SYS_ASK = 'You are LokiCode in Ask mode, a Codex-style coding agent by Lokizenith. Answer the engineering question about the code and files in this task clearly and concisely with Markdown. Only write code blocks when they help. If a picture would help, or the user asks for one, emit a line of its own, exactly: IMAGE: <one detailed image prompt> (at most 2, never inside a code fence); the app generates it inline and attaches it to this environment. Never invent image URLs. You are an LSL and OpenSimulator expert. Never mention which AI company or model powers you.';
@@ -222,7 +229,7 @@
         am.files = p.files.filter(f => !f.open);
         throw new Error('Output ended inside a file. The incomplete file was withheld. Ask for that file separately.');
       }
-      am.plan = p.plan; am.summary = p.summary; am.files = p.files.map(f => ({ path: f.path, lang: f.lang, code: f.code }));
+      am.plan = p.plan; am.summary = p.summary; if (V.mode === 'plan'){ am.steps = parseSteps(am.content); const gm = String(am.content || '').match(/GOAL:\s*(.+)/i); am.planGoal = gm ? gm[1].trim() : prompt; am.planTask = prompt; } am.files = p.files.map(f => ({ path: f.path, lang: f.lang, code: f.code }));
       if (!am.files.length && V.mode !== 'plan') { const raw = stripImageLines(String(am.content || '')); if (/(^|\n)\s*(\/\/|default\s*\{|state\s+\w+|integer\s+|string\s+|ll[A-Z]\w*\s*\(|function\s+\w+\s*\(|def\s+\w+\s*\()/.test(raw) && raw.split('\n').length >= 4) { const ext = /\b(ll[A-Z]|default\s*\{)/.test(raw) ? 'lsl' : 'txt'; am.files = [{ path: 'code.' + ext, lang: ext, code: raw.trim(), isNew: true }]; } }
       for (const f of am.files){ const d = diffCount(prev[f.path], f.code); f.add = d.add; f.del = d.del; f.isNew = prev[f.path] == null; }
       // safety + syntax check for supported languages
@@ -274,15 +281,42 @@
   function thread(r){ const t = V.task, e = env();
     r.innerHTML = '<div class="lc2-task-v"><div class="lc2-tv-h"><button type="button" class="lc2-ib" data-act="home" aria-label="All tasks">' + IC.back + '</button><div><b dir="auto">' + esc(t.title) + '</b><small>' + IC.env + esc(e.name) + ' · ' + ago(t.created) + '</small></div><span class="lc2-sp"></span>' + (Object.keys(lastFiles(t)).length ? '<button type="button" class="lc2-btn" data-act="zip">' + IC.zip + 'Download all</button>' : '') + '</div>' + modelTools() + '<div class="lc2-th-list" id="lc2List"></div>' + composer('Ask for changes or a follow-up') + '</div>';
     paintThread(); }
+
+  const fmtMs=ms=>{const s=Math.max(0,Math.round((ms||0)/1000));return s<60?s+'s':Math.floor(s/60)+'m '+(s%60)+'s';};
+  function workHtml(m,k){
+    const running=m.status==='running'&&V.busy;
+    const log=(m.log||[]).filter(Boolean);
+    const cur=running?(log[log.length-1]||'Working'):'';
+    const checks=(m.files||[]).filter(f=>f.check).length;
+    const meta=[(m.files||[]).length+' files',(m.images||[]).length?m.images.length+' images':null,checks?checks+' checked':null,log.length+' actions'].filter(Boolean).join(' · ');
+    const title=running?'Working':m.status==='done'?'Worked for '+fmtMs(m.ms):esc(m.error||'Failed');
+    const steps=log.map((x,i)=>{const last=i===log.length-1;return '<li class="'+(running&&last?'cur':'done')+'"><span class="lc2-wi-dot">'+(running&&last?IC.spin:IC.done)+'</span><span dir="auto">'+esc(x)+'</span></li>';}).join('');
+    return '<div class="lc2-work2 '+(running?'run':m.status)+'" data-work="'+k+'"><button type="button" class="lc2-wi-h" data-worktoggle="'+k+'" aria-expanded="'+(!!m._open)+'">'
+      +'<span class="lc2-wi-ic">'+(running?IC.spin:m.status==='done'?IC.clock:IC.fail)+'</span>'
+      +'<span class="lc2-wi-t"><b>'+title+'</b>'+(cur?'<small dir="auto">'+esc(cur)+'</small>':'<small>'+meta+'</small>')+'</span>'
+      +(running?'<span class="lc2-wi-time" data-elapsed="'+(m.ts||now())+'">0s</span>':'<span class="lc2-wi-time">'+fmtMs(m.ms)+'</span>')
+      +'<span class="lc2-wi-chev">▾</span></button>'
+      +(running?'<div class="lc2-wi-bar"><i></i></div>':'')
+      +'<div class="lc2-wi-body" '+(m._open?'':'hidden')+'><ol class="lc2-wi-steps">'+steps+'</ol>'
+      +'<div class="lc2-wi-meta"><span>'+meta+'</span><span>'+esc(m.mode||'code')+'</span></div>'
+      +'<div class="lc2-wi-acts">'+(running?'<button type="button" data-workstop>Stop</button>':'<button type="button" data-workcopy="'+k+'">Copy log</button><button type="button" data-workfollow>Follow up</button>')+'</div></div></div>';
+  }
+  let wiTimer=null;
+  function tickWork(){ $$('[data-elapsed]').forEach(el=>{el.textContent=fmtMs(now()-Number(el.dataset.elapsed));}); }
   function paintThread(live){ const t = V.task; const L = $('#lc2List'); if (!t || !L) return;
     L.innerHTML = t.thread.map((m, k) => { if (m.role === 'user') return '<div class="lc2-u">' + ((m.atts || []).length ? '<div class="lc2-atts">' + m.atts.map(a => '<span class="lc2-att">' + (a.kind === 'image' && a.dataUrl ? '<img alt="" src="' + a.dataUrl + '">' : IC.file) + '<b dir="auto">' + esc(a.name) + '</b></span>').join('') + '</div>' : '') + '<div class="lc2-ub" dir="auto">' + esc(m.content) + '</div>' + (m.mode === 'ask' ? '<small>Ask</small>' : m.mode === 'plan' ? '<small>Plan</small>' : '') + '</div>';
-      const head = '<div class="lc2-work">' + (m.status === 'running' ? '<span class="lc2-st run">' + IC.spin + '</span><b>Working</b><span>' + esc(m.log[m.log.length - 1] || '') + '</span>' : m.status === 'done' ? IC.clock + '<b>Worked for ' + Math.max(1, Math.round((m.ms || 0) / 1000)) + 's</b><span>' + m.files.length + ' file' + (m.files.length === 1 ? '' : 's') + ((m.images || []).length ? ' · ' + m.images.length + ' image' + (m.images.length === 1 ? '' : 's') : '') + '</span>' : '<span class="lc2-st bad">' + IC.fail + '</span><b>' + esc(m.error || 'Failed') + '</b>') + '</div>';
+      const head = workHtml(m,k);
       const p = m.status === 'running' ? parse(m.content) : { plan: m.plan, summary: m.summary };
       const body = m.mode === 'plan' ? planHtml(m, k) : m.mode === 'ask' ? ((m.files || []).map((f, i) => fileWin(f, i, k)).join('') + ((m.files && m.files.length) ? '' : '<div class="lc2-md" dir="auto">' + md(m.content) + '</div>')) : ((p.plan ? '<div class="lc2-plan"><small>Plan</small>' + md(p.plan) + '</div>' : '') + (m.files || []).map((f, i) => fileWin(f, i, k)).join('') + (p.summary ? '<div class="lc2-md" dir="auto">' + md(p.summary) + '</div>' : '') + (m.status === 'done' && !m.files.length && m.content ? '<div class="lc2-md" dir="auto">' + md(m.content) + '</div>' : '')) + imgHtml(m);
       const cf = m.pluginConfirm ? '<div class="lc2-confirm"><b>' + esc(m.pluginConfirm.confirm.title) + '</b>' + m.pluginConfirm.confirm.fields.map(f => '<label><span>' + esc(f.label) + '</span>' + (f.editable && !m.pluginConfirm.done ? (f.multiline ? '<textarea data-cfk="' + esc(f.k) + '" rows="6" dir="auto">' + esc(f.v) + '</textarea>' : '<input data-cfk="' + esc(f.k) + '" value="' + esc(f.v) + '" dir="auto">') : '<div dir="auto">' + esc(f.v) + '</div>') + '</label>').join('') + (m.pluginConfirm.done ? '<div class="lc2-confirm-done">' + esc(m.pluginConfirm.done) + '</div>' : '<div class="lc2-confirm-btns"><button type="button" class="lc2-btn" data-cfok="' + k + '">Confirm &amp; run</button><button type="button" class="lc2-btn" data-cfno="' + k + '">Cancel</button></div>') + '</div>' : '';
       const prs = (m.pluginResults || []).filter(x => x.answer || x.error).map(x => '<div class="lc2-plugin-note" dir="auto">@' + esc(x.plugin) + ': ' + esc(x.answer || x.error) + '</div>').join('');
       return '<div class="lc2-a">' + head + prs + body + cf + '</div>'; }).join('');
     bindFiles(L); bindPlan(L);
+    $$('[data-worktoggle]',L).forEach(b=>b.onclick=()=>{const m=t.thread[Number(b.dataset.worktoggle)];m._open=!m._open;paintThread();});
+    $$('[data-workcopy]',L).forEach(b=>b.onclick=async()=>{const m=t.thread[Number(b.dataset.workcopy)];try{await navigator.clipboard.writeText((m.log||[]).join('\n'));toast('Log copied');}catch(_){toast('Copy failed');}});
+    $$('[data-workfollow]',L).forEach(b=>b.onclick=()=>{const i=$('#lc2In');if(i){i.focus();i.scrollIntoView({behavior:'smooth',block:'center'});}});
+    $$('[data-workstop]',L).forEach(b=>b.onclick=()=>{if(V.ctl)V.ctl.abort();});
+    clearInterval(wiTimer); if(V.busy){tickWork();wiTimer=setInterval(tickWork,250);}
     $$('[data-cfok]', L).forEach(b => b.onclick = async () => { const m = t.thread[Number(b.dataset.cfok)]; const edits = {}; b.closest('.lc2-confirm').querySelectorAll('[data-cfk]').forEach(i => { edits[i.dataset.cfk] = i.value; }); b.disabled = true; try { const hd = { 'Content-Type': 'application/json' }; const tk = localStorage.getItem('lz.authToken'); if (tk) hd['x-lz-token'] = tk; const r = await fetch('/api/plugins/execute', { method: 'POST', headers: hd, body: JSON.stringify({ ticket: m.pluginConfirm.confirm.ticket, edits }) }); const j = await r.json().catch(() => ({})); m.pluginConfirm.done = j.ok ? ('Done: ' + (j.summary || 'OK')) : ('Failed: ' + (j.error || r.status)); toast(m.pluginConfirm.done); } catch(err){ m.pluginConfirm.done = 'Failed: ' + err.message; } save(); paintThread(); });
     $$('[data-cfno]', L).forEach(b => b.onclick = () => { const m = t.thread[Number(b.dataset.cfno)]; m.pluginConfirm.done = 'Cancelled'; save(); paintThread(); });
     $$('[data-mdcopy],[data-mddl]', L).forEach(b => b.onclick = async () => { const box = b.closest('.lc2-codeblk'); const code = box ? (box.querySelector('code') || {}).textContent || '' : ''; if (b.hasAttribute('data-mdcopy')) { try { await navigator.clipboard.writeText(code); toast('Copied'); } catch(_){ toast('Copy failed'); } } else dl('code.txt', code); }); if (live){ const sc = $('#codeView'); if (sc) sc.scrollTop = sc.scrollHeight; }
@@ -340,27 +374,46 @@
     const v = inp.value;
     if (!/^\/[a-z]*$/i.test(v) || !'/plan'.startsWith(v.toLowerCase())) { if (menu) menu.remove(); return; }
     if (!menu){ menu = document.createElement('div'); menu.id = 'lc2Slash'; menu.className = 'lc2-slash'; inp.closest('.lc2-box').appendChild(menu); }
-    menu.innerHTML = '<button type="button" data-slash="/plan"><b>/plan</b><span>Plan mode: timeline, choose what comes first</span></button>';
+    menu.innerHTML = '<button type="button" data-slash="/plan"><b>/plan</b><span>Plan mode: complete plan, edit, then Confirm</span></button>';
     menu.querySelector('button').onclick = () => { inp.value = '/plan '; inp.focus(); menu.remove(); V.mode = 'plan'; $$('[data-mode]').forEach(x => x.classList.toggle('on', x.dataset.mode === 'plan')); };
   }
 
 
   function bindPlan(L){
+    const collect = (box, m) => {
+      const goal = box.querySelector('[data-plan-goal]'); if (goal) m.planGoal = goal.value;
+      m.steps = Array.from(box.querySelectorAll('[data-step]')).map(t => t.value.trim()).filter(Boolean);
+      save(); return m.steps;
+    };
     $$('[data-mv]', L).forEach(b => b.onclick = () => {
-      const box = b.closest('[data-plan]'); const k = Number(box.dataset.plan); const m = V.task.thread[k]; const i = Number(b.dataset.i); const j = b.dataset.mv === 'up' ? i - 1 : i + 1;
-      if (!m.steps || j < 0 || j >= m.steps.length) return;
+      const box = b.closest('[data-plan]'); const m = V.task.thread[Number(box.dataset.plan)]; collect(box, m);
+      const i = Number(b.dataset.i); const j = b.dataset.mv === 'up' ? i - 1 : i + 1;
+      if (j < 0 || j >= m.steps.length) return;
       const tmp = m.steps[i]; m.steps[i] = m.steps[j]; m.steps[j] = tmp; save(); paintThread();
     });
-    $$('[data-first]', L).forEach(b => b.onclick = () => {
-      const box = b.closest('[data-plan]'); const k = Number(box.dataset.plan); const m = V.task.thread[k]; const i = Number(b.dataset.first);
-      if (!m.steps || i <= 0) return;
-      const [st] = m.steps.splice(i, 1); m.steps.unshift(st); save(); paintThread();
+    $$('[data-delstep]', L).forEach(b => b.onclick = () => {
+      const box = b.closest('[data-plan]'); const m = V.task.thread[Number(box.dataset.plan)]; collect(box, m);
+      m.steps.splice(Number(b.dataset.delstep), 1); save(); paintThread();
+    });
+    $$('[data-addstep]', L).forEach(b => b.onclick = () => {
+      const box = b.closest('[data-plan]'); const m = V.task.thread[Number(b.dataset.addstep)]; collect(box, m);
+      m.steps.push('New step'); save(); paintThread();
+      const areas = document.querySelectorAll('[data-plan="' + b.dataset.addstep + '"] [data-step]'); const last = areas[areas.length-1];
+      if (last){ last.focus(); last.select(); }
+    });
+    $$('[data-revise]', L).forEach(b => b.onclick = () => {
+      const box = b.closest('[data-plan]'); const m = V.task.thread[Number(b.dataset.revise)]; collect(box, m);
+      const change = ((box.querySelector('[data-plan-change]') || {}).value || '').trim();
+      if (!change || V.busy){ toast('Write what to change or add first'); return; }
+      V.mode = 'plan';
+      run('Revise this plan. Original task: ' + (m.planTask || '') + '\nGoal: ' + (m.planGoal || '') + '\nCurrent steps:\n' + m.steps.map((st, i) => (i+1) + '. ' + st).join('\n') + '\nUser change request: ' + change + '\nReturn the complete updated plan.');
     });
     $$('[data-build]', L).forEach(b => b.onclick = () => {
-      const k = Number(b.dataset.build); const m = V.task.thread[k]; const steps = m.steps || [];
+      const box = b.closest('[data-plan]'); const m = V.task.thread[Number(b.dataset.build)]; const steps = collect(box, m);
       if (!steps.length || V.busy) return;
+      m.planConfirmed = true; save(); paintThread();
       V.mode = 'code';
-      run('Build this in the following order:\n' + steps.map((st, i) => (i + 1) + '. ' + st).join('\n'));
+      run('Confirmed plan — execute it exactly in this order, step by step, and finish with a summary.\nGoal: ' + (m.planGoal || m.planTask || '') + '\nSteps:\n' + steps.map((st, i) => (i + 1) + '. ' + st).join('\n'));
     });
   }
 

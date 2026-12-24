@@ -275,71 +275,100 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
-  /* Chat plan mode: /plan */
-  function chatInput(){ return document.querySelector('#composer textarea, #composer input[type="text"], #promptInput'); }
-  function planOverlay(){
-    let el = $('#rdPlanPage');
-    if (el) return el;
-    el = document.createElement('div');
-    el.id = 'rdPlanPage';
-    el.hidden = true;
-    el.innerHTML = '<div class="rd-dev-card" role="dialog"><div class="rd-dev-top"><div class="rd-dev-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h8"/><circle cx="4.5" cy="6" r="1.2"/><circle cx="4.5" cy="12" r="1.2"/><circle cx="4.5" cy="18" r="1.2"/></svg></div><div><h2>Plan</h2><p>Choose what comes first</p></div><button type="button" class="rd-dev-x" aria-label="Close">' + X + '</button></div><div class="rd-dev-body" id="rdPlanBody"></div></div>';
-    document.body.appendChild(el);
-    el.querySelector('.rd-dev-x').onclick = () => { el.hidden = true; };
-    el.addEventListener('mousedown', e => { if (e.target === el) el.hidden = true; });
+  /* Chat plan mode: /plan — the plan itself is a chat message; edit/revise/Confirm inside the chat. */
+  function chatInput(){ return document.querySelector('#prompt, #composer textarea'); }
+  const PLAN_SYS = 'You are a complete planner. Do not execute the task yet. Return ONLY valid JSON, no markdown: {"goal":"...","summary":"one sentence","steps":[{"title":"...","detail":"VERY detailed: what exactly, how, which files/tools, and the expected result of this step"}]}. Use 3 to 10 ordered steps covering the whole request: goal, preparation, execution, checks, final delivery. Write in the user language. Never mention providers.';
+  function parsePlan(text, task){
+    const raw = String(text || ''); const m = raw.match(/\{[\s\S]*\}/);
+    if (m) { try { const j = JSON.parse(m[0]); const steps = (j.steps || []).map(x => typeof x === 'string' ? { title: x, detail: '' } : { title: String(x.title || ''), detail: String(x.detail || '') }).filter(x => x.title.trim()).slice(0, 12);
+      if (steps.length) return { task, goal: String(j.goal || task), summary: String(j.summary || ''), steps }; } catch(_){} }
+    const steps = raw.split('\n').map(l => (l.match(/^\s*(?:\d+[\).:-]|[-*])\s+(.+)/) || [])[1]).filter(Boolean).map(t => ({ title: t.trim(), detail: '' })).slice(0, 12);
+    return { task, goal: task, summary: '', steps };
+  }
+  async function askPlan(messages){
+    if (!window.LZ || typeof LZ.chat !== 'function') throw new Error('Chat is still loading.');
+    const out = await LZ.chat(messages, { tier: 'stark', maxTokens: 1800 });
+    return typeof out === 'string' ? out : (out && (out.text || out.content)) || '';
+  }
+  function addChatMsg(role, html){
+    const box = document.querySelector('#messages'); if (!box) return null;
+    const empty = box.querySelector('.empty,.h-empty'); if (empty) empty.remove();
+    const el = document.createElement('div');
+    el.className = 'msg ' + role + ' rd-plan-msg';
+    el.innerHTML = html; box.appendChild(el);
+    el.scrollIntoView({ behavior: 'smooth', block: 'end' });
     return el;
   }
-  function parseSteps(text){
-    const steps = [];
-    String(text || '').split('\n').forEach(line => {
-      const m = line.match(/^\s*(?:\d+[\).\:-]|[-*])\s+(.+)/);
-      if (m) steps.push(m[1].trim());
-    });
-    return steps.slice(0, 12);
-  }
-  function renderPlan(steps, task){
-    const el = planOverlay();
-    el.hidden = false;
-    const body = $('#rdPlanBody');
-    if (!steps.length){ body.innerHTML = '<div class="rd-dev-empty">No steps came back. Try /plan again.</div>'; return; }
-    body.innerHTML = '<div class="lc2-timeline"><ol>' + steps.map((st, i) => '<li><span class="lc2-tl-n">' + (i+1) + '</span><span class="lc2-tl-t" dir="auto">' + esc(st) + '</span><span class="lc2-tl-mv"><button type="button" data-up="' + i + '"' + (i===0?' disabled':'') + '>↑</button><button type="button" data-down="' + i + '"' + (i===steps.length-1?' disabled':'') + '>↓</button><button type="button" data-first="' + i + '"' + (i===0?' disabled':'') + '>Do this first</button></span></li>').join('') + '</ol></div><button type="button" class="pri" id="rdPlanUse">Use this order</button>';
-    const swap = (i, j) => { if (j < 0 || j >= steps.length) return; const t = steps[i]; steps[i] = steps[j]; steps[j] = t; renderPlan(steps, task); };
-    body.querySelectorAll('[data-up]').forEach(b => b.onclick = () => swap(Number(b.dataset.up), Number(b.dataset.up) - 1));
-    body.querySelectorAll('[data-down]').forEach(b => b.onclick = () => swap(Number(b.dataset.down), Number(b.dataset.down) + 1));
-    body.querySelectorAll('[data-first]').forEach(b => b.onclick = () => { const i = Number(b.dataset.first); if (i <= 0) return; const [st] = steps.splice(i, 1); steps.unshift(st); renderPlan(steps, task); });
-    $('#rdPlanUse').onclick = () => {
-      const inp = chatInput();
-      if (inp){ inp.value = 'Follow this plan in this order:\n' + steps.map((s, i) => (i+1) + '. ' + s).join('\n'); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.focus(); }
-      el.hidden = true;
+  function renderPlanMsg(el, P){
+    if (!P.steps.length){ el.innerHTML = '<div class="bubble">No plan came back. Try /plan again.</div>'; return; }
+    el.innerHTML = '<div class="bubble rd-plan-bubble"><h3>Plan</h3>' +
+      '<label class="rd-plan-lbl">Goal<textarea data-p="goal" rows="2" dir="auto">' + esc(P.goal) + '</textarea></label>' +
+      '<label class="rd-plan-lbl">Summary<textarea data-p="summary" rows="2" dir="auto">' + esc(P.summary) + '</textarea></label>' +
+      '<ol class="rd-plan-steps">' + P.steps.map((st, i) =>
+        '<li data-plan-step><span class="rd-plan-n">' + (i+1) + '</span><span class="rd-plan-fields">' +
+        '<input data-f="title" dir="auto" value="' + esc(st.title) + '" aria-label="Step title">' +
+        '<textarea data-f="detail" rows="2" dir="auto" placeholder="Details / result of this step">' + esc(st.detail) + '</textarea></span>' +
+        '<span class="rd-plan-mv"><button type="button" data-up="' + i + '"' + (i===0?' disabled':'') + '>↑</button>' +
+        '<button type="button" data-down="' + i + '"' + (i===P.steps.length-1?' disabled':'') + '>↓</button>' +
+        '<button type="button" data-del="' + i + '">×</button></span></li>').join('') + '</ol>' +
+      '<button type="button" class="ghost rd-plan-add" data-add>+ Add step</button>' +
+      '<label class="rd-plan-lbl">Request a change / add something<textarea data-p="change" rows="2" dir="auto" placeholder="e.g. add a check at the end…"></textarea></label>' +
+      '<div class="rd-plan-actions"><button type="button" class="ghost" data-revise>Revise plan</button>' +
+      '<button type="button" class="pri" data-confirm>Confirm</button></div>' +
+      '<div class="rd-plan-note" data-note hidden></div></div>';
+    const collect = () => {
+      P.goal = el.querySelector('[data-p="goal"]').value || P.goal;
+      P.summary = el.querySelector('[data-p="summary"]').value || '';
+      P.steps = Array.from(el.querySelectorAll('[data-plan-step]')).map(li => ({
+        title: li.querySelector('[data-f="title"]').value || '',
+        detail: li.querySelector('[data-f="detail"]').value || ''
+      })).filter(x => x.title.trim());
+      return P;
+    };
+    const swap = (i, j) => { collect(); if (j < 0 || j >= P.steps.length) return; const t = P.steps[i]; P.steps[i] = P.steps[j]; P.steps[j] = t; renderPlanMsg(el, P); };
+    el.querySelectorAll('[data-up]').forEach(b => b.onclick = () => swap(+b.dataset.up, +b.dataset.up - 1));
+    el.querySelectorAll('[data-down]').forEach(b => b.onclick = () => swap(+b.dataset.down, +b.dataset.down + 1));
+    el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { collect(); P.steps.splice(+b.dataset.del, 1); renderPlanMsg(el, P); });
+    el.querySelector('[data-add]').onclick = () => { collect(); P.steps.push({ title: 'New step', detail: '' }); renderPlanMsg(el, P); const ins = el.querySelectorAll('[data-f="title"]'); const last = ins[ins.length-1]; if (last){ last.focus(); last.select(); } };
+    el.querySelector('[data-revise]').onclick = async () => {
+      const change = el.querySelector('[data-p="change"]').value.trim();
+      const note = el.querySelector('[data-note]');
+      if (!change){ note.hidden = false; note.textContent = 'Write what to change or add first.'; return; }
+      collect(); note.hidden = false; note.textContent = 'Revising…';
+      try {
+        const text = await askPlan([{ role: 'system', content: PLAN_SYS },
+          { role: 'user', content: 'Original request: ' + P.task + '\nCurrent plan JSON: ' + JSON.stringify({ goal: P.goal, summary: P.summary, steps: P.steps }) + '\nUser change request: ' + change + '\nReturn the complete updated plan JSON only.' }]);
+        const next = parsePlan(text, P.task);
+        if (!next.steps.length) throw new Error('No revised plan came back.');
+        renderPlanMsg(el, next);
+      } catch(err){ note.textContent = err.message || 'Revision failed'; }
+    };
+    el.querySelector('[data-confirm]').onclick = () => {
+      collect(); if (!P.steps.length) return;
+      const text = 'Confirmed plan — execute it exactly in this order, step by step, and finish with a summary of what was done.\nGoal: ' + P.goal + (P.summary ? '\nSummary: ' + P.summary : '') + '\nSteps:\n' + P.steps.map((s, i) => (i+1) + '. ' + s.title + (s.detail ? ' — ' + s.detail : '')).join('\n');
+      el.querySelectorAll('button,textarea,input').forEach(x => x.disabled = true);
+      const note = el.querySelector('[data-note]'); note.hidden = false; note.textContent = 'Confirmed ✓ — sent in chat below.';
+      const inp = chatInput(); const form = document.querySelector('#composer');
+      if (inp && form){ inp.value = text; inp.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); }
     };
   }
   async function runChatPlan(task){
-    const el = planOverlay();
-    el.hidden = false;
-    $('#rdPlanBody').innerHTML = '<div class="rd-dev-empty">Planning…</div>';
+    addChatMsg('user', '<div class="bubble" dir="auto">/plan ' + esc(task) + '</div>');
+    const el = addChatMsg('assistant', '<div class="bubble">Planning…</div>');
+    if (!el) return;
     try {
-      if (!window.LZ || typeof LZ.chat !== 'function') throw new Error('Chat is still loading.');
-      const out = await LZ.chat([
-        { role: 'system', content: 'You make plans. Return only numbered steps, 3 to 8 lines, each "1. title — short sentence". No code.' },
-        { role: 'user', content: task }
-      ], { tier: 'stark', maxTokens: 1200 });
-      const text = typeof out === 'string' ? out : (out && (out.text || out.content)) || '';
-      renderPlan(parseSteps(text), task);
-    } catch(err) {
-      $('#rdPlanBody').innerHTML = '<div class="rd-dev-empty">' + esc(err.message || 'Plan failed') + '</div>';
-    }
+      const text = await askPlan([{ role: 'system', content: PLAN_SYS }, { role: 'user', content: task }]);
+      renderPlanMsg(el, parsePlan(text, task));
+    } catch(err) { el.innerHTML = '<div class="bubble">' + esc(err.message || 'Plan failed') + '</div>'; }
   }
   document.addEventListener('submit', e => {
     const form = e.target;
     if (!form || form.id !== 'composer') return;
-    const inp = chatInput();
-    const v = (inp && inp.value || '').trim();
+    const inp = chatInput(); const v = (inp && inp.value || '').trim();
     if (!/^\/plan\b/i.test(v)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const task = v.replace(/^\/plan\b/i, '').trim();
-    inp.value = '';
-    if (!task){ const el = planOverlay(); el.hidden = false; $('#rdPlanBody').innerHTML = '<div class="rd-dev-empty">Type /plan and what you want planned.</div>'; return; }
+    e.preventDefault(); e.stopPropagation();
+    const task = v.replace(/^\/plan\b/i, '').trim(); inp.value = '';
+    if (!task){ addChatMsg('assistant', '<div class="bubble">Type /plan and what you want planned.</div>'); return; }
     runChatPlan(task);
   }, true);
 })();

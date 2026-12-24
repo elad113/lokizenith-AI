@@ -2729,10 +2729,13 @@ function fillBot(col, m){
     const leftMeta = el('div', 'bot-msg-top-meta');
     const isStark = (m.tier || state.model) === 'stark';
     const lzUIds = (() => { try { return JSON.parse(localStorage.getItem('lz.rd41.uMsgs') || '[]'); } catch { return []; } })();
+    const lzVIds = (() => { try { return JSON.parse(localStorage.getItem('lz.rd41.vMsgs') || '[]'); } catch { return []; } })();
     if (m.ultron && m.id && !lzUIds.includes(m.id)){ lzUIds.push(m.id); try { localStorage.setItem('lz.rd41.uMsgs', JSON.stringify(lzUIds.slice(-500))); } catch {} }
+    if (m.vision && m.id && !lzVIds.includes(m.id)){ lzVIds.push(m.id); try { localStorage.setItem('lz.rd41.vMsgs', JSON.stringify(lzVIds.slice(-500))); } catch {} }
     if (!m.ultron && m.id && lzUIds.includes(m.id)) m.ultron = true;
-    const modelChip = el('span', 'bot-model-chip' + (isStark ? ' stark' : '') + (m.ultron ? ' ultron' : ''));
-    modelChip.innerHTML = `<span class="bmc-dot"></span><span>${m.ultron ? 'Ultron 4.1' : isStark ? 'Lokizen 4.0 Stark' : 'Lokizenith 3.5 Fera'}</span>`;
+    if (!m.vision && m.id && lzVIds.includes(m.id)) m.vision = true;
+    const modelChip = el('span', 'bot-model-chip' + (isStark ? ' stark' : '') + (m.ultron ? ' ultron' : '') + (m.vision ? ' vision' : ''));
+    modelChip.innerHTML = `<span class="bmc-dot"></span><span>${m.vision ? 'Vision 4.2' : m.ultron ? 'Ultron 4.1' : isStark ? 'Lokizen 4.0 Stark' : 'Lokizenith 3.5 Fera'}</span>`;
     leftMeta.appendChild(modelChip);
     if (cleanWords >= 65){
       const mins = Math.max(1, Math.round(cleanWords / 200));
@@ -5540,7 +5543,7 @@ async function runAssistant(mode){
     ? LZCapabilities.detectCommand(um.content || '')
     : null;
   if (inlineCapHit && window.LZCapabilities && typeof LZCapabilities.runCapability === 'function'){
-    const bmCap = { id: uid(), role: 'assistant', content: '', ts: Date.now(), tier: state.model, ultron: (window.LZRD41 && LZRD41.curModel() === 'ultron') || undefined, pending: true };
+    const bmCap = { id: uid(), role: 'assistant', content: '', ts: Date.now(), tier: state.model, ultron: (window.LZRD41 && LZRD41.curModel() === 'ultron') || undefined, vision: (window.LZRD41 && LZRD41.curModel() === 'vision') || undefined, pending: true };
     c.messages.push(bmCap);
     const capRow = el('div', 'msg bot busy'); capRow.dataset.id = bmCap.id;
     capRow.innerHTML = `<div class="avatar">${LOGO_SVG}</div><div class="bubble-col"><div class="work-row"><span class="orb"></span><span class="work-status">${isHeb(um.content || '') ? 'מפעיל כלי AI אינטראקטיבי...' : 'Running interactive AI tool...'}</span></div></div>`;
@@ -5586,7 +5589,7 @@ async function runAssistant(mode){
   // Lock the composer and show a Working row BEFORE any network await.
   // Quota checks used to hang here with busy still false, so messages appeared
   // with no reply and the user could send more.
-  const bm = {id: uid(), role:'assistant', content:'', ts: Date.now(), tier: state.model, ultron: (window.LZRD41 && LZRD41.curModel() === 'ultron') || undefined, pending: true};
+  const bm = {id: uid(), role:'assistant', content:'', ts: Date.now(), tier: state.model, ultron: (window.LZRD41 && LZRD41.curModel() === 'ultron') || undefined, vision: (window.LZRD41 && LZRD41.curModel() === 'vision') || undefined, pending: true};
   c.messages.push(bm);
   const row = el('div', 'msg bot busy'); row.dataset.id = bm.id;
   const col = el('div', 'bubble-col'); row.append(el('div', 'avatar', LOGO_SVG), col);

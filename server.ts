@@ -2839,7 +2839,7 @@ How you work:
     const user = getAuthUser(req);
     if (!user) return sendAuthFailure(req, res);
 
-    const { convs, deletedConvIds, settings, settingsUpdatedAt, lokicode, codeHistory, lokiCodeEnvs, updatedAt, sourceTabId } = bodyObj;
+    const { convs, deletedConvIds, settings, settingsUpdatedAt, lokicode, codeHistory, lokiCodeEnvs, lokiCodeEnvDeleted, updatedAt, sourceTabId } = bodyObj;
     const syncRes = mergeAndSaveUserData(user.id, {
       convs: Array.isArray(convs) ? convs : undefined,
       deletedConvIds,
@@ -2852,6 +2852,7 @@ How you work:
       // server-written and deliberately not accepted from the client here —
       // the merge preserves the stored copies when they're absent.
       lokiCodeEnvs: Array.isArray(lokiCodeEnvs) ? lokiCodeEnvs : undefined,
+      lokiCodeEnvDeleted: lokiCodeEnvDeleted && typeof lokiCodeEnvDeleted === 'object' ? lokiCodeEnvDeleted : undefined,
       updatedAt: typeof updatedAt === 'number' ? updatedAt : Date.now(),
     });
     if (syncRes.changed) {

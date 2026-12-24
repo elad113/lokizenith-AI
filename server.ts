@@ -216,6 +216,7 @@ import { registerSeoEdge, registerStaticCompression } from './src/server/seoExtr
 import { registerApiKeyRoutes } from './src/server/apiKeys.ts';
 import { registerFileAnalysisRoutes } from './src/server/fileAnalysis.ts';
 import { registerEnterprise } from './src/server/enterprise.ts';
+import { registerPowerHub } from './src/server/powerHub.ts';
 import { registerAccountSecurityRoutes, acceptLegalOnRegister, applyLegalAcceptance, attachRegisterEmail, enhanceSanitizedAccount, sendPendingEmailConfirmation, LEGAL_VERSION } from './src/server/accountSecurity.ts';
 import { registerBrowseRoutes, browseOpen, browseContextFromMessages } from './src/server/browse.ts';
 import { registerSiteGeneratorRoutes } from './src/server/siteGenerator.ts';
@@ -286,15 +287,20 @@ async function startServer() {
   const httpServer = http.createServer(app);
   const PORT = Number(process.env.PORT) || 3000;
 
-  app.use(express.json({
-    limit: '25mb',
+  const jsonBody = (limit: string) => express.json({
+    limit,
     verify: (req, _res, buf) => {
       const url = String((req as any).originalUrl || req.url || '').split('?')[0];
       if (url === '/api/support/inbound') {
         (req as any).rawBody = buf.toString('utf8');
       }
     },
-  }));
+  });
+  const json25 = jsonBody('25mb');
+  // Enterprise attachments up to 50MB arrive base64-encoded (~67MB JSON).
+  const jsonEnterprise = jsonBody('75mb');
+  app.use((req, res, next) =>
+    (req.path === '/api/enterprise/message' ? jsonEnterprise : json25)(req, res, next));
   registerVision42Middleware(app, { getAuthUser: (r: any) => getAuthUser(r) });
   registerRd41ChatMiddleware(app, { getAuthUser: (r: any) => getAuthUser(r) });
   registerGithubChatMiddleware(app, { getAuthUser: (r: any) => getAuthUser(r) });
@@ -2186,6 +2192,7 @@ How you work:
   // Feature batch 2026-11-26: skills, tier limits, admin API-call log (src/server/batch1126.ts)
   registerBatch1126(app, { getAuthUser });
   registerEnterprise(app, { getAuthUser });
+  registerPowerHub(app, { getAuthUser });
   registerLokiBot(app, req => getUserByToken(String(req.headers['x-lz-token'] || '')));
   registerSandbox(app, { getUser: getAuthUser, tierOf: tierOfUser, subjectOf: subjectOfReq }); // BUI-19 AI computer
   registerBui11(app, { getAuthUser });

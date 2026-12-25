@@ -68,7 +68,7 @@ const LENGTH = [
   { id: 'long', name: 'Long', icon: PIC.long, blurb: 'Full guide with sections' }
 ];
 const user = () => { try { return (window.LZAuth && LZAuth.getUser && LZAuth.getUser()) || null; } catch { return null; } };
-const isAdmin = () => { const u = user(); if (u && (u.isAdmin || u.isRootAdmin || u.adminAccessLevel === 'full' || u.adminAccessLevel === 'partial')) return true; const b = $('#adminPanelBtn'); return !!(b && !b.hidden && u); };
+const isAdmin = () => { const u = user(); if (u && (u.isAdmin || u.isRootAdmin || u.ownerGoogleAdmin || u.devAdmin || u.adminAccessLevel === 'full' || u.adminAccessLevel === 'partial' || (Array.isArray(u.adminPermissions) && u.adminPermissions.length))) return true; const b = $('#adminPanelBtn'); return !!(b && !b.hidden && u); };
 let ultronOpen = true; // Ultron is open to everyone by default; admin Models toggle can lock it globally (server-persisted)
 const ultronAllowed = () => isAdmin() || ultronOpen;
 const visionAllowed = () => isAdmin(); // Vision 4.2: Coming soon, admin-only preview
@@ -337,6 +337,7 @@ function usageLine(){
 }
 const PROF_SV = d => '<svg class="rd-prof-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
 const PROF_IC = {
+  'Admin Panel': PROF_SV('<path d="M12 3 4.5 6v6c0 4.5 3.2 7.8 7.5 9 4.3-1.2 7.5-4.5 7.5-9V6z"/><path d="m9 12 2 2 4-4"/>'),
   'Enterprise': PROF_SV('<circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.9-3.6 3.8-5.6 7.5-5.6s6.6 2 7.5 5.6"/>'),
   'Settings': PROF_SV('<circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M4.2 7.5l2.1 1.2M17.7 15.3l2.1 1.2M4.2 16.5l2.1-1.2M17.7 8.7l2.1-1.2"/><circle cx="12" cy="12" r="7"/>'),
   'Notifications': PROF_SV('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),
@@ -351,6 +352,7 @@ function renderProf(){
   const u = user() || {};
   const plan = ($('#userTopPlanTag')?.textContent || u.plan || 'Free').trim();
   const items = [
+    ...(isAdmin() ? [['Admin Panel', () => $('#adminPanelBtn')?.click()]] : []),
     ['Enterprise', () => window.LZEnterprise?.open()],
     ['Settings', () => $('#openSettings')?.click()],
     ['Notifications', () => $('#notifBtn')?.click()],
@@ -376,7 +378,7 @@ function paintAuth(){
   $('#rdGuest') && ($('#rdGuest').hidden = !guest);
   $('#rdProfWrap') && ($('#rdProfWrap').hidden = guest);
   if (u && $('#rdAvatar')) $('#rdAvatar').textContent = (u.username || 'U')[0].toUpperCase();
-  const ab = $('#rdAdminBtn'); if (ab) ab.hidden = !isAdmin();
+  const adm = isAdmin(); const ab = $('#rdAdminBtn'); if (ab) ab.hidden = !adm; const classic = $('#adminPanelBtn'); if (classic && adm) classic.hidden = false;
   if (rdHello) paintHello();
 }
 /* ---------- empty chat: centered greeting + centered composer (ChatGPT-style) ---------- */

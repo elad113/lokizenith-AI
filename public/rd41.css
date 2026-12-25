@@ -69,7 +69,7 @@ html.rd41 .rd-hist .history .pin,html.rd41 .rd-hist .history [class*=badge],html
 .rd-model-btn .rd-mode{font-weight:500;color:var(--rd-dim);font-size:16px}
 .rd-model-btn .rd-chev{color:var(--rd-dim);font-size:10px;margin-left:2px;transition:transform .2s}
 .rd-model-btn[aria-expanded=true] .rd-chev{transform:rotate(180deg)}
-.rd-admin{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;border:1px solid var(--rd-line2);color:#fff;font:500 13.5px var(--rd-font);transition:background .15s}
+.rd-admin{all:unset;box-sizing:border-box;flex:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:7px 12px;white-space:nowrap;position:relative;z-index:2;border-radius:999px;border:1px solid var(--rd-line2);color:#fff;font:500 13.5px var(--rd-font);transition:background .15s}
 .rd-admin:hover{background:var(--rd-hover)}
 .rd-admin[hidden],.rd-guest[hidden],.rd-prof-wrap[hidden]{display:none!important}
 .rd-guest{display:flex;gap:8px}
@@ -194,7 +194,7 @@ body.rd-more-open .rd-side{transform:translateX(-100%)}
   .rd-model-btn{font-size:16px;padding:6px 8px}
   .rd-model-btn .rd-mode{font-size:15px}
   .rd-btn{height:34px;padding:0 13px;font-size:13.5px}
-  .rd-admin span{display:none}
+  .rd-admin{padding:6px 10px;font-size:12.5px}
   .rd-pop{left:10px!important;right:10px;top:56px!important;width:auto}
   .rd-grid{grid-template-columns:repeat(3,1fr);gap:10px;padding:6px 14px 30px}
   .rd-tile{border-radius:18px;padding:8px;gap:7px}
@@ -235,7 +235,7 @@ html.lz-phone .rd-top{padding:0 6px;height:52px}
 html.lz-phone .rd-model-btn{font-size:16px;padding:6px 8px}
 html.lz-phone .rd-model-btn .rd-mode{font-size:15px}
 html.lz-phone .rd-btn{height:34px;padding:0 13px;font-size:13.5px}
-html.lz-phone .rd-admin span{display:none}
+html.lz-phone .rd-admin{padding:6px 10px;font-size:12.5px}
 html.lz-phone .rd-pop{left:10px!important;right:10px;top:56px!important;width:auto}
 html.lz-phone .rd-grid{grid-template-columns:repeat(3,1fr);gap:10px;padding:6px 14px 30px}
 html.lz-phone .rd-tile{border-radius:18px;padding:8px;gap:7px}

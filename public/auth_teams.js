@@ -422,7 +422,7 @@ function openCodesModal(initialTab = 'gift'){
       </div>
       ${activeTab === 'gift' ? `
         <div class="lz-code-panel">
-          <p class="lz-code-desc">Enter a secret Gift Code to receive bonus tokens and expand your limit for this 6-hour cycle. Each Gift Code can be used <b>1 time</b> per account${redeemedCount ? ` · Redeemed so far: <b>${redeemedCount}</b>` : ''}.</p>
+          <p class="lz-code-desc">Enter a secret Gift Code to receive bonus tokens and expand your limit for this 6-hour cycle. Most Gift Codes can be used <b>1 time</b> per account (unlimited codes can be redeemed again)${redeemedCount ? ` · Redeemed so far: <b>${redeemedCount}</b>` : ''}.</p>
           <form class="lz-code-form" id="lzCodeForm">
             <input type="text" id="lzCodeInput" placeholder="Enter your secret gift code…" autocomplete="off" required>
             <button type="submit" class="btn-primary" id="lzCodeSubmit">Submit Code</button>
@@ -746,6 +746,7 @@ function updateAccount(acc){
     try { A().renderMessages(); } catch(_){}
   }
   try { syncMaintenanceOverlay(); } catch(_){}
+  try { window.dispatchEvent(new CustomEvent('lz:auth')); } catch(_){}
 }
 
 function syncAllPlanTagsInDom(acc){
@@ -866,6 +867,7 @@ function clearSessionUI(){
   if ($('#inviteTopBtn')) $('#inviteTopBtn').hidden = true;
   if ($('#lzInviteBtn')) $('#lzInviteBtn').hidden = true;
   enterGuestMode();
+  try { window.dispatchEvent(new CustomEvent('lz:auth')); } catch(_){}
   openAuthOverlay('login');
 }
 

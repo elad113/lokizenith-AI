@@ -93,6 +93,7 @@ export function manifestJson(): string {
     shortcuts: [
       { name: 'LokiCode', url: '/lokicode', icons: [{ src: '/media/icon-192.png', sizes: '192x192' }] },
       { name: 'Lokizen Sites', url: '/sites', icons: [{ src: '/media/icon-192.png', sizes: '192x192' }] },
+      { name: 'Science AI', url: '/?science=1', icons: [{ src: '/media/icon-192.png', sizes: '192x192' }] },
       { name: 'Power Hub', url: '/?power=1', icons: [{ src: '/media/icon-192.png', sizes: '192x192' }] },
       { name: 'Enterprise', url: '/?enterprise=1', icons: [{ src: '/media/icon-192.png', sizes: '192x192' }] },
     ],

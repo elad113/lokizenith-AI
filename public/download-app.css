@@ -41,3 +41,20 @@ body.lz-native-app .da-inapp{display:block}
 body.lz-native-app .da-dl-wrap{opacity:.55}
 body.lz-native-desktop .da-native-file{display:inline-flex !important}
 .da-native-file{display:none;margin-inline-start:8px}
+
+/* Get App v2 — computer + phone download buttons, standalone app */
+.da-hero{text-align:center}
+.da-icon{width:96px;height:96px;border-radius:24px;box-shadow:0 18px 50px rgba(0,255,156,.25);margin:0 auto 14px;display:block}
+.da-two{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-width:680px;margin:22px auto 0}
+.da-two .da-dl{flex-direction:column;gap:4px;padding:20px 16px;font-size:19px;border-radius:20px}
+.da-two .da-dl small{font-size:13px;font-weight:600;opacity:.75}
+.da-two .da-phone{background:linear-gradient(135deg,#00ff9c,#00c77a);color:#03140c}
+.da-two .da-computer{background:linear-gradient(135deg,#7cb8ff,#3b82f6);color:#071018}
+.da-install{margin:16px auto 0;display:block;padding:13px 22px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:#1a1a1a;color:#c8c8c8;font:700 15px Inter,system-ui,sans-serif;cursor:pointer}
+.da-install[hidden]{display:none}
+.da-note{max-width:620px;margin:14px auto 0;color:#a8a8a8}
+.da-update{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:20px 24px;border-radius:22px;border:1px solid rgba(255,255,255,.1);background:rgba(5,12,10,.72);margin:18px 0}
+.da-update h3{margin:0 0 6px}.da-update p{margin:0;color:rgba(220,240,230,.75)}
+.da-update button{padding:12px 20px;border-radius:999px;border:0;background:#4a4a4a;color:#c8c8c8;font:700 15px Inter,system-ui,sans-serif;cursor:pointer}
+.da-update button:disabled{opacity:.5}
+@media(max-width:640px){.da-two{grid-template-columns:1fr}.da-two .da-dl{padding:18px;font-size:18px}.da-icon{width:80px;height:80px}}

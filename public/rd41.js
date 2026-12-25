@@ -421,6 +421,8 @@ const TILE_ICONS = {
   'LokiLessons': TI('<path d="M3 8.5 12 4l9 4.5-9 4.5z"/><path d="M7 10.5V15c0 1.4 2.2 3 5 3s5-1.6 5-3v-4.5"/><path d="M21 8.5v5"/>'),
   'Routines': TI('<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2"/><path d="M9.5 3h5"/>'),
   'Team Chat': TI('<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h7A2.5 2.5 0 0 1 16 6.5v4a2.5 2.5 0 0 1-2.5 2.5H9l-3.5 3V13A2.5 2.5 0 0 1 4 10.5z"/><path d="M16 9h1.5A2.5 2.5 0 0 1 20 11.5v4a2.5 2.5 0 0 1-2.5 2.5V20l-3-2H12a2.5 2.5 0 0 1-2.2-1.3"/>'),
+  'Science AI': TI('<path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5z"/>'),
+  'Power Hub': TI('<path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5z"/>'),
   'Labs': TI('<path d="M9.5 3.5h5M10.5 3.5v6L5 18.5A1.5 1.5 0 0 0 6.3 20.5h11.4a1.5 1.5 0 0 0 1.3-2L13.5 9.5v-6"/><path d="M7.5 14.5h9"/>'),
   'Shared Hub': TI('<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6M8.2 13.2l7.6 3.6"/>'),
   'Community Event': TI('<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4"/><path d="M12 13v4M8.5 20h7"/>'),
@@ -455,6 +457,8 @@ function pages(){
     ]],
     ['Learn & work', [
       { ic: '🎓', name: 'LokiLessons', sub: 'Study & tests', on: click('#openLessons') },
+      { ic: '⚡', name: 'Science AI', sub: 'Electrical engineering · 20 tools', on: call(() => window.LZScience && LZScience.open()) },
+      { ic: '⚡', name: 'Power Hub', sub: '17 power tools', on: call(() => window.LZPower && LZPower.open()) },
       { ic: '⏰', name: 'Routines', sub: 'Schedule & automate', on: click('#openRoutinesNav') },
       { ic: '👥', name: 'Team Chat', sub: 'Live rooms', on: click('#openTeamChat') },
       { ic: '🌍', name: 'Shared Hub', sub: 'Shared chats & code', on: click('#openSharedHub') },
@@ -472,7 +476,7 @@ function pages(){
     ['Lokizenith', [
       { ic: '✨', name: 'Updates', sub: 'What\'s new', on: click('#openChangelog') },
       { ic: '📊', name: 'Benchmarks', sub: 'Model scores & ranking', on: call(async () => { if (!window.Changelog && window.LZ) { try { await LZ.loadScript('/changelog.js'); } catch (_) {} } if (window.Changelog?.openBenchmarks) Changelog.openBenchmarks(); else $('#openChangelog')?.click(); }) },
-      { ic: '📲', name: 'Get the App', sub: 'Windows · Android', on: click('#openDownloadApp') },
+      { ic: '📲', name: 'Get App', sub: 'Computer · Phone · Updates', on: click('#openDownloadApp') },
       { ic: '💬', name: 'Support', sub: 'Help & tickets', on: click('#openSupportBtn') }
     ]],
     ['Admin', [

@@ -1,0 +1,108 @@
+/* Science AI — הנדסת חשמל שנה ג׳ | שחור/אפור בלבד, מקסימום #c8c8c8 */
+.lz-sci-overlay{
+  position:fixed;inset:0;z-index:2147483000;background:#050505;color:#c8c8c8;
+  direction:rtl;font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+  overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+}
+.lz-sci-overlay *{box-sizing:border-box}
+.lz-sci-wrap{max-width:1180px;margin:0 auto;padding:18px 16px 48px}
+.lz-sci-head{
+  position:sticky;top:0;z-index:5;background:#050505;border-bottom:1px solid #2a2a2a;
+  padding:14px 2px 12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+}
+.lz-sci-logo{
+  width:46px;height:46px;border-radius:50%;border:1px solid #4a4a4a;background:#161616;
+  display:flex;align-items:center;justify-content:center;font-size:22px;color:#c8c8c8;flex:0 0 auto;
+}
+.lz-sci-head h1{font-size:26px;margin:0;line-height:1.15;color:#c8c8c8;font-weight:800}
+.lz-sci-head p{margin:3px 0 0;color:#9a9a9a;font-size:13.5px}
+.lz-sci-head .lz-sci-spacer{flex:1}
+.lz-sci-btn{
+  appearance:none;border:1px solid #4a4a4a;background:#1c1c1c;color:#c8c8c8;
+  border-radius:999px;padding:10px 20px;font-size:15px;font-weight:700;cursor:pointer;
+  font-family:inherit;transition:background .15s,border-color .15s;min-height:44px;
+}
+.lz-sci-btn:hover{background:#2a2a2a;border-color:#6a6a6a}
+.lz-sci-btn:active{background:#333}
+.lz-sci-btn:disabled{opacity:.45;cursor:wait}
+.lz-sci-btn-primary{background:#3a3a3a;border-color:#7a7a7a}
+.lz-sci-btn-primary:hover{background:#484848}
+.lz-sci-search{
+  width:100%;margin:16px 0 6px;background:#101010;border:1px solid #383838;color:#c8c8c8;
+  border-radius:999px;padding:13px 20px;font-size:16px;font-family:inherit;outline:none;
+}
+.lz-sci-search::placeholder{color:#7a7a7a}
+.lz-sci-search:focus{border-color:#8a8a8a}
+.lz-sci-count{color:#8a8a8a;font-size:13px;margin:8px 4px 0}
+.lz-sci-grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-top:14px;
+}
+.lz-sci-card{
+  text-align:right;background:#111;border:1px solid #2e2e2e;border-radius:20px;
+  padding:16px;cursor:pointer;color:#c8c8c8;font-family:inherit;width:100%;
+  transition:background .15s,border-color .15s,transform .15s;
+}
+.lz-sci-card:hover{background:#1a1a1a;border-color:#555;transform:translateY(-2px)}
+.lz-sci-card .lz-sci-ico{
+  width:42px;height:42px;border-radius:50%;background:#222;border:1px solid #404040;
+  display:flex;align-items:center;justify-content:center;font-size:19px;margin-bottom:10px;color:#c8c8c8;
+}
+.lz-sci-card h3{margin:0 0 5px;font-size:16.5px;color:#c8c8c8}
+.lz-sci-card p{margin:0;color:#9a9a9a;font-size:13px;line-height:1.5}
+.lz-sci-card .lz-sci-num{float:left;color:#666;font-size:12px;font-weight:700}
+.lz-sci-detail{margin-top:16px}
+.lz-sci-detail-head{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.lz-sci-detail-head h2{margin:2px 0 4px;font-size:23px;color:#c8c8c8}
+.lz-sci-detail-head p{margin:0;color:#9a9a9a;font-size:14px;line-height:1.55;max-width:760px}
+.lz-sci-panel{background:#101010;border:1px solid #2e2e2e;border-radius:20px;padding:16px;margin-bottom:14px}
+.lz-sci-panel h4{margin:0 0 12px;font-size:15px;color:#b8b8b8}
+.lz-sci-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.lz-sci-field{display:flex;flex-direction:column;gap:6px}
+.lz-sci-field-wide{grid-column:1/-1}
+.lz-sci-field label{font-size:13px;color:#a8a8a8;font-weight:600}
+.lz-sci-field input,.lz-sci-field select,.lz-sci-field textarea{
+  background:#080808;border:1px solid #3a3a3a;color:#c8c8c8;border-radius:14px;
+  padding:11px 14px;font-size:15px;font-family:inherit;outline:none;width:100%;
+}
+.lz-sci-field textarea{min-height:130px;resize:vertical;line-height:1.55;direction:rtl}
+.lz-sci-field textarea.lz-sci-code{direction:ltr;text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px;min-height:180px}
+.lz-sci-field input:focus,.lz-sci-field select:focus,.lz-sci-field textarea:focus{border-color:#8a8a8a}
+.lz-sci-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.lz-sci-canvas{
+  width:100%;height:320px;display:block;background:#080808;border:1px solid #2a2a2a;border-radius:16px;
+}
+.lz-sci-result{
+  white-space:pre-wrap;word-break:break-word;background:#080808;border:1px solid #2a2a2a;
+  border-radius:16px;padding:14px 16px;font-size:14.5px;line-height:1.75;color:#c8c8c8;
+  font-family:ui-monospace,Menlo,Consolas,monospace;margin:0;direction:rtl;text-align:right;
+}
+.lz-sci-ai-out{
+  white-space:pre-wrap;word-break:break-word;background:#141414;border:1px solid #3a3a3a;
+  border-radius:16px;padding:14px 16px;font-size:15px;line-height:1.75;color:#c8c8c8;margin-top:12px;
+  display:none;
+}
+.lz-sci-ai-out.lz-sci-show{display:block}
+.lz-sci-hint{color:#7f7f7f;font-size:12.5px;margin-top:10px;line-height:1.6}
+.lz-sci-empty{color:#8a8a8a;text-align:center;padding:36px 10px;font-size:15px}
+.lz-sci-overlay::-webkit-scrollbar{width:10px}
+.lz-sci-overlay::-webkit-scrollbar-track{background:#0a0a0a}
+.lz-sci-overlay::-webkit-scrollbar-thumb{background:#3a3a3a;border-radius:999px}
+@media (max-width:640px){
+  .lz-sci-wrap{padding:10px 10px 36px}
+  .lz-sci-head h1{font-size:21px}
+  .lz-sci-logo{width:40px;height:40px;font-size:19px}
+  .lz-sci-grid{grid-template-columns:1fr 1fr;gap:9px}
+  .lz-sci-card{padding:12px;border-radius:16px}
+  .lz-sci-card h3{font-size:14.5px}
+  .lz-sci-card p{font-size:12px}
+  .lz-sci-fields{grid-template-columns:1fr 1fr}
+  .lz-sci-field-wide{grid-column:1/-1}
+  .lz-sci-canvas{height:250px}
+  .lz-sci-btn{padding:10px 16px;font-size:14px;flex:1}
+  .lz-sci-detail-head h2{font-size:19px}
+  .lz-sci-panel{padding:12px;border-radius:16px}
+}
+@media (max-width:380px){
+  .lz-sci-grid{grid-template-columns:1fr}
+  .lz-sci-fields{grid-template-columns:1fr}
+}

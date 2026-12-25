@@ -15,7 +15,7 @@
  * Bump SW_VERSION to invalidate every cache on the next visit.
  */
 
-const SW_VERSION = 'v1-2026-12-24';
+const SW_VERSION = 'v2-2026-12-25';
 const CACHE_PREFIX = 'lokizenith-';
 const PRECACHE_CACHE = `${CACHE_PREFIX}precache-${SW_VERSION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-${SW_VERSION}`;
@@ -31,6 +31,12 @@ const PRECACHE_URLS = [
   '/enterprise.js',
   '/power-hub.css',
   '/power-hub.js',
+  '/science-ai.css',
+  '/science-ai.js',
+  '/download-app.css',
+  '/download-app.js',
+  '/media/icon-192.png',
+  '/media/icon-512.png',
 ];
 
 const STATIC_EXTENSIONS =

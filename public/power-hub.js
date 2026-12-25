@@ -170,13 +170,7 @@
   /* ---------- shell ---------- */
   function build() {
     if (root) return;
-    fab = document.createElement('button');
-    fab.id = 'lzPowerFab'; fab.type = 'button';
-    fab.setAttribute('aria-label', 'Power Hub');
-    fab.innerHTML = '<span class="lzp-dot"></span>⚡ Power';
-    fab.addEventListener('click', () => open());
-    document.body.appendChild(fab);
-
+    /* No floating Power button: Power Hub lives in More (rd41 tile). */
     root = document.createElement('div');
     root.id = 'lzPower'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true');
     root.innerHTML = '<div class="lzp-wrap"></div><div class="lzp-toast"></div>';
@@ -184,13 +178,7 @@
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && root.classList.contains('open')) close(); });
     updateFab();
   }
-  function updateFab() {
-    if (!fab) return;
-    const q = queue().length;
-    fab.classList.toggle('offline', !navigator.onLine);
-    fab.innerHTML = '<span class="lzp-dot"></span>⚡ Power' + (q ? ' · ' + q : '');
-    fab.title = !navigator.onLine ? t('אופליין', 'Offline') : (q ? q + ' ' + t('פעולות בתור', 'queued actions') : 'Power Hub');
-  }
+  function updateFab() { /* floating button removed; queue state shows inside Power Hub */ }
   window.addEventListener('online', () => { updateFab(); syncQueue().then(r => { if (r.done) toast(t('סונכרנו ' + r.done + ' פעולות מהתור', 'Synced ' + r.done + ' queued actions')); if (current && current.slug === 'offline') render(); }); });
   window.addEventListener('offline', updateFab);
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; if (current && current.slug === 'phone') render(); });

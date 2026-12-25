@@ -1,20 +1,4 @@
 /* Lokizenith Power Hub — black & white overlay, RTL/LTR, mobile + safe-area. */
-#lzPowerFab{
-  position:fixed;z-index:10065;
-  bottom:calc(18px + env(safe-area-inset-bottom,0px));
-  inset-inline-start:calc(18px + env(safe-area-inset-left,0px));
-  display:inline-flex;align-items:center;gap:7px;
-  padding:11px 18px;border-radius:999px;cursor:pointer;
-  background:#fff;color:#000;border:2px solid #000;
-  font:800 14px/1 Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
-  box-shadow:0 10px 30px rgba(0,0,0,.45);
-  transition:transform .15s,background .15s,color .15s;
-  -webkit-tap-highlight-color:transparent;touch-action:manipulation;
-}
-#lzPowerFab:hover{transform:translateY(-2px);background:#000;color:#fff;border-color:#fff}
-#lzPowerFab .lzp-dot{width:8px;height:8px;border-radius:50%;background:#000;flex:none}
-#lzPowerFab:hover .lzp-dot{background:#fff}
-#lzPowerFab.offline .lzp-dot{background:#888;box-shadow:0 0 0 2px #fff inset}
 
 #lzPower{
   position:fixed;inset:0;z-index:10070;display:none;
@@ -169,11 +153,10 @@
   #lzPower .lzp-logo{font-size:24px}
   #lzPower .lzp-btn{flex:1 1 auto}
   #lzPower .lzp-card .lzp-btn{flex:none;width:100%}
-  #lzPowerFab{padding:10px 15px;font-size:13px}
 }
 @media (max-width:380px){
   #lzPower .lzp-grid{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){
-  #lzPower *,#lzPowerFab{transition:none!important;animation-duration:.01s!important}
+  #lzPower *{transition:none!important;animation-duration:.01s!important}
 }

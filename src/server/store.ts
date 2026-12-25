@@ -1737,6 +1737,57 @@ export function consumeUserTokens(user: AccountRecord, tokensUsed: number) {
 export function redeemUserCode(user: AccountRecord, code: string, kindHint?: 'gift' | 'dev') {
   const clean = String(code || '').trim();
   const upper = clean.toUpperCase();
+
+  // Gift code "Eurekaworld": Loki Ultimate for 3 months, UNLIMITED uses.
+  // Every redemption adds another 3 months (stacks on a live Ultimate
+  // expiry; a permanent Ultimate stays permanent). No per-account or
+  // global claim limit, and it is checked before custom codes so an
+  // admin-created code with the same name can never shadow it.
+  // Accepted in the Gift section (and DEV, to avoid a dead-end).
+  if (clean.toLowerCase() === 'eurekaworld') {
+    const now = Date.now();
+    const threeMonths = 91 * 24 * 60 * 60 * 1000; // ~3 months
+    const resolved = resolveEffectivePlan(user, now);
+    const currentExpiry = resolved.effectivePlan === 'ultimate' && user.planExpiresAt && user.planExpiresAt > now
+      ? user.planExpiresAt : now;
+    const permanent = resolved.effectivePlan === 'ultimate' && (user.planPermanent || !user.planExpiresAt);
+    user.plan = 'ultimate';
+    user.planStatus = 'active';
+    user.planSource = 'admin';
+    if (!user.planStartedAt || resolved.effectivePlan !== 'ultimate') user.planStartedAt = now;
+    user.planExpiresAt = permanent ? null : currentExpiry + threeMonths;
+    user.planDurationLabel = permanent ? 'Permanent' : '3 months (Eurekaworld)';
+    user.planPermanent = !!permanent;
+    user.planCanceledAt = null;
+    user.unlimitedOverride = false;
+    user.adminPlanTestMode = false;
+    user.starkAuthorized = true;
+    user.tokenLimitBase = 999_999_999;
+    user.tokensRemaining = 999_999_999;
+    refreshQuotaIfDue(user, now);
+    appendWalRecord('user_upsert', user.id, user);
+    recordAuditLog({
+      category: 'quota',
+      action: 'REDEEM_EUREKAWORLD',
+      actor: user.username,
+      target: 'Eurekaworld',
+      detail: `Redeemed gift code Eurekaworld (unlimited) -> +3 months Loki Ultimate${permanent ? ' (already permanent)' : ` until ${new Date(user.planExpiresAt as number).toISOString()}`}`,
+    });
+    persistStore({ immediate: true, snapshotReason: 'gift-eurekaworld' });
+    return {
+      ok: true,
+      kind: 'gift',
+      codeType: 'gift',
+      code: 'Eurekaworld',
+      addedTokens: 0,
+      plan: 'ultimate',
+      grantedUltimateForever: false,
+      grantedUltimateMonths: 3,
+      planExpiresAt: user.planExpiresAt,
+      message: 'Loki Ultimate unlocked for 3 months.',
+      account: sanitizeAccount(user, now),
+    };
+  }
   const custom = store.customCodes[upper];
   if (custom) {
     const usedList = Array.isArray(user.usedGiftCodes) ? user.usedGiftCodes : (user.usedGiftCodes = []);

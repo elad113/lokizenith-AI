@@ -10,6 +10,8 @@ import { callKeyedAiChain } from './aiKeyChain.ts';
  * - Participants, reactions, chat, raise hand, screen share state,
  *   waiting room, lock, host controls (mute all / remove / admit / end),
  *   live transcript lines + AI summary, quick polls.
+ * - Host can present an uploaded image as a big tile for everyone
+ *   (like screen share); only the host can open/replace/close it.
  * Rooms are live/ephemeral (in-memory); a room disappears when empty.
  */
 
@@ -20,11 +22,16 @@ type Participant = {
   muted: boolean; camera: boolean; hand: boolean; speaking: boolean;
   sharing: boolean; joinedAt: number; waiting: boolean;
 };
+type PresentedImage = {
+  id: string; dataUrl: string; name: string;
+  by: string; byName: string; at: number;
+};
 type Room = {
   code: string; title: string; hostId: string; createdAt: number;
   locked: boolean; waitingRoom: boolean; ended: boolean;
   participants: Map<string, Participant>;
   chat: any[]; transcript: any[]; polls: any[];
+  image: PresentedImage | null;
 };
 
 const rooms = new Map<string, Room>();
@@ -54,11 +61,18 @@ function broadcast(code: string, event: string, data: any, onlyPid?: string) {
   }
 }
 
+// The presented image itself can be ~1MB of base64, so room payloads carry
+// only its metadata; the full image travels in the dedicated 'image' event,
+// in create/join responses and in the SSE hello (for late joiners).
+const imageMeta = (r: Room) => r.image
+  ? { id: r.image.id, name: r.image.name, by: r.image.by, byName: r.image.byName, at: r.image.at }
+  : null;
 const pubRoom = (r: Room) => ({
   code: fmtCode(r.code), rawCode: r.code, title: r.title, hostId: r.hostId,
   createdAt: r.createdAt, locked: r.locked, waitingRoom: r.waitingRoom, ended: r.ended,
   participants: [...r.participants.values()],
   chat: r.chat.slice(-100), transcript: r.transcript.slice(-200), polls: r.polls.slice(-5),
+  imageMeta: imageMeta(r),
 });
 
 function identity(req: express.Request, h: H) {
@@ -108,14 +122,14 @@ export function registerMeetings(app: express.Express, h: H) {
     const room: Room = {
       code, title: clean(req.body?.title, 80) || `${name}'s meeting`,
       hostId: pid, createdAt: Date.now(), locked: false, waitingRoom: false, ended: false,
-      participants: new Map(), chat: [], transcript: [], polls: [],
+      participants: new Map(), chat: [], transcript: [], polls: [], image: null,
     };
     room.participants.set(pid, {
       id: pid, name, username, host: true, muted: false, camera: true,
       hand: false, speaking: false, sharing: false, joinedAt: Date.now(), waiting: false,
     });
     rooms.set(code, room);
-    res.json({ ok: true, pid, host: true, meeting: pubRoom(room) });
+    res.json({ ok: true, pid, host: true, meeting: pubRoom(room), image: room.image });
   });
 
   app.post('/api/meetings/join', (req, res) => {
@@ -131,7 +145,7 @@ export function registerMeetings(app: express.Express, h: H) {
     };
     r.participants.set(pid, p);
     broadcast(r.code, waiting ? 'waiting' : 'participant-joined', { participant: p, meeting: pubRoom(r) });
-    res.json({ ok: true, pid, host: false, waiting, meeting: pubRoom(r) });
+    res.json({ ok: true, pid, host: false, waiting, meeting: pubRoom(r), image: waiting ? null : r.image });
   });
 
   app.post('/api/meetings/leave', (req, res) => {
@@ -142,7 +156,11 @@ export function registerMeetings(app: express.Express, h: H) {
     if (me.host && r.participants.size) {
       const next = [...r.participants.values()].filter((p) => !p.waiting)
         .sort((a, b) => a.joinedAt - b.joinedAt)[0] || [...r.participants.values()][0];
-      if (next) { next.host = true; next.waiting = false; r.hostId = next.id; }
+      if (next) {
+        next.host = true; next.waiting = false; r.hostId = next.id;
+        // The presented image stays up; the new host owns closing it.
+        if (r.image) r.image.by = next.id;
+      }
     }
     broadcast(r.code, 'participant-left', { pid: me.id, meeting: pubRoom(r) });
     cleanup(r);
@@ -192,6 +210,41 @@ export function registerMeetings(app: express.Express, h: H) {
     if (!emoji) return res.status(400).json({ ok: false });
     broadcast(x.r.code, 'reaction', { from: x.me.id, name: x.me.name, emoji, at: Date.now() });
     res.json({ ok: true });
+  });
+
+  // Host presents an uploaded image as a big tile for everyone (like a
+  // screen share). POST with {dataUrl, name} opens/replaces it,
+  // POST with {clear:true} closes it. Host only.
+  app.post('/api/meetings/image', (req, res) => {
+    const x = getMe(req, res); if (!x) return;
+    const { r, me } = x;
+    if (!me.host) return res.status(403).json({ ok: false, error: 'Host only' });
+    if (req.body?.clear) {
+      r.image = null;
+      broadcast(r.code, 'image', { image: null, byName: me.name });
+      return res.json({ ok: true, image: null });
+    }
+    const dataUrl = String(req.body?.dataUrl || '');
+    const m = /^data:image\/(png|jpe?g|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+    if (!m) return res.status(400).json({ ok: false, error: 'Invalid image' });
+    const bytes = Math.floor(m[2].length * 3 / 4);
+    if (bytes > 10 * 1024 * 1024) return res.status(413).json({ ok: false, error: 'Image too large (max 10MB)' });
+    r.image = {
+      id: crypto.randomUUID(), dataUrl,
+      name: clean(req.body?.name, 80) || 'Image',
+      by: me.id, byName: me.name, at: Date.now(),
+    };
+    broadcast(r.code, 'image', { image: r.image, byName: me.name });
+    res.json({ ok: true, image: r.image });
+  });
+
+  // Full presented image, for a client that saw only the metadata.
+  app.get('/api/meetings/image', (req, res) => {
+    const r = getRoom(req, res); if (!r) return;
+    const pid = clean(req.query?.pid, 80);
+    const me = r.participants.get(pid);
+    if (!me || me.waiting) return res.status(403).json({ ok: false });
+    res.json({ ok: true, image: r.image });
   });
 
   app.post('/api/meetings/transcript', (req, res) => {
@@ -293,7 +346,8 @@ export function registerMeetings(app: express.Express, h: H) {
     const client: Client = { res, pid };
     if (!hub.has(r.code)) hub.set(r.code, new Set());
     hub.get(r.code)!.add(client);
-    res.write(`event: hello\ndata: ${JSON.stringify({ meeting: pubRoom(r) })}\n\n`);
+    const meP = r.participants.get(pid);
+    res.write(`event: hello\ndata: ${JSON.stringify({ meeting: pubRoom(r), image: meP?.waiting ? null : r.image })}\n\n`);
     const queued = pendingSignals.get(r.code + ':' + pid) || [];
     pendingSignals.delete(r.code + ':' + pid);
     for (const sig of queued) {

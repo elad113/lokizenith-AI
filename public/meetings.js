@@ -1,7 +1,8 @@
 /* Lokizenith Meetings — Zoom-style standalone meetings screen (More -> Meetings).
    Create / join by code, WebRTC mesh video tiles, green speaking glow,
    mute/camera, participants, reactions, chat, screen share, recording,
-   live captions/transcript + AI summary, polls, waiting room, host controls. */
+   live captions/transcript + AI summary, polls, waiting room, host controls,
+   host-presented image as a big tile for everyone. */
 (function () {
   'use strict';
   if (window.LZMeetings) return;
@@ -19,7 +20,8 @@
     filter: 'none', filterStream: null, filterTimer: null,
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
     pendingJoin: null, audioCtx: null, localAnalyser: null, speakTimer: null,
-    unreadChat: 0, devices: { cam: '', mic: '', speaker: '' }
+    unreadChat: 0, devices: { cam: '', mic: '', speaker: '' },
+    image: null // host-presented image {id,dataUrl,name,by,byName,at}
   };
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -117,7 +119,7 @@
         (rec.length ? '<div class="mt-recent"><h3>Recent meetings</h3>' + rec.map(function (r) {
           return '<button type="button" class="mt-recent-row" data-code="' + esc(r.code) + '"><span>🎥 ' + esc(r.title || 'Meeting') + '</span><code>' + esc(r.code) + '</code></button>';
         }).join('') + '</div>' : '') +
-        '<div class="mt-feats"><span>🎥 Video tiles</span><span>🟢 Speaking glow</span><span>💬 Chat</span><span>😀 Reactions</span><span>🖥️ Screen share</span><span>⏺️ Record</span><span>CC Captions + AI summary</span><span>📊 Polls</span><span>✋ Raise hand</span><span>🚪 Waiting room</span></div>' +
+        '<div class="mt-feats"><span>🎥 Video tiles</span><span>🟢 Speaking glow</span><span>💬 Chat</span><span>😀 Reactions</span><span>🖥️ Screen share</span><span>🖼️ Share image</span><span>⏺️ Record</span><span>CC Captions + AI summary</span><span>📊 Polls</span><span>✋ Raise hand</span><span>🚪 Waiting room</span></div>' +
       '</div>';
     $('#mtCreate').onclick = function () {
       S.name = $('#mtName').value.trim() || 'Guest'; saveName();
@@ -206,6 +208,7 @@
   /* ---------------- room ---------------- */
   function enterMeeting(res) {
     S.pid = res.pid; S.host = !!res.host;
+    S.image = res.image || null;
     applyMeeting(res.meeting);
     S.code = res.meeting.code; S.rawCode = res.meeting.rawCode; S.title = res.meeting.title;
     saveRecent(S.code, S.title);
@@ -219,7 +222,14 @@
     var prev = S.participants;
     S.participants = new Map(m.participants.map(function (p) { return [p.id, p]; }));
     var me = S.participants.get(S.pid);
+    var wasHost = S.host;
     if (me) S.host = !!me.host;
+    // Presented image: room payloads carry metadata only.
+    if ('imageMeta' in m) {
+      if (!m.imageMeta) S.image = null;
+      else if (!S.image || S.image.id !== m.imageMeta.id) fetchPresentedImage();
+      else { S.image.by = m.imageMeta.by; S.image.byName = m.imageMeta.byName; }
+    }
     // initiate WebRTC to active participants who joined after me
     if (S.view === 'room' && me && !me.waiting) {
       S.participants.forEach(function (p) {
@@ -228,7 +238,10 @@
       });
     }
     prev.forEach(function (p, id) { if (!S.participants.has(id)) closePeer(id); });
-    if (S.view === 'room') { renderTiles(); if (S.panel === 'people') renderPanel(); paintTop(); }
+    if (S.view === 'room') {
+      renderTiles(); if (S.panel === 'people') renderPanel(); paintTop();
+      if (wasHost !== S.host) renderToolbar(); // Share image button is host-only
+    }
     if (S.view === 'waiting' && me && !me.waiting) showRoom();
   }
   function showWaiting() {
@@ -289,6 +302,7 @@
       btn('mtChat', '💬', 'Chat', S.panel === 'chat' ? 'on' : '', S.unreadChat || '') +
       btn('mtReact', '😀', 'Reactions') +
       btn('mtShare', '🖥️', S.sharing ? 'Stop share' : 'Share screen', S.sharing ? 'on' : '') +
+      (S.host ? btn('mtImage', '🖼️', S.image ? 'Close image' : 'Share image', S.image ? 'on' : '') : '') +
       btn('mtHand', '✋', S.hand ? 'Lower hand' : 'Raise hand', S.hand ? 'on' : '') +
       btn('mtRecord', '⏺️', S.recording ? 'Stop rec' : 'Record', S.recording ? 'rec' : '') +
       btn('mtCC', 'CC', S.captions ? 'Captions on' : 'Captions', S.captions ? 'on' : '') +
@@ -302,6 +316,7 @@
     $('#mtChat').onclick = function () { togglePanel('chat'); };
     $('#mtPolls').onclick = function () { togglePanel('polls'); };
     $('#mtShare').onclick = toggleShare;
+    var imgBtn = $('#mtImage'); if (imgBtn) imgBtn.onclick = togglePresentedImage;
     $('#mtHand').onclick = toggleHand;
     $('#mtRecord').onclick = toggleRecord;
     $('#mtCC').onclick = toggleCaptions;
@@ -419,6 +434,33 @@
     }
     return el;
   }
+  function imageTile(grid) {
+    var el = grid.querySelector('[data-image-tile]');
+    if (!S.image) { if (el) el.remove(); return null; }
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'mt-tile mt-image-tile'; el.setAttribute('data-image-tile', '1');
+      el.innerHTML = '<img alt="">' +
+        '<div class="mt-tile-bar"><span class="mt-tile-name"></span></div>' +
+        '<button type="button" class="mt-img-full" title="Full screen">⛶</button>' +
+        '<button type="button" class="mt-img-close" title="Close image">✕</button>';
+      el.querySelector('.mt-img-close').onclick = function () { closePresentedImage(); };
+      el.querySelector('.mt-img-full').onclick = function () {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else if (el.requestFullscreen) el.requestFullscreen();
+      };
+      el.querySelector('img').ondblclick = function () { el.classList.toggle('fill'); };
+    }
+    var img = el.querySelector('img');
+    if (img.getAttribute('data-id') !== S.image.id) {
+      img.src = S.image.dataUrl; img.setAttribute('data-id', S.image.id);
+      img.alt = S.image.name || 'Shared image';
+    }
+    el.querySelector('.mt-tile-name').textContent =
+      '🖼️ ' + (S.image.name || 'Image') + ' · Shared by ' + (S.image.byName || 'Host');
+    el.querySelector('.mt-img-close').style.display = S.host ? '' : 'none';
+    return el;
+  }
   function renderTiles() {
     var grid = $('#mtGrid'); if (!grid) return;
     var active = [...S.participants.values()].filter(function (p) { return !p.waiting; });
@@ -428,6 +470,8 @@
       return score(a) - score(b) || a.joinedAt - b.joinedAt;
     });
     var seen = new Set();
+    var imgEl = imageTile(grid);
+    if (imgEl) grid.appendChild(imgEl); // presented image first = big tile on top
     active.forEach(function (p) {
       seen.add(p.id);
       var el = tileFor(p); if (!el) return;
@@ -445,10 +489,11 @@
         (p.muted ? '🔇 ' : '') + (p.hand ? '✋ ' : '') + (p.sharing ? '🖥️' : '');
     });
     [...grid.children].forEach(function (el) {
+      if (el.hasAttribute('data-image-tile')) return;
       if (!seen.has(el.getAttribute('data-pid'))) el.remove();
     });
     var n = active.length;
-    grid.className = 'mt-grid' + (S.spotlight && n > 1 ? ' spotlight' : '') +
+    grid.className = 'mt-grid' + (S.image ? ' has-image' : (S.spotlight && n > 1 ? ' spotlight' : '')) +
       ' n' + Math.min(n, 9);
     grid.style.setProperty('--cols', n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4);
   }
@@ -623,6 +668,73 @@
     S.screenStream = null; S.sharing = false;
     if (S.pinned === S.pid) { S.pinned = null; S.spotlight = false; }
     applyLocalTracks(); replaceTracksEverywhere(); sendState(); renderToolbar(); renderTiles();
+  }
+  /* ---- host-presented image (big tile, like screen share) ---- */
+  function togglePresentedImage() {
+    if (!S.host) return toast('Host only');
+    if (S.image) return closePresentedImage();
+    var input = document.createElement('input');
+    input.type = 'file'; input.accept = 'image/*'; input.style.display = 'none';
+    document.body.appendChild(input);
+    input.onchange = async function () {
+      var file = input.files && input.files[0];
+      input.remove();
+      if (!file) return;
+      if (!/^image\//.test(file.type)) return toast('Choose an image file');
+      toast('🖼️ Uploading image…');
+      try {
+        var dataUrl = await prepareImageDataUrl(file);
+        var r = await api('/api/meetings/image', { code: S.code, pid: S.pid, dataUrl: dataUrl, name: file.name });
+        if (!r.ok) return toast(r.error || 'Image upload failed');
+        S.image = r.image; renderTiles(); renderToolbar();
+        toast('🖼️ Image shared with everyone');
+      } catch (e) { toast('Could not read that image'); }
+    };
+    input.click();
+  }
+  function prepareImageDataUrl(file) {
+    // Keep small GIFs as-is (animation); downscale everything else to
+    // max 1920px JPEG so it reaches everyone fast.
+    if (file.type === 'image/gif' && file.size <= 5 * 1024 * 1024) {
+      return new Promise(function (resolve, reject) {
+        var rd = new FileReader();
+        rd.onload = function () { resolve(rd.result); };
+        rd.onerror = reject;
+        rd.readAsDataURL(file);
+      });
+    }
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var scale = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight));
+          var canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          var ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#000'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(url);
+          resolve(canvas.toDataURL('image/jpeg', 0.88));
+        } catch (e) { URL.revokeObjectURL(url); reject(e); }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('bad image')); };
+      img.src = url;
+    });
+  }
+  async function closePresentedImage() {
+    if (!S.host) return toast('Host only');
+    var r = await api('/api/meetings/image', { code: S.code, pid: S.pid, clear: true });
+    if (!r.ok) return toast(r.error || 'Could not close image');
+    S.image = null; renderTiles(); renderToolbar();
+  }
+  function fetchPresentedImage() {
+    fetch('/api/meetings/image?code=' + encodeURIComponent(S.code) + '&pid=' + encodeURIComponent(S.pid))
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.ok) { S.image = j.image; if (S.view === 'room') { renderTiles(); renderToolbar(); } }
+      }).catch(function () {});
   }
   function toggleRecord() {
     if (S.recording) { try { S.recorder.stop(); } catch (e) {} return; }
@@ -816,7 +928,14 @@
     var es = new EventSource('/api/meetings/events?code=' + encodeURIComponent(S.code) + '&pid=' + encodeURIComponent(S.pid));
     S.es = es;
     var on = function (name, fn) { es.addEventListener(name, function (e) { try { fn(JSON.parse(e.data)); } catch (err) {} }); };
-    on('hello', function (d) { applyMeeting(d.meeting); });
+    on('hello', function (d) { if ('image' in d) S.image = d.image; applyMeeting(d.meeting); });
+    on('image', function (d) {
+      var had = !!S.image;
+      S.image = d.image || null;
+      if (S.view === 'room') { renderTiles(); renderToolbar(); }
+      if (S.image && S.image.by !== S.pid) toast('🖼️ ' + (d.byName || 'Host') + ' shared an image');
+      else if (!S.image && had && !S.host) toast('🖼️ Image closed');
+    });
     on('meeting', function (d) { applyMeeting(d.meeting); });
     on('participant-joined', function (d) {
       applyMeeting(d.meeting); toast(d.participant.name + ' joined');
@@ -865,7 +984,7 @@
     stopShareSilent(); stopFilter();
     if (S.localStream) { S.localStream.getTracks().forEach(function (t) { t.stop(); }); S.localStream = null; }
     S.localAnalyser = null; S.pid = ''; S.meeting = null; S.participants = new Map();
-    S.panel = null; S.pinned = null; S.spotlight = false; S.hand = false; S.speaking = false;
+    S.panel = null; S.pinned = null; S.spotlight = false; S.hand = false; S.speaking = false; S.image = null;
     if (!silent) toast('You left the meeting');
     showHome();
   }

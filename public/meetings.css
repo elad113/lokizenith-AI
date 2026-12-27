@@ -81,6 +81,16 @@ body.mt-open{overflow:hidden}
 .mt-tile-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mt-pin{position:absolute;top:10px;inset-inline-end:10px;background:rgba(0,0,0,.55);border:1px solid #444;color:#fff;border-radius:50%;width:34px;height:34px;cursor:pointer;opacity:0;transition:opacity .15s}
 .mt-tile:hover .mt-pin,.mt-tile.pinned .mt-pin{opacity:1}
+/* host-presented image: big tile on top, participants below */
+.mt-grid.has-image{align-content:start;overflow-y:auto}
+.mt-grid.has-image .mt-image-tile{grid-column:1/-1;aspect-ratio:auto;height:min(58vh,640px);min-height:42vh;background:#000;border-color:#2f5d3a}
+.mt-image-tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.mt-image-tile.fill img{object-fit:cover}
+.mt-img-close,.mt-img-full{position:absolute;top:10px;background:rgba(0,0,0,.62);border:1px solid #444;color:#fff;border-radius:50%;width:38px;height:38px;cursor:pointer;font-size:16px;z-index:3}
+.mt-img-close{inset-inline-end:10px}
+.mt-img-close:hover{background:#c0392b;border-color:#c0392b}
+.mt-img-full{inset-inline-end:56px}
+.mt-img-full:hover{background:rgba(0,0,0,.85)}
 .mt-caption{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);background:rgba(0,0,0,.78);color:#fff;border-radius:12px;padding:9px 18px;font-size:17px;max-width:88%;text-align:center;z-index:4}
 
 /* toolbar */
@@ -172,6 +182,7 @@ body.mt-open{overflow:hidden}
   .mt-tool{min-width:58px;padding:8px 9px}
   .mt-tool small{font-size:10px}
   .mt-caption{font-size:15px;bottom:14px}
+  .mt-grid.has-image .mt-image-tile{height:46vh;min-height:34vh}
 }
 @media (prefers-reduced-motion:reduce){
   .mt-fly,.mt-wait-ic,.mt-panel{animation-duration:.01s}

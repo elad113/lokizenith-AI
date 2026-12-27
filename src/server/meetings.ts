@@ -18,7 +18,7 @@ import { callKeyedAiChain } from './aiKeyChain.ts';
 type H = { getAuthUser: (r: express.Request) => any };
 
 type Participant = {
-  id: string; name: string; username: string; host: boolean;
+  id: string; name: string; username: string; host: boolean; cohost: boolean;
   muted: boolean; camera: boolean; hand: boolean; speaking: boolean;
   sharing: boolean; joinedAt: number; waiting: boolean;
 };
@@ -29,9 +29,11 @@ type PresentedImage = {
 type Room = {
   code: string; title: string; hostId: string; createdAt: number;
   locked: boolean; waitingRoom: boolean; ended: boolean;
+  announcement: string; chatMuted: boolean; allowShare: boolean; allowReactions: boolean;
+  spotlightId: string | null; timerEndsAt: number | null; timerLabel: string;
   participants: Map<string, Participant>;
   chat: any[]; transcript: any[]; polls: any[];
-  image: PresentedImage | null;
+  image: PresentedImage | null; board: any[]; notes: string;
 };
 
 const rooms = new Map<string, Room>();
@@ -70,9 +72,12 @@ const imageMeta = (r: Room) => r.image
 const pubRoom = (r: Room) => ({
   code: fmtCode(r.code), rawCode: r.code, title: r.title, hostId: r.hostId,
   createdAt: r.createdAt, locked: r.locked, waitingRoom: r.waitingRoom, ended: r.ended,
+  announcement: r.announcement, chatMuted: r.chatMuted, allowShare: r.allowShare,
+  allowReactions: r.allowReactions, spotlightId: r.spotlightId,
+  timerEndsAt: r.timerEndsAt, timerLabel: r.timerLabel,
   participants: [...r.participants.values()],
   chat: r.chat.slice(-100), transcript: r.transcript.slice(-200), polls: r.polls.slice(-5),
-  imageMeta: imageMeta(r),
+  imageMeta: imageMeta(r), board: r.board.slice(-400), notes: r.notes,
 });
 
 function identity(req: express.Request, h: H) {
@@ -122,10 +127,12 @@ export function registerMeetings(app: express.Express, h: H) {
     const room: Room = {
       code, title: clean(req.body?.title, 80) || `${name}'s meeting`,
       hostId: pid, createdAt: Date.now(), locked: false, waitingRoom: false, ended: false,
-      participants: new Map(), chat: [], transcript: [], polls: [], image: null,
+      announcement: '', chatMuted: false, allowShare: true, allowReactions: true,
+      spotlightId: null, timerEndsAt: null, timerLabel: '',
+      participants: new Map(), chat: [], transcript: [], polls: [], image: null, board: [], notes: '',
     };
     room.participants.set(pid, {
-      id: pid, name, username, host: true, muted: false, camera: true,
+      id: pid, name, username, host: true, cohost: false, cohost: false, muted: false, camera: true,
       hand: false, speaking: false, sharing: false, joinedAt: Date.now(), waiting: false,
     });
     rooms.set(code, room);
@@ -140,7 +147,7 @@ export function registerMeetings(app: express.Express, h: H) {
     const pid = crypto.randomUUID();
     const waiting = r.waitingRoom;
     const p: Participant = {
-      id: pid, name, username, host: false, muted: false, camera: true,
+      id: pid, name, username, host: false, cohost: false, muted: false, camera: true,
       hand: false, speaking: false, sharing: false, joinedAt: Date.now(), waiting,
     };
     r.participants.set(pid, p);
@@ -157,7 +164,7 @@ export function registerMeetings(app: express.Express, h: H) {
       const next = [...r.participants.values()].filter((p) => !p.waiting)
         .sort((a, b) => a.joinedAt - b.joinedAt)[0] || [...r.participants.values()][0];
       if (next) {
-        next.host = true; next.waiting = false; r.hostId = next.id;
+        next.host = true; next.cohost = false; next.waiting = false; r.hostId = next.id;
         // The presented image stays up; the new host owns closing it.
         if (r.image) r.image.by = next.id;
       }
@@ -173,6 +180,7 @@ export function registerMeetings(app: express.Express, h: H) {
     for (const k of ['muted', 'camera', 'hand', 'speaking', 'sharing'] as const) {
       if (typeof req.body?.[k] === 'boolean') (me as any)[k] = req.body[k];
     }
+    if (me.sharing && !r.allowShare && !me.host && !me.cohost) me.sharing = false;
     broadcast(r.code, 'participant-state', { participant: me });
     res.json({ ok: true });
   });
@@ -196,6 +204,7 @@ export function registerMeetings(app: express.Express, h: H) {
   app.post('/api/meetings/chat', (req, res) => {
     const x = getMe(req, res); if (!x) return;
     if (x.me.waiting) return res.status(403).json({ ok: false, error: 'Waiting room' });
+    if (x.r.chatMuted && !x.me.host && !x.me.cohost) return res.status(403).json({ ok: false, error: 'Chat is muted by the host' });
     const text = cleanText(req.body?.text, 2000);
     if (!text) return res.status(400).json({ ok: false });
     const msg = { id: crypto.randomUUID(), from: x.me.id, name: x.me.name, text, at: Date.now() };
@@ -206,8 +215,9 @@ export function registerMeetings(app: express.Express, h: H) {
 
   app.post('/api/meetings/reaction', (req, res) => {
     const x = getMe(req, res); if (!x) return;
-    const emoji = clean(req.body?.emoji, 8);
-    if (!emoji) return res.status(400).json({ ok: false });
+    if (!x.r.allowReactions && !x.me.host && !x.me.cohost) return res.status(403).json({ ok: false, error: 'Reactions are off' });
+    const emoji = clean(req.body?.emoji, 10);
+    if (!['like','clap','heart','laugh','party','think','eyes','hands'].includes(emoji)) return res.status(400).json({ ok: false });
     broadcast(x.r.code, 'reaction', { from: x.me.id, name: x.me.name, emoji, at: Date.now() });
     res.json({ ok: true });
   });
@@ -218,7 +228,7 @@ export function registerMeetings(app: express.Express, h: H) {
   app.post('/api/meetings/image', (req, res) => {
     const x = getMe(req, res); if (!x) return;
     const { r, me } = x;
-    if (!me.host) return res.status(403).json({ ok: false, error: 'Host only' });
+    if (!me.host && !me.cohost) return res.status(403).json({ ok: false, error: 'Host only' });
     if (req.body?.clear) {
       r.image = null;
       broadcast(r.code, 'image', { image: null, byName: me.name });
@@ -286,10 +296,13 @@ export function registerMeetings(app: express.Express, h: H) {
   app.post('/api/meetings/host', (req, res) => {
     const x = getMe(req, res); if (!x) return;
     const { r, me } = x;
-    if (!me.host) return res.status(403).json({ ok: false, error: 'Host only' });
-    const action = clean(req.body?.action, 30);
+    const isMod = me.host || me.cohost;
+    if (!isMod) return res.status(403).json({ ok: false, error: 'Host only' });
+    const action = clean(req.body?.action, 40);
     const targetId = clean(req.body?.target, 80);
     const target = r.participants.get(targetId);
+    const hostOnly = ['end', 'make-host', 'cohost', 'uncohost'];
+    if (hostOnly.includes(action) && !me.host) return res.status(403).json({ ok: false, error: 'Only the host can do that' });
     if (action === 'lock') r.locked = true;
     else if (action === 'unlock') r.locked = false;
     else if (action === 'waiting-on') r.waitingRoom = true;
@@ -300,7 +313,50 @@ export function registerMeetings(app: express.Express, h: H) {
     else if (action === 'admit-all') { for (const p of r.participants.values()) p.waiting = false; }
     else if (action === 'mute-all') { for (const p of r.participants.values()) if (p.id !== me.id) p.muted = true; }
     else if (action === 'mute' && target) target.muted = true;
-    else if (action === 'remove' && target && target.id !== me.id) {
+    else if (action === 'ask-unmute' && target) broadcast(r.code, 'host-request', { kind: 'ask-unmute', by: me.name }, target.id);
+    else if (action === 'ask-camera' && target) broadcast(r.code, 'host-request', { kind: 'ask-camera', by: me.name }, target.id);
+    else if (action === 'camera-off' && target) { target.camera = false; broadcast(r.code, 'host-request', { kind: 'camera-off', by: me.name }, target.id); }
+    else if (action === 'stop-share' && target) { target.sharing = false; broadcast(r.code, 'host-request', { kind: 'stop-share', by: me.name }, target.id); }
+    else if (action === 'lower-hand' && target) target.hand = false;
+    else if (action === 'lower-all-hands') { for (const p of r.participants.values()) p.hand = false; }
+    else if (action === 'spotlight' && target) r.spotlightId = target.id;
+    else if (action === 'spotlight-clear') r.spotlightId = null;
+    else if (action === 'cohost' && target && !target.host) target.cohost = true;
+    else if (action === 'uncohost' && target) target.cohost = false;
+    else if (action === 'make-host' && target && target.id !== me.id) {
+      me.host = false; me.cohost = true;
+      target.host = true; target.cohost = false; target.waiting = false; r.hostId = target.id;
+      if (r.image) r.image.by = target.id;
+      broadcast(r.code, 'host-request', { kind: 'made-host', by: me.name }, target.id);
+    }
+    else if (action === 'rename') { const t = clean(req.body?.title, 80); if (!t) return res.status(400).json({ ok: false }); r.title = t; }
+    else if (action === 'announce') r.announcement = cleanText(req.body?.text, 300);
+    else if (action === 'clear-announce') r.announcement = '';
+    else if (action === 'chat-mute') r.chatMuted = true;
+    else if (action === 'chat-unmute') r.chatMuted = false;
+    else if (action === 'clear-chat') r.chat = [];
+    else if (action === 'share-on') r.allowShare = true;
+    else if (action === 'share-off') {
+      r.allowShare = false;
+      for (const p of r.participants.values()) if (!p.host && !p.cohost && p.sharing) {
+        p.sharing = false; broadcast(r.code, 'host-request', { kind: 'stop-share', by: me.name }, p.id);
+      }
+    }
+    else if (action === 'reactions-on') r.allowReactions = true;
+    else if (action === 'reactions-off') r.allowReactions = false;
+    else if (action === 'timer') {
+      const mins = Math.min(180, Math.max(0.1, Number(req.body?.minutes) || 5));
+      r.timerEndsAt = Date.now() + mins * 60000;
+      r.timerLabel = clean(req.body?.label, 60) || 'Timer';
+    }
+    else if (action === 'timer-clear') { r.timerEndsAt = null; r.timerLabel = ''; }
+    else if (action === 'close-poll') {
+      const poll = r.polls.find((p) => p.id === targetId);
+      if (!poll) return res.status(404).json({ ok: false });
+      poll.closed = true; broadcast(r.code, 'poll', { poll });
+    }
+    else if (action === 'remove' && target && target.id !== me.id && !target.host) {
+      if (r.spotlightId === target.id) r.spotlightId = null;
       r.participants.delete(target.id);
       broadcast(r.code, 'removed', { pid: target.id }, target.id);
     } else if (action === 'end') {
@@ -313,6 +369,24 @@ export function registerMeetings(app: express.Express, h: H) {
     res.json({ ok: true, meeting: pubRoom(r) });
   });
 
+  app.post('/api/meetings/board', (req, res) => {
+    const got = getMe(req, res); if (!got) return;
+    const { r, me } = got;
+    if (req.body?.clear) { if (!me.host && !me.cohost) return res.status(403).json({ ok: false, error: 'Host only' }); r.board = []; broadcast(r.code, 'board', { clear: true, from: me.id }); return res.json({ ok: true }); }
+    const stroke = req.body?.stroke;
+    if (!stroke || !Array.isArray(stroke.points) || stroke.points.length > 400) return res.status(400).json({ ok: false });
+    const cleanStroke = { color: clean(stroke.color, 20) || '#22c55e', size: Math.min(24, Math.max(1, Number(stroke.size) || 4)),
+      points: stroke.points.slice(0, 400).map((pt: any) => [Math.min(1, Math.max(0, Number(pt?.[0]) || 0)), Math.min(1, Math.max(0, Number(pt?.[1]) || 0))]) };
+    r.board.push(cleanStroke); if (r.board.length > 400) r.board.splice(0, r.board.length - 400);
+    broadcast(r.code, 'board', { stroke: cleanStroke, from: me.id });
+    res.json({ ok: true });
+  });
+  app.post('/api/meetings/notes', (req, res) => {
+    const got = getMe(req, res); if (!got) return;
+    got.r.notes = cleanText(req.body?.notes, 20000);
+    broadcast(got.r.code, 'notes', { notes: got.r.notes, from: got.me.id, name: got.me.name });
+    res.json({ ok: true });
+  });
   app.post('/api/meetings/summary', async (req, res) => {
     const x = getMe(req, res); if (!x) return;
     const lines = x.r.transcript.map((l) => `${l.name}: ${l.text}`).join('\n').slice(-12000);

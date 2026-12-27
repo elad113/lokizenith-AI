@@ -460,7 +460,7 @@ function pages(){
     ]],
     ['Learn & work', [
       { ic: '🎓', name: 'LokiLessons', sub: 'Study & tests', on: click('#openLessons') },
-      { ic: '🎥', name: 'Meetings', sub: 'Video meetings · Zoom-style', on: call(() => window.LZMeetings && LZMeetings.open()) },
+      { name: 'Meetings', sub: 'Video meetings · Zoom-style', on: call(() => window.LZMeetings && LZMeetings.open()) },
       { ic: '⚡', name: 'Science AI', sub: 'Electrical engineering · 20 tools', on: call(() => window.LZScience && LZScience.open()) },
       { ic: '⚡', name: 'Power Hub', sub: '17 power tools', on: call(() => window.LZPower && LZPower.open()) },
       { ic: '⏰', name: 'Routines', sub: 'Schedule & automate', on: click('#openRoutinesNav') },

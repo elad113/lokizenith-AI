@@ -217,6 +217,7 @@ import { registerApiKeyRoutes } from './src/server/apiKeys.ts';
 import { registerFileAnalysisRoutes } from './src/server/fileAnalysis.ts';
 import { registerEnterprise } from './src/server/enterprise.ts';
 import { registerPowerHub } from './src/server/powerHub.ts';
+import { registerMeetings } from './src/server/meetings.ts';
 import { registerAccountSecurityRoutes, acceptLegalOnRegister, applyLegalAcceptance, attachRegisterEmail, enhanceSanitizedAccount, sendPendingEmailConfirmation, LEGAL_VERSION } from './src/server/accountSecurity.ts';
 import { registerBrowseRoutes, browseOpen, browseContextFromMessages } from './src/server/browse.ts';
 import { registerSiteGeneratorRoutes } from './src/server/siteGenerator.ts';
@@ -297,6 +298,21 @@ async function startServer() {
     },
   });
   const json25 = jsonBody('25mb');
+  // Standalone Lokizenith app (file:// origin "null") may call chat/update APIs.
+  // No credentials are allowed cross-origin; guest limits still apply server-side.
+  app.use((req, res, next) => {
+    const origin = String(req.headers.origin || '');
+    const p = String(req.path || '');
+    if (origin === 'null' && (p === '/api/chat/stream' || p === '/api/chat' ||
+        p === '/api/app-version' || p === '/api/vision/stream')) {
+      res.setHeader('Access-Control-Allow-Origin', 'null');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Vary', 'Origin');
+      if (req.method === 'OPTIONS') return res.status(204).end();
+    }
+    next();
+  });
   // Enterprise attachments up to 50MB arrive base64-encoded (~67MB JSON).
   const jsonEnterprise = jsonBody('75mb');
   app.use((req, res, next) =>
@@ -2193,6 +2209,7 @@ How you work:
   registerBatch1126(app, { getAuthUser });
   registerEnterprise(app, { getAuthUser });
   registerPowerHub(app, { getAuthUser });
+  registerMeetings(app, { getAuthUser });
   registerLokiBot(app, req => getUserByToken(String(req.headers['x-lz-token'] || '')));
   registerSandbox(app, { getUser: getAuthUser, tierOf: tierOfUser, subjectOf: subjectOfReq }); // BUI-19 AI computer
   registerBui11(app, { getAuthUser });

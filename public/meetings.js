@@ -21,7 +21,10 @@
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
     pendingJoin: null, audioCtx: null, localAnalyser: null, speakTimer: null,
     unreadChat: 0, devices: { cam: '', mic: '', speaker: '' },
-    image: null, quality:'hd', mediaError:'', viewMode:'gallery', board:[], notes:'', statsTimer:null, cohost:false, lastSpotlight:undefined
+    image: null, quality:'hd', mediaError:'', viewMode:'gallery', board:[], notes:'', statsTimer:null, cohost:false, lastSpotlight:undefined,
+    layoutObserver:null, layoutKey:'', layoutQueued:false,
+    keepWorker:null, keepTick:0, wakeLock:null, hiddenAt:0, bgToastShown:false,
+    filterSuspended:false, recognitionActive:false, autoPip:true
   };
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -42,6 +45,150 @@
   function fmtTime(ms) {
     var s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
     return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+  }
+
+  /* ---- background keep-alive ----
+     Camera/mic must keep sending when another window covers the site or the
+     tab goes to the background. The tracks themselves are never stopped or
+     disabled on blur/hidden; what browsers DO throttle/pause is timers,
+     canvas filters, AudioContext, SpeechRecognition and <video> playback.
+     So: remote audio plays through dedicated <audio> elements (a paused or
+     occluded tile video can never silence anyone), a Web Worker heartbeat
+     (not throttled like page timers) drives speaking detection + revival,
+     the canvas filter is bypassed to the raw camera while hidden, and a
+     wake lock + MediaSession + optional auto PiP keep the meeting alive.
+     Closing the tab still ends the meeting — no web page can prevent that. */
+  function currentVideoStream() {
+    if (S.sharing && S.screenStream) return S.screenStream;
+    if (S.filterStream && !S.filterSuspended) return S.filterStream;
+    return S.localStream;
+  }
+  function playAllMedia() {
+    document.querySelectorAll('#lzMeetings video, #lzMeetings audio').forEach(function (v) {
+      if (v.srcObject && v.paused) v.play().catch(function () {});
+    });
+    if (S.audioCtx && S.audioCtx.state === 'suspended') S.audioCtx.resume().catch(function () {});
+  }
+  function ensureRemoteAudio(pid, stream) {
+    var box = $('#mtAudio'); if (!box || !stream) return null;
+    var a = box.querySelector('[data-audio-pid="' + pid + '"]');
+    if (!a) {
+      a = document.createElement('audio');
+      a.autoplay = true; a.playsInline = true;
+      a.setAttribute('data-audio-pid', pid);
+      box.appendChild(a);
+    }
+    if (a.srcObject !== stream) a.srcObject = stream;
+    a.muted = false; a.volume = 1;
+    if (S.devices.speaker && a.setSinkId) a.setSinkId(S.devices.speaker).catch(function () {});
+    if (a.paused) a.play().catch(function () {});
+    return a;
+  }
+  function dropRemoteAudio(pid) {
+    var a = document.querySelector('[data-audio-pid="' + pid + '"]');
+    if (a) { try { a.pause(); } catch (e) {} a.srcObject = null; a.remove(); }
+  }
+  function keepAliveTick() {
+    if (S.view !== 'room' && S.view !== 'prejoin') return;
+    applyLocalTracks(); // re-assert enabled state; never disabled by hiding
+    playAllMedia();
+    if (S.captions && !S.recognitionActive && S.recognition) {
+      try { S.recognition.start(); } catch (e) {}
+    }
+    if (S.view === 'room' && S.es && S.es.readyState === 2) connectEvents();
+    // sender encodings must stay active even if the browser idled them
+    S.peers.forEach(function (peer) {
+      peer.pc.getSenders().forEach(function (sender) {
+        if (!sender.track) return;
+        try {
+          var params = sender.getParameters();
+          if (params.encodings && params.encodings[0] && params.encodings[0].active === false) {
+            params.encodings[0].active = true;
+            sender.setParameters(params).catch(function () {});
+          }
+        } catch (e) {}
+      });
+    });
+  }
+  function startKeepWorker() {
+    if (S.keepWorker) return;
+    try {
+      var src = 'setInterval(function(){postMessage(1)},250)';
+      S.keepWorker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+      S.keepWorker.onmessage = function () {
+        if (S.view !== 'room') return;
+        checkSpeaking();
+        if (++S.keepTick % 4 === 0) keepAliveTick(); // ~1s revival pass
+      };
+    } catch (e) { S.keepWorker = null; } // CSP etc.: page timers still run
+  }
+  function stopKeepWorker() {
+    if (S.keepWorker) { try { S.keepWorker.terminate(); } catch (e) {} S.keepWorker = null; }
+  }
+  function requestWakeLock() {
+    try {
+      if (navigator.wakeLock && document.visibilityState === 'visible' && !S.wakeLock) {
+        navigator.wakeLock.request('screen').then(function (lock) {
+          S.wakeLock = lock;
+          lock.addEventListener('release', function () { S.wakeLock = null; });
+        }).catch(function () {});
+      }
+    } catch (e) {}
+  }
+  function releaseWakeLock() {
+    if (S.wakeLock) { try { S.wakeLock.release(); } catch (e) {} S.wakeLock = null; }
+  }
+  function pipVideo() {
+    return $('.mt-tile.pinned video') || $('.mt-tile.sharing video') ||
+      document.querySelector('.mt-tile:not(.me) video') || $('#mtGrid video');
+  }
+  function enterPip() {
+    var v = pipVideo();
+    if (v && document.pictureInPictureEnabled && !document.pictureInPictureElement) {
+      return v.requestPictureInPicture().catch(function () {});
+    }
+    return Promise.resolve();
+  }
+  function setupMediaSession() {
+    try {
+      if (!navigator.mediaSession) return;
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: S.title || 'Lokizenith Meeting', artist: 'Lokizenith Meetings'
+      });
+      navigator.mediaSession.playbackState = 'playing';
+      // Chrome auto-PiP for video conferencing: browser calls this when the
+      // user switches away, if they allowed it in site settings.
+      navigator.mediaSession.setActionHandler('enterpictureinpicture', function () {
+        if (S.autoPip && S.view === 'room') enterPip();
+      });
+    } catch (e) {}
+  }
+  function onHidden() {
+    if (S.view !== 'room') return;
+    S.hiddenAt = Date.now();
+    // Canvas filter frames freeze under timer throttling: send raw camera.
+    if (S.filterStream && !S.filterSuspended) {
+      S.filterSuspended = true; replaceTracksEverywhere(); attachLocal();
+    }
+    keepAliveTick();
+    if (S.autoPip) enterPip(); // may reject without auto-PiP permission: fine
+  }
+  function onVisible() {
+    if (S.view !== 'room' && S.view !== 'prejoin') return;
+    var awayMs = S.hiddenAt ? Date.now() - S.hiddenAt : 0;
+    S.hiddenAt = 0;
+    if (S.filterSuspended) {
+      S.filterSuspended = false;
+      if (S.filter !== 'none' && S.localStream && !S.sharing) { stopFilter(); startFilter(); }
+      replaceTracksEverywhere();
+    }
+    keepAliveTick();
+    requestWakeLock();
+    layoutGrid(true);
+    if (awayMs > 15000 && !S.bgToastShown && S.view === 'room') {
+      S.bgToastShown = true;
+      toast('Camera & mic kept running while you were away');
+    }
   }
 
 
@@ -136,13 +283,29 @@
       else if (k === 's') toggleShare(); else if (k === 'h') toggleHand();
       else if (k === 'c') togglePanel('chat');
     });
+    // Window covered / tab in background: keep camera+mic sending.
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') onHidden(); else onVisible();
+    });
+    window.addEventListener('blur', function () { if (S.view === 'room') keepAliveTick(); });
+    window.addEventListener('focus', function () { onVisible(); });
+    window.addEventListener('pageshow', function () { onVisible(); });
+    window.addEventListener('online', function () {
+      if (S.view === 'room' && S.es && S.es.readyState === 2) connectEvents();
+      keepAliveTick();
+    });
+    window.addEventListener('resize', function () { layoutGrid(true); });
+    window.addEventListener('orientationchange', function () {
+      setTimeout(function () { layoutGrid(true); }, 250);
+    });
   }
   function open(code) {
     build();
     S.open = true;
     $('#lzMeetings').hidden = false;
     document.body.classList.add('mt-open');
-    try { S.name = localStorage.getItem('lz.meetName') || ''; S.quality=localStorage.getItem('lz.meetQuality')||'hd'; } catch (e) {}
+    try { S.name = localStorage.getItem('lz.meetName') || ''; S.quality=localStorage.getItem('lz.meetQuality')||'hd';
+      S.autoPip = localStorage.getItem('lz.meetAutoPip') !== '0'; } catch (e) {}
     fetch('/api/meetings/ice').then(function (r) { return r.json(); })
       .then(function (j) { if (j && j.iceServers) S.iceServers = j.iceServers; }).catch(function () {});
     if (code) { S.pendingJoin = code; showPrejoin('join', code); }
@@ -242,14 +405,28 @@
       var v=S.localStream.getVideoTracks()[0];
       if(v){v.enabled=S.camera;v.contentHint='motion';
         v.onended=function(){if(S.view==='room'||S.view==='prejoin'){toast('Camera disconnected — reconnecting…');ensureMedia(true).then(function(){attachLocal();replaceTracksEverywhere();paintPrejoin();});}};
+        // OS/browser muted the track itself (covered window, device switch):
+        // revive it instead of silently sending black frames.
+        v.onmute=function(){setTimeout(function(){
+          if(S.view!=='room'&&S.view!=='prejoin')return;
+          if(v.readyState==='live'&&v.muted&&S.camera){
+            ensureMedia(true).then(function(){attachLocal();replaceTracksEverywhere();paintPrejoin();});
+          }
+        },1200);};
       }
-      var a=S.localStream.getAudioTracks()[0];if(a)a.enabled=!S.muted;
+      var a=S.localStream.getAudioTracks()[0];
+      if(a){a.enabled=!S.muted;a.contentHint='speech';
+        a.onmute=function(){setTimeout(function(){
+          if(S.view==='room'&&a.readyState==='live'&&a.muted&&!S.muted)keepAliveTick();
+        },1200);};
+      }
     }
     return S.localStream;
   }
   function tuneSender(sender,kind){
     try{
       var params=sender.getParameters();if(!params.encodings||!params.encodings.length)params.encodings=[{}];
+      params.encodings[0].active=true;
       var peers=Math.max(1,S.peers.size);
       if(kind==='video'){
         params.encodings[0].maxBitrate=S.sharing?6000000:(peers<=2?4500000:peers<=4?2500000:1200000);
@@ -384,6 +561,7 @@
         (S.recording ? '<span class="mt-rec"><i class="mt-rec-dot"></i>REC</span>' : '')
       : '';
     var cc = $('#mtCopyCode'); if (cc) cc.onclick = copyInvite;
+    setupMediaSession();
   }
   function paintBanner() {
     var b = $('#mtBanner'); if (!b) return;
@@ -398,6 +576,8 @@
     if (m.locked) parts.push(icon('lock') + 'Locked');
     b.innerHTML = parts.join('<span class="mt-banner-sep">·</span>');
     b.hidden = !parts.length;
+    var stage = b.closest('.mt-stage');
+    if (stage) stage.classList.toggle('has-banner', !!parts.length);
   }
   function copyInvite() {
     var link = location.origin + '/?meet=' + encodeURIComponent(S.code);
@@ -406,15 +586,22 @@
     else toast(text);
   }
   function showRoom() {
-    S.view = 'room'; S.startedAt = Date.now();
+    S.view = 'room'; S.startedAt = Date.now(); S.bgToastShown = false; S.layoutKey = '';
     $('#mtMain').innerHTML =
       '<div class="mt-room">' +
         '<div class="mt-stage"><div class="mt-banner" id="mtBanner" hidden></div><div class="mt-grid" id="mtGrid"></div>' +
-          '<div class="mt-caption" id="mtCaption" hidden></div></div>' +
+          '<div class="mt-caption" id="mtCaption" hidden></div><div id="mtAudio" aria-hidden="true"></div></div>' +
         '<aside class="mt-panel" id="mtPanel" hidden></aside>' +
       '</div>' +
       '<nav class="mt-toolbar" id="mtToolbar"></nav>';
     paintTop(); paintBanner(); renderTiles(); renderToolbar(); startSpeakingLoop(); startStatsLoop();
+    startKeepWorker(); requestWakeLock(); setupMediaSession(); keepAliveTick();
+    if (S.layoutObserver) S.layoutObserver.disconnect();
+    if (window.ResizeObserver) {
+      S.layoutObserver = new ResizeObserver(function () { layoutGrid(true); });
+      var stageEl = $('.mt-stage'); if (stageEl) S.layoutObserver.observe(stageEl);
+    }
+    layoutGrid(true);
     clearInterval(S.timer);
     S.timer = setInterval(function () {
       var t = $('#mtTimer'); if (t) t.textContent = fmtTime(Date.now() - S.startedAt);
@@ -520,6 +707,8 @@
       '<div class="mt-menu-sec">View</div>' +
       item('view', 'grid', S.spotlight ? 'Gallery view' : 'Speaker view', 'How tiles are arranged') +
       item('pip', 'pip', 'Picture in picture', 'Float video over other apps') +
+      item('autopip', 'pip', 'Background floating video: ' + (S.autoPip ? 'On' : 'Off'),
+        'Camera & mic keep running when you switch window/tab') +
       item('fullscreen', 'fullscreen', 'Full screen', '') +
       '<div class="mt-menu-sec">My video & audio</div>' +
       item('settings', 'settings', 'Settings', 'Camera, mic, quality — like Zoom') +
@@ -543,8 +732,14 @@
         else if (a === 'view') { S.viewMode = S.spotlight ? 'gallery' : 'speaker'; S.spotlight = !S.spotlight; renderTiles(); renderToolbar(); }
         else if (a === 'fullscreen') { var el = $('#lzMeetings'); if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen(); }
         else if (a === 'pip') {
-          var v = $('.mt-tile.pinned video') || $('#mtGrid video');
-          if (v && document.pictureInPictureEnabled) { try { await v.requestPictureInPicture(); } catch (e) { toast('PiP not available'); } }
+          if (document.pictureInPictureElement) document.exitPictureInPicture().catch(function () {});
+          else { await enterPip(); if (!document.pictureInPictureElement) toast('PiP not available'); }
+        }
+        else if (a === 'autopip') {
+          S.autoPip = !S.autoPip;
+          try { localStorage.setItem('lz.meetAutoPip', S.autoPip ? '1' : '0'); } catch (e) {}
+          toast(S.autoPip ? 'Floating video on — camera & mic keep running in background'
+                           : 'Floating video off — camera & mic still keep running in background');
         }
         else if (a === 'settings') togglePanel('settings', true);
         else if (a === 'filter') cycleFilter();
@@ -586,6 +781,11 @@
       '<label>Captions language<select id="mtSetLang">' +
       '<option value="he-IL"' + (S.captionLang === 'he-IL' ? ' selected' : '') + '>עברית</option>' +
       '<option value="en-US"' + (S.captionLang === 'en-US' ? ' selected' : '') + '>English</option></select></label></div>' +
+      '<div class="mt-set-sec"><h4>' + icon('pip') + 'Background</h4>' +
+      '<p class="mt-muted mt-small">Camera & mic keep running when another window covers the site or the tab is in the background. Closing the tab ends the meeting.</p>' +
+      '<label>Floating video when switching away<select id="mtSetAutoPip">' +
+      '<option value="1"' + (S.autoPip ? ' selected' : '') + '>On</option>' +
+      '<option value="0"' + (!S.autoPip ? ' selected' : '') + '>Off</option></select></label></div>' +
       '<div class="mt-set-sec"><h4>' + icon('keyboard') + 'Shortcuts</h4><p class="mt-muted mt-small">M mute · V camera · S share · H hand · C chat · Esc close menu</p></div>' +
       '<button type="button" class="mt-btn mt-btn-primary mt-btn-big" id="mtSetApply">Apply</button>';
     var meter = setInterval(function () {
@@ -602,7 +802,9 @@
       S.devices.cam = $('#mtSetCam').value; S.devices.mic = $('#mtSetMic').value;
       S.devices.speaker = $('#mtSetSpeaker').value; S.captionLang = $('#mtSetLang').value;
       S.quality = $('#mtSetQuality').value;
-      try { localStorage.setItem('lz.meetQuality', S.quality); } catch (e) {}
+      var ap = $('#mtSetAutoPip'); if (ap) S.autoPip = ap.value === '1';
+      try { localStorage.setItem('lz.meetQuality', S.quality);
+            localStorage.setItem('lz.meetAutoPip', S.autoPip ? '1' : '0'); } catch (e) {}
       var f = $('#mtSetFilter').value;
       await ensureMedia(true); attachLocal(); replaceTracksEverywhere();
       if (f !== S.filter) { S.filter = f; stopFilter(); if (f !== 'none') startFilter(); replaceTracksEverywhere(); }
@@ -622,7 +824,9 @@
     if (!el) {
       el = document.createElement('div');
       el.className = 'mt-tile'; el.setAttribute('data-pid', p.id);
-      el.innerHTML = '<video autoplay playsinline' + (p.id === S.pid ? ' muted' : '') + '></video>' +
+      // Tile videos are always muted: remote audio plays via dedicated
+      // <audio> elements so a paused/occluded tile can never silence anyone.
+      el.innerHTML = '<video autoplay playsinline muted></video>' +
         '<div class="mt-avatar"><span>' + esc(initials(p.name)) + '</span></div>' +
         '<div class="mt-tile-bar"><span class="mt-tile-name"></span><span class="mt-tile-icons"></span></div>' +
          '<span class="mt-qual" hidden></span><button type="button" class="mt-pin" title="Pin">' + icon('pin') + '</button>';
@@ -695,16 +899,113 @@
     });
     var n = active.length;
     grid.className = 'mt-grid' + (S.image ? ' has-image' : (S.spotlight && n > 1 ? ' spotlight' : '')) +
-      ' n' + Math.min(n, 9);
-    grid.style.setProperty('--cols', n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4);
+      ' n' + Math.min(n, 9) + (n > 9 ? ' dense' : '') + (n > 16 ? ' very-dense' : '');
+    layoutGrid(false);
+  }
+  /* ---- tile layout: size/position from participant count + stage size ----
+     Every tile gets an explicit pixel size that fits inside the stage, so
+     tiles can never overlap or overflow — whatever the count (1..50),
+     panel open/closed, phone portrait or desktop. Gallery picks the
+     cols×rows that gives the biggest 16:9 tiles; an incomplete last row
+     is centered. Spotlight / presented image: one big tile + a centered
+     filmstrip of the rest below it. */
+  function setTileSize(el, w, h) {
+    el.style.width = Math.max(40, Math.floor(w)) + 'px';
+    el.style.height = Math.max(24, Math.floor(h)) + 'px';
+    el.style.marginLeft = ''; el.style.marginRight = '';
+    el.style.setProperty('--th', Math.max(24, Math.floor(h)) + 'px');
+  }
+  function layoutGrid(force) {
+    var grid = $('#mtGrid'); if (!grid) return;
+    var tiles = [...grid.children];
+    if (!tiles.length) return;
+    var rect = grid.getBoundingClientRect();
+    var W = Math.floor(rect.width), H = Math.floor(rect.height);
+    if (W < 40 || H < 40) {
+      if (!S.layoutQueued) {
+        S.layoutQueued = true;
+        requestAnimationFrame(function () { S.layoutQueued = false; layoutGrid(true); });
+      }
+      return;
+    }
+    var gap = parseFloat(getComputedStyle(grid).columnGap) || 12;
+    var mainMode = !!S.image || (S.spotlight && tiles.length > 1);
+    var key = [W, H, gap, mainMode ? 'main' : 'gallery',
+      tiles.map(function (t) { return t.getAttribute('data-pid') || 'img'; }).join(',')].join('|');
+    if (!force && key === S.layoutKey) return;
+    S.layoutKey = key;
+    if (!mainMode) {
+      var n = tiles.length, best = null;
+      for (var cols = 1; cols <= n; cols++) {
+        var rows = Math.ceil(n / cols);
+        var cellW = (W - gap * (cols - 1)) / cols;
+        var cellH = (H - gap * (rows - 1)) / rows;
+        if (cellW <= 0 || cellH <= 0) continue;
+        // Tile aspect follows the cell, clamped: 16:9..5:4 on landscape
+        // stages (desktop), down to 4:5 portrait only on portrait stages
+        // (phones, so 4 people = 2x2, not one tall column).
+        var minAspect = W < H ? 0.8 : 1.25;
+        var aspect = Math.min(16 / 9, Math.max(minAspect, cellW / cellH));
+        var tw = Math.min(cellW, cellH * aspect);
+        var th = tw / aspect;
+        if (th > cellH) { th = cellH; tw = th * aspect; }
+        // biggest tiles win; penalties for empty cells, off-16:9 aspect,
+        // and lopsided arrangements (4 on a phone = 2x2, not a 1x4 column)
+        var score = tw * th * (1 - 0.08 * Math.abs(Math.log(aspect / (16 / 9))))
+                  / (1 + 0.22 * Math.abs(Math.log(cols / rows)))
+                  - (cols * rows - n) * tw * th * 0.04;
+        if (!best || score > best.score) best = { cols: cols, rows: rows, tw: tw, th: th, score: score };
+      }
+      if (!best) return;
+      grid.dataset.cols = best.cols; grid.dataset.rows = best.rows;
+      tiles.forEach(function (el) { setTileSize(el, best.tw, best.th); });
+      return;
+    }
+    // spotlight / presented image
+    var main = tiles[0], rest = tiles.slice(1);
+    grid.dataset.cols = 1; grid.dataset.rows = rest.length ? 2 : 1;
+    if (!rest.length) {
+      if (S.image) setTileSize(main, W, H);
+      else { var mw0 = Math.min(W, H * 16 / 9); setTileSize(main, mw0, mw0 * 9 / 16); }
+      return;
+    }
+    // Fewest strip rows that keep strip tiles readable.
+    var minStrip = W < 600 ? 84 : 132, stripRows = 3, stripCols = 0, stripTw = 0;
+    for (var r = 1; r <= 3; r++) {
+      var c = Math.ceil(rest.length / r);
+      var b = H * (r === 1 ? 0.22 : r === 2 ? 0.34 : 0.44);
+      var tw = Math.min((W - gap * (c - 1)) / c, ((b - gap * (r - 1)) / r) * 16 / 9);
+      stripRows = r; stripCols = c; stripTw = tw;
+      if (tw >= minStrip) break;
+    }
+    var stripTh = stripTw * 9 / 16;
+    var mainAvailH = H - (stripRows * stripTh + gap * (stripRows - 1)) - gap;
+    var mainW, mainH;
+    if (S.image) { mainW = W; mainH = mainAvailH; }
+    else {
+      var mainAspect = W < H ? 0.9 : 16 / 9; // portrait stage: taller main tile
+      mainW = Math.min(W, mainAvailH * mainAspect);
+      mainH = mainW / mainAspect;
+      // portrait stage: main tile is width-limited, give leftover to strip
+      var leftover = H - mainH - gap;
+      var stripTw2 = Math.min((W - gap * (stripCols - 1)) / stripCols,
+                              ((leftover - gap * (stripRows - 1)) / stripRows) * 16 / 9);
+      if (stripTw2 > stripTw) { stripTw = stripTw2; stripTh = stripTw * 9 / 16; }
+    }
+    setTileSize(main, mainW, mainH);
+    // Force the filmstrip onto its own row(s) below the main tile.
+    var side = Math.max(0, (W - mainW) / 2);
+    main.style.marginLeft = side + 'px'; main.style.marginRight = side + 'px';
+    rest.forEach(function (el) { setTileSize(el, stripTw, stripTh); });
   }
   function attachLocal() {
     var grid = $('#mtGrid'); if (!grid) return;
     var el = grid.querySelector('[data-pid="' + S.pid + '"]'); if (!el) return;
     var v = el.querySelector('video');
-    var stream = S.sharing && S.screenStream ? S.screenStream : (S.filterStream || S.localStream);
+    var stream = currentVideoStream();
     if (stream && v.srcObject !== stream) v.srcObject = stream;
     v.muted = true;
+    if (v.paused) v.play().catch(function () {});
   }
   function attachRemote(pid) {
     var grid = $('#mtGrid'); if (!grid) return;
@@ -712,8 +1013,9 @@
     var peer = S.peers.get(pid); if (!peer || !peer.stream) return;
     var v = el.querySelector('video');
     if (v.srcObject !== peer.stream) v.srcObject = peer.stream;
-    v.muted = false;
-    if (S.devices.speaker && v.setSinkId) v.setSinkId(S.devices.speaker).catch(function () {});
+    v.muted = true; // audio via dedicated element: survives occluded/paused video
+    ensureRemoteAudio(pid, peer.stream);
+    if (v.paused) v.play().catch(function () {});
   }
 
   /* ---------------- WebRTC mesh ---------------- */
@@ -722,7 +1024,7 @@
     var pc = new RTCPeerConnection({ iceServers: S.iceServers });
     var peer = { pc: pc, stream: null, pendingIce: [], analyser: null, makingOffer: false };
     S.peers.set(pid, peer);
-    var stream = S.sharing && S.screenStream ? S.screenStream : (S.filterStream || S.localStream);
+    var stream = currentVideoStream();
     if (stream) stream.getTracks().forEach(function (t) { tuneSender(pc.addTrack(t, stream),t.kind); });
     else if (S.localStream) S.localStream.getTracks().forEach(function (t) { tuneSender(pc.addTrack(t, S.localStream),t.kind); });
     // preferCodecs disabled: broke ICE/negotiation in test
@@ -782,12 +1084,13 @@
     } catch (e) { console.warn('[meetings] signal', data && data.type, e && e.message); }
   }
   function closePeer(pid) {
+    dropRemoteAudio(pid);
     var peer = S.peers.get(pid); if (!peer) return;
     try { peer.pc.close(); } catch (e) {}
     S.peers.delete(pid);
   }
   function replaceTracksEverywhere() {
-    var stream = S.sharing && S.screenStream ? S.screenStream : (S.filterStream || S.localStream);
+    var stream = currentVideoStream();
     if (!stream) return;
     var vt = stream.getVideoTracks()[0], at = (S.localStream || stream).getAudioTracks()[0];
     S.peers.forEach(function (peer) {
@@ -822,25 +1125,33 @@
     var peer = S.peers.get(pid); if (!peer || peer.analyser) return;
     if (stream.getAudioTracks().length) peer.analyser = analyserFor(stream);
   }
+  var lastSpeakCheck = 0;
+  function checkSpeaking() {
+    if (S.view !== 'room') return;
+    var now = Date.now();
+    if (now - lastSpeakCheck < 110) return; // worker + page timer both call
+    lastSpeakCheck = now;
+    if (S.audioCtx && S.audioCtx.state === 'suspended') S.audioCtx.resume().catch(function () {});
+    var speaking = !S.muted && level(S.localAnalyser) > 0.045;
+    if (speaking !== S.speaking) {
+      S.speaking = speaking;
+      var me = S.participants.get(S.pid); if (me) me.speaking = speaking;
+      renderTiles(); sendState();
+    }
+    S.peers.forEach(function (peer, pid) {
+      var p = S.participants.get(pid); if (!p) return;
+      var sp = !p.muted && level(peer.analyser) > 0.045;
+      if (sp !== p.speaking) { p.speaking = sp; renderTiles(); }
+    });
+  }
   function startSpeakingLoop() {
     clearInterval(S.speakTimer);
     if (S.localStream && S.localStream.getAudioTracks().length && !S.localAnalyser) {
       S.localAnalyser = analyserFor(S.localStream);
     }
-    S.speakTimer = setInterval(function () {
-      if (S.view !== 'room') return;
-      var speaking = !S.muted && level(S.localAnalyser) > 0.045;
-      if (speaking !== S.speaking) {
-        S.speaking = speaking;
-        var me = S.participants.get(S.pid); if (me) me.speaking = speaking;
-        renderTiles(); sendState();
-      }
-      S.peers.forEach(function (peer, pid) {
-        var p = S.participants.get(pid); if (!p) return;
-        var sp = !p.muted && level(peer.analyser) > 0.045;
-        if (sp !== p.speaking) { p.speaking = sp; renderTiles(); }
-      });
-    }, 140);
+    // Page timer for foreground; the keep-alive worker also calls
+    // checkSpeaking() so the glow/state keep updating in the background.
+    S.speakTimer = setInterval(checkSpeaking, 140);
   }
 
   /* ---------------- controls ---------------- */
@@ -964,7 +1275,7 @@
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return toast('Captions need Chrome speech recognition');
     if (S.captions) {
-      S.captions = false;
+      S.captions = false; S.recognitionActive = false;
       try { S.recognition.stop(); } catch (e) {}
       var cap = $('#mtCaption'); if (cap) cap.hidden = true;
       renderToolbar(); return;
@@ -982,8 +1293,12 @@
       if (cap) { cap.hidden = false; cap.textContent = S.name + ': ' + (final || interim); }
       if (final.trim()) api('/api/meetings/transcript', { code: S.code, pid: S.pid, text: final.trim() });
     };
-    rec.onend = function () { if (S.captions) { try { rec.start(); } catch (e) {} } };
-    rec.onerror = function () {};
+    rec.onstart = function () { S.recognitionActive = true; };
+    rec.onend = function () {
+      S.recognitionActive = false;
+      if (S.captions) { try { rec.start(); } catch (e) {} }
+    };
+    rec.onerror = function () { S.recognitionActive = false; };
     S.recognition = rec;
     try { rec.start(); } catch (e) {}
     renderToolbar(); toast('CC Captions on (' + S.captionLang + ')');
@@ -1020,6 +1335,7 @@
     S.panel = (S.panel === name && !force) ? null : name;
     if (name === 'chat') S.unreadChat = 0;
     renderPanel(); renderToolbar();
+    requestAnimationFrame(function () { layoutGrid(true); });
   }
   function startStatsLoop(){
     clearInterval(S.statsTimer);
@@ -1344,8 +1660,16 @@
     if (!skipApi && S.pid) api('/api/meetings/leave', { code: S.code, pid: S.pid });
     if (S.es) { S.es.close(); S.es = null; }
     [...S.peers.keys()].forEach(closePeer);
+    document.querySelectorAll('[data-audio-pid]').forEach(function (a) {
+      try { a.pause(); } catch (e) {} a.srcObject = null; a.remove();
+    });
+    stopKeepWorker(); releaseWakeLock();
+    if (S.layoutObserver) { S.layoutObserver.disconnect(); S.layoutObserver = null; }
+    if (document.pictureInPictureElement) document.exitPictureInPicture().catch(function () {});
+    try { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'none'; } catch (e) {}
+    S.filterSuspended = false; S.hiddenAt = 0;
     clearInterval(S.timer); clearInterval(S.speakTimer);
-    if (S.captions) { S.captions = false; try { S.recognition.stop(); } catch (e) {} }
+    if (S.captions) { S.captions = false; S.recognitionActive = false; try { S.recognition.stop(); } catch (e) {} }
     if (S.recording) { try { S.recorder.stop(); } catch (e) {} }
     stopShareSilent(); stopFilter();
     if (S.localStream) { S.localStream.getTracks().forEach(function (t) { t.stop(); }); S.localStream = null; }

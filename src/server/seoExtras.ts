@@ -206,7 +206,10 @@ export function registerStaticCompression(app: express.Express, roots: string[])
         res.setHeader('Vary', 'Accept-Encoding');
         res.setHeader('ETag', etag);
         res.setHeader('Last-Modified', st.mtime.toUTCString());
-        res.setHeader('Cache-Control', dec.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate');
+        // Versioned (?v=…) and hashed (/assets/) URLs change whenever the file changes,
+        // so browsers can keep them for a year instead of revalidating on every visit.
+        const versioned = dec.startsWith('/assets/') || /[?&]v=[^&]+/.test(String(req.originalUrl || ''));
+        res.setHeader('Cache-Control', versioned ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate');
         if (req.headers['if-none-match'] === etag) { res.status(304).end(); return; }
         res.setHeader('Content-Type', ctype);
         const raw = fs.readFileSync(file);

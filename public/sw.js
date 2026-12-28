@@ -15,7 +15,7 @@
  * Bump SW_VERSION to invalidate every cache on the next visit.
  */
 
-const SW_VERSION = 'v2-2026-12-25';
+const SW_VERSION = 'v3-2026-12-28';
 const CACHE_PREFIX = 'lokizenith-';
 const PRECACHE_CACHE = `${CACHE_PREFIX}precache-${SW_VERSION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-${SW_VERSION}`;
@@ -24,17 +24,12 @@ const CURRENT_CACHES = [PRECACHE_CACHE, RUNTIME_CACHE, STATE_CACHE];
 
 const OFFLINE_URL = '/offline.html';
 
+// Only the offline shell is precached. Feature bundles (Enterprise, Power
+// Hub, Science AI, Meetings, Admin) load lazily on first use and are then
+// runtime-cached; precaching them taxed every first visit.
 const PRECACHE_URLS = [
   '/',
   OFFLINE_URL,
-  '/enterprise.css',
-  '/enterprise.js',
-  '/power-hub.css',
-  '/power-hub.js',
-  '/science-ai.css',
-  '/science-ai.js',
-  '/download-app.css',
-  '/download-app.js',
   '/media/icon-192.png',
   '/media/icon-512.png',
 ];
@@ -165,6 +160,13 @@ async function handleNavigation(event) {
 async function handleStaticAsset(event) {
   const { request } = event;
   const cached = await caches.match(request, { ignoreSearch: true });
+
+  // Versioned (?v=...) and hashed (/assets/) URLs are immutable: serve from
+  // cache with no background revalidation request at all.
+  const url = new URL(request.url);
+  if (cached && (url.searchParams.has('v') || url.pathname.startsWith('/assets/'))) {
+    return cached;
+  }
 
   const network = fetch(request)
     .then((response) => {

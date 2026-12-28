@@ -13,7 +13,7 @@ const ICON = {
   space: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2.5h6.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>',
   images: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-8 9"/></svg>',
   lokibot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="12" rx="6"/><path d="M12 8V4M9 4h6"/><circle cx="9" cy="13.5" r=".6" fill="currentColor"/><circle cx="15" cy="13.5" r=".6" fill="currentColor"/><path d="M9.5 16.5c1.6 1.2 3.4 1.2 5 0"/></svg>',
-  lock: '🔒'
+  lock: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/><path d="M12 15v2"/></svg>'
 };
 
 /* ---------------- model / thinking / length state ---------------- */
@@ -438,7 +438,7 @@ const TILE_ICONS = {
   'Settings': TI('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   'Updates': TI('<path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/><path d="m6 6 2 2M16 16l2 2M6 18l2-2M16 8l2-2"/><circle cx="12" cy="12" r="2.5"/>'),
   'Benchmarks': TI('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
-  'Get the App': TI('<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/><path d="M12 7v6M9.5 10.5 12 13l2.5-2.5"/>'),
+  'Get App': TI('<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/><path d="M12 7v6M9.5 10.5 12 13l2.5-2.5"/>'),
   'Support': TI('<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.1-2.4 3.6"/><path d="M12 17h.01"/>'),
   'Admin Panel': TI('<path d="M12 3 4.5 6v6c0 4.5 3.2 7.8 7.5 9 4.3-1.2 7.5-4.5 7.5-9V6z"/><path d="m9 12 2 2 4-4"/>'),
   'Reset Usages': TI('<path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5"/><path d="M20 4v4.5h-4.5"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.5"/><path d="M4 20v-4.5h4.5"/>')
@@ -450,42 +450,42 @@ function pages(){
   const P = [
     ['Create', [
       { name: 'LokiBot', sub: 'Personal bots & groups', on: call(() => import('/lokibot.js').then(m => m.open())) },
-      { ic: '⌨️', name: 'LokiCode', sub: 'Code environments', on: call(() => setSurface('code')) },
-      { ic: '🌐', name: 'Lokizen Sites', sub: 'Build & publish websites', on: click('#openSites') },
-      { ic: '🧊', name: 'Model Generator', sub: '3D models · GLB / OBJ / PNG', on: call(() => window.dispatchEvent(new CustomEvent('rd41:open', { detail: 'model3d' }))) },
-      { ic: '🖼️', name: 'Images', sub: 'Your gallery', on: call(() => window.dispatchEvent(new CustomEvent('rd41:open', { detail: 'images' }))) },
-      { ic: '🗂️', name: 'Space', sub: 'Files & images', on: call(() => window.dispatchEvent(new CustomEvent('rd41:open', { detail: 'space' }))) },
-      { ic: '🧪', name: 'Labs', sub: 'Research, builders & tools', on: call(() => window.dispatchEvent(new CustomEvent('rd41:open', { detail: 'labs' }))) },
-      { ic: '🧩', name: 'Skills', sub: 'Custom skills', on: call(() => window.LZSkills ? LZSkills.open() : $('#skillsBtn')?.click()) }
+      { name: 'LokiCode', sub: 'Code environments', on: call(() => setSurface('code')) },
+      { name: 'Lokizen Sites', sub: 'Build & publish websites', on: click('#openSites') },
+      { name: 'Model Generator', sub: '3D models · GLB / OBJ / PNG', on: call(() => window.dispatchEvent(new CustomEvent('rd41:open', { detail: 'model3d' }))) },
+      { name: 'Images', sub: 'Your gallery', on: call(() => window.dispatchEvent(new CustomEvent('rd41:open', { detail: 'images' }))) },
+      { name: 'Space', sub: 'Files & images', on: call(() => window.dispatchEvent(new CustomEvent('rd41:open', { detail: 'space' }))) },
+      { name: 'Labs', sub: 'Research, builders & tools', on: call(() => window.dispatchEvent(new CustomEvent('rd41:open', { detail: 'labs' }))) },
+      { name: 'Skills', sub: 'Custom skills', on: call(() => window.LZSkills ? LZSkills.open() : $('#skillsBtn')?.click()) }
     ]],
     ['Learn & work', [
-      { ic: '🎓', name: 'LokiLessons', sub: 'Study & tests', on: click('#openLessons') },
+      { name: 'LokiLessons', sub: 'Study & tests', on: click('#openLessons') },
       { name: 'Meetings', sub: 'Video meetings · Zoom-style', on: call(() => window.LZMeetings && LZMeetings.open()) },
-      { ic: '⚡', name: 'Science AI', sub: 'Electrical engineering · 20 tools', on: call(() => window.LZScience && LZScience.open()) },
-      { ic: '⚡', name: 'Power Hub', sub: '17 power tools', on: call(() => window.LZPower && LZPower.open()) },
-      { ic: '⏰', name: 'Routines', sub: 'Schedule & automate', on: click('#openRoutinesNav') },
-      { ic: '👥', name: 'Team Chat', sub: 'Live rooms', on: click('#openTeamChat') },
-      { ic: '🌍', name: 'Shared Hub', sub: 'Shared chats & code', on: click('#openSharedHub') },
-      { ic: '🏆', name: 'Community Event', sub: 'Live event', on: click('#communityEventTopBtn'), show: () => { const e = $('#communityEventTopBtn'); return e && !e.hidden; } },
-      { ic: '⚡', name: 'Quick Commands', sub: 'Command palette', on: click('#cmdPaletteBtn') }
+      { name: 'Science AI', sub: 'Electrical engineering · 20 tools', on: call(() => window.LZScience && LZScience.open()) },
+      { name: 'Power Hub', sub: '17 power tools', on: call(() => window.LZPower && LZPower.open()) },
+      { name: 'Routines', sub: 'Schedule & automate', on: click('#openRoutinesNav') },
+      { name: 'Team Chat', sub: 'Live rooms', on: click('#openTeamChat') },
+      { name: 'Shared Hub', sub: 'Shared chats & code', on: click('#openSharedHub') },
+      { name: 'Community Event', sub: 'Live event', on: click('#communityEventTopBtn'), show: () => { const e = $('#communityEventTopBtn'); return e && !e.hidden; } },
+      { name: 'Quick Commands', sub: 'Command palette', on: click('#cmdPaletteBtn') }
     ]],
     ['Account', [
-      { ic: '💎', name: 'Plans', sub: 'Upgrade & benchmarks', on: click('#benchesBtn') },
-      { ic: '🎁', name: 'Invite friends', sub: '+25k tokens', on: click('#lzInviteBtn'), show: () => !!user() },
-      { ic: '🎟️', name: 'Redeem code', sub: 'Gift codes', on: click('#lzOpenGiftBtn') },
-      { ic: '🛠️', name: 'Developers', sub: 'API keys & DEV', on: click('#lzOpenDevBtn') },
-      { ic: '🔔', name: 'Notifications', sub: 'Inbox', on: click('#notifBtn'), show: () => !!user() },
-      { ic: '⚙️', name: 'Settings', sub: 'Personalization', on: click('#openSettings') }
+      { name: 'Plans', sub: 'Upgrade & benchmarks', on: click('#benchesBtn') },
+      { name: 'Invite friends', sub: '+25k tokens', on: click('#lzInviteBtn'), show: () => !!user() },
+      { name: 'Redeem code', sub: 'Gift codes', on: click('#lzOpenGiftBtn') },
+      { name: 'Developers', sub: 'API keys & DEV', on: click('#lzOpenDevBtn') },
+      { name: 'Notifications', sub: 'Inbox', on: click('#notifBtn'), show: () => !!user() },
+      { name: 'Settings', sub: 'Personalization', on: click('#openSettings') }
     ]],
     ['Lokizenith', [
-      { ic: '✨', name: 'Updates', sub: 'What\'s new', on: click('#openChangelog') },
-      { ic: '📊', name: 'Benchmarks', sub: 'Model scores & ranking', on: call(async () => { if (!window.Changelog && window.LZ) { try { await LZ.loadScript('/changelog.js'); } catch (_) {} } if (window.Changelog?.openBenchmarks) Changelog.openBenchmarks(); else $('#openChangelog')?.click(); }) },
-      { ic: '📲', name: 'Get App', sub: 'Computer · Phone · Updates', on: click('#openDownloadApp') },
-      { ic: '💬', name: 'Support', sub: 'Help & tickets', on: click('#openSupportBtn') }
+      { name: 'Updates', sub: 'What\'s new', on: click('#openChangelog') },
+      { name: 'Benchmarks', sub: 'Model scores & ranking', on: call(async () => { if (!window.Changelog && window.LZ) { try { await LZ.loadScript('/changelog.js'); } catch (_) {} } if (window.Changelog?.openBenchmarks) Changelog.openBenchmarks(); else $('#openChangelog')?.click(); }) },
+      { name: 'Get App', sub: 'Computer · Phone · Updates', on: click('#openDownloadApp') },
+      { name: 'Support', sub: 'Help & tickets', on: click('#openSupportBtn') }
     ]],
     ['Admin', [
-      { ic: '🛡️', name: 'Admin Panel', sub: 'Analytics, users, tools', on: click('#adminPanelBtn'), show: isAdmin },
-      { ic: '♻️', name: 'Reset Usages', sub: 'All or specific users', on: click('#adminResetAllBtn'), show: isAdmin }
+      { name: 'Admin Panel', sub: 'Analytics, users, tools', on: click('#adminPanelBtn'), show: isAdmin },
+      { name: 'Reset Usages', sub: 'All or specific users', on: click('#adminResetAllBtn'), show: isAdmin }
     ]]
   ];
   return P.map(([sec, items]) => [sec, items.filter(i => !i.show || i.show())]).filter(([, items]) => items.length);

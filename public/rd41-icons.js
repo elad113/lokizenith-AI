@@ -138,7 +138,47 @@ const P = {
   ticket:'<path d="M3.5 8.5V6h17v2.5a2 2 0 0 0 0 4V18h-17v-5.5a2 2 0 0 0 0-4z"/><path d="M14 6v12"/>',
   magnet:'<path d="M5 4.5v7a7 7 0 0 0 14 0v-7h-4v7a3 3 0 0 1-6 0v-7z"/><path d="M5 8h4M15 8h4"/>',
   bug:'<rect x="7.5" y="8" width="9" height="12" rx="4.5"/><path d="M9 8a3 3 0 0 1 6 0M3.5 13h4M16.5 13h4M5 8.5l2.5 2M19 8.5l-2.5 2M5 18.5 7.5 16M19 18.5 16.5 16"/>',
-  chess:'<path d="M8 20.5h8M9 17.5h6l-1-6h-4zM10 11.5 8.5 7h7L14 11.5M12 3.5V7M10.5 5h3"/>'
+  chess:'<path d="M8 20.5h8M9 17.5h6l-1-6h-4zM10 11.5 8.5 7h7L14 11.5M12 3.5V7M10.5 5h3"/>',
+  cards:'<rect x="3" y="7" width="13" height="14" rx="2"/><path d="M7 7V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-2"/><path d="M7 12h5M7 15.5h5"/>',
+  door:'<path d="M5 21V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v17"/><path d="M3 21h18"/><path d="M13 12h.01"/>',
+  lifebuoy:'<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="m6 6 3.5 3.5M18 6l-3.5 3.5M6 18l3.5-3.5M18 18l-3.5-3.5"/>',
+  belloff:'<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/><path d="M4 4l16 16"/>',
+  thread:'<circle cx="7" cy="7" r="3.5"/><path d="M7 10.5V17a4 4 0 0 0 4 4h7"/><path d="M15 18l3 3-3 3"/>',
+  mirror:'<rect x="6" y="3.5" width="12" height="15" rx="6"/><path d="M12 18.5V21M9 21h6M9.5 8l3 3M9.5 12l5-5"/>',
+  stairs:'<path d="M3 20h4.5v-4H12v-4h4.5V8H21"/>',
+  tag:'<path d="M3.5 12.5v-9h9l8 8-9 9z"/><circle cx="8" cy="8" r="1.4"/>',
+  offline:'<path d="M5 10a10 10 0 0 1 14 0M8 13.5a6 6 0 0 1 8 0"/><path d="M12 17.5h.01M4 4l16 16"/>',
+  currency:'<path d="M4 7h13l-3-3M20 17H7l3 3"/>',
+  fullscreen:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  recycle:'<path d="M7 19a5 5 0 0 1-4.5-7L6 6.5M17 5a5 5 0 0 1 4.5 7L18 17.5"/><path d="M6 3v3.5h3.5M18 21v-3.5h-3.5"/>',
+  asterisk:'<path d="M12 3.5v17M4.5 7.5l15 9M19.5 7.5l-15 9"/>',
+  a11y:'<circle cx="13" cy="4.5" r="1.8"/><path d="M13 8v5h5l2.5 5M13 10.5H8.5M13 13l-2.5 4.5a4.5 4.5 0 1 0 6 3"/>',
+  fox:'<path d="M5 4l4 3h6l4-3-1 7a6 6 0 0 1-12 0z"/><path d="M9 13.5h.01M15 13.5h.01M12 17v.01"/>',
+  duck:'<path d="M4 15c3 3 9 3.5 13 .5l3.5-1-2-2.5A5 5 0 0 0 13 7.5c.5-2-1-4-3-4-1.5 0-2.5 1-2.5 2.5L5 8l2.5 1.5C6 11 4.5 12.5 4 15z"/><path d="M9.5 7h.01"/>',
+  apple:'<path d="M12 8c-1-2.5.5-4.5 3-5 0 2.5-1.2 4.2-3 5z"/><path d="M12 8.5C10 6.5 5.5 7 4.8 11c-.6 3.8 2.7 9.5 5.2 9.5 1 0 1.2-.5 2-.5s1 .5 2 .5c2.5 0 5.8-5.7 5.2-9.5C18.5 7 14 6.5 12 8.5z"/>',
+  shoe:'<path d="M3 16.5V8l4 2.5L12 8l9 4.5v4z"/><path d="M3 20h18"/>',
+  dumbbell:'<path d="M7 8v8M4.5 10v4M17 8v8M19.5 10v4M7 12h10"/>',
+  tooth:'<path d="M7.5 4C5 4 3.5 6 4 8.5c.4 2 1 3 1.3 5 .2 2 .5 6.5 2 6.5 1.3 0 1.2-3.5 2.2-5 .5-.8 1-1.2 2.5-1.2s2 .4 2.5 1.2c1 1.5.9 5 2.2 5 1.5 0 1.8-4.5 2-6.5.3-2 .9-3 1.3-5C20.5 6 19 4 16.5 4c-1.8 0-2.6 1-4.5 1S9.3 4 7.5 4z"/>',
+  paw:'<circle cx="6" cy="10" r="1.8"/><circle cx="10" cy="6.5" r="1.9"/><circle cx="14.5" cy="6.5" r="1.9"/><circle cx="18" cy="10" r="1.8"/><path d="M12 12c3 0 5.5 2.4 5.5 5 0 1.8-1.4 3-3.2 3-1 0-1.4-.4-2.3-.4s-1.3.4-2.3.4C7.9 20 6.5 18.8 6.5 17c0-2.6 2.5-5 5.5-5z"/>',
+  sofa:'<path d="M6 11V8a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v3"/><path d="M4 13a2 2 0 0 1 4 0v1h8v-1a2 2 0 0 1 4 0v4H4z"/><path d="M6 20v-3M18 20v-3"/>',
+  cupcake:'<path d="M6 12h12l-1.5 8h-9z"/><path d="M5 12a3.5 3.5 0 0 1 3-5.5A4.5 4.5 0 0 1 12 4a4.5 4.5 0 0 1 4 2.5A3.5 3.5 0 0 1 19 12"/>',
+  ring:'<circle cx="12" cy="15" r="5.5"/><path d="M9 6.5 12 3l3 3.5L12 10z"/>',
+  mountain:'<path d="M3 19 9 8l4 6 2.5-3.5L21 19z"/><circle cx="17.5" cy="5.5" r="1.8"/>',
+  briefcase:'<rect x="3.5" y="8" width="17" height="11" rx="2"/><path d="M9 8V6a3 3 0 0 1 3-3h0a3 3 0 0 1 3 3v2M3.5 13h17"/>',
+  ball:'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17M3.5 12h17M6 6c3 3 9 3 12 0M6 18c3-3 9-3 12 0"/>',
+  rainbow:'<path d="M4 19a8 8 0 0 1 16 0M7.5 19a4.5 4.5 0 0 1 9 0"/><path d="M3 19h18"/>',
+  web:'<circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6M3 12h6M15 12h6M5.5 5.5l4.2 4.2M14.3 14.3l4.2 4.2M18.5 5.5l-4.2 4.2M9.7 14.3l-4.2 4.2"/>',
+  tree:'<path d="M12 3 7 10h3l-4 6h12l-4-6h3z"/><path d="M12 16v5"/>',
+  zip:'<rect x="6" y="4" width="12" height="16" rx="2"/><path d="M12 4v6M9.5 13h5M9.5 16.5h5"/>',
+  pill:'<rect x="4" y="9" width="16" height="7" rx="3.5" transform="rotate(-35 12 12.5)"/><path d="m9.5 9.5 5 5"/>',
+  masks:'<path d="M4 5h9v6a4.5 4.5 0 0 1-9 0z"/><path d="M6.5 8.5h.01M10.5 8.5h.01M11 13h9v6a4.5 4.5 0 0 1-9 0z"/>',
+  parking:'<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M10 17V7h3.5a3 3 0 0 1 0 6H10"/>',
+  lion:'<circle cx="12" cy="12" r="5"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.5 1.5M18 6l-1.5 1.5M6 18l1.5-1.5M18 18l-1.5-1.5M10 11.5h.01M14 11.5h.01"/>',
+  laundry:'<path d="M5 9h14l-1.5 11h-11z"/><path d="M5 9c2-2.5 4-2.5 7 0s5 2.5 7 0M9 13v4M12 13v4M15 13v4"/>',
+  shower:'<path d="M5 21V6a3 3 0 0 1 3-3h4"/><path d="M8 8h9l-1.5 3h-6z"/><path d="M9 14.5v.01M12.5 14.5v.01M16 14.5v.01M9 17.5v.01M12.5 17.5v.01M16 17.5v.01"/>',
+  wc:'<circle cx="8" cy="5" r="2"/><path d="M8 8v5M5.5 10.5h5M6 21l1-8M10 21l-1-8"/><path d="M16 3.5h.01M16 8l-1.5 5h3L19 21M14.5 13 13 21"/>',
+  slide:'<path d="M5 21V6M5 10h4M5 14h4M9 6c0 6 4 6 7 8 2 1.3 3 3 3 5H9"/>',
+  teddy:'<circle cx="7" cy="6" r="2.2"/><circle cx="17" cy="6" r="2.2"/><circle cx="12" cy="10" r="4.5"/><path d="M7.5 14.5A5.5 5.5 0 0 0 12 21a5.5 5.5 0 0 0 4.5-6.5M10.5 9.5h.01M13.5 9.5h.01"/>',
 };
 const MAP = {};
 const add = (name, list) => list.split(' ').forEach(e => { if (e) MAP[e] = name; });
@@ -158,12 +198,22 @@ add('camera','📸 📷'); add('microscope','🔬'); add('grad','🎓'); add('he
 add('phone','📞 ☎ 📱 📲'); add('mail','✉ 📧 📮'); add('inbox','📥'); add('face','😕 😏 🤯 😮 🙈 😄 😊 😬 😤 😎 😅 🤗 😍 😴 🙂 😂 ☺ 🤹 💃 🧘'); add('heart','💚 ❤ 💛 🤍 💜 🧡'); add('thumb','👍'); add('music','🎵 ♪ ♫ 🎹 🎺 🥁 🎛');
 add('medal','🎖 🎟 🎫'); add('car','🚗 🚓 🚲 🚢 🚁 🚶'); add('food','🍽 🍔 🍦 🥐 🍕 🍳'); add('keyboard','⌨ 🖱'); add('menu','☰'); add('undo','↩ ↶ ↵'); add('swap','⇄'); add('plus','➕ ＋'); add('drop','💧'); add('box','📦'); add('map','🗺');
 add('sliders','🎛'); add('thermo','🌡'); add('ticket','🎟 🎫'); add('magnet','🧲'); add('bug','🐛'); add('wave','🌊 💨 🌀'); add('spy','🕵');
+add('cards','🃏 🂠'); add('door','🚪'); add('lifebuoy','🆘'); add('building','🏢'); add('belloff','🔕');
+add('thread','🧵'); add('teddy','🧸'); add('camera','📹'); add('mirror','🪞'); add('stairs','🪜');
+add('tag','🏷'); add('offline','📴'); add('currency','💱'); add('fullscreen','⛶'); add('recycle','♻');
+add('asterisk','✺'); add('a11y','♿'); add('chess','♚ ♛ ♜ ♝ ♞ ♟ ♔ ♕ ♖ ♗ ♘ ♙');
+add('fox','🦊'); add('duck','🦆'); add('apple','🍎'); add('shoe','👟'); add('dumbbell','🏋');
+add('tooth','🦷'); add('paw','🐾'); add('sofa','🛋'); add('cupcake','🧁'); add('ring','💍');
+add('mountain','🏔'); add('briefcase','💼'); add('ball','🏀 ⚽'); add('rainbow','🌈'); add('web','🕸');
+add('tree','🌲'); add('zip','🗜'); add('pill','💊'); add('masks','🎭'); add('parking','🅿');
+add('lion','🦁'); add('laundry','🧺'); add('shower','🚿'); add('wc','🚻'); add('slide','🛝');
+add('dot','🔵 🟡 ⚪ 🟠 🟤'); add('face','😀 🥰 😱 🙏 👏 💯 🐸'); add('car','🏎');
 const ALL = Object.keys(MAP).sort((a, b) => b.length - a.length).map(s => s.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&'));
 const RX = new RegExp('[\\u{1F1E6}-\\u{1F1FF}]{2}|(' + ALL.join('|') + ')\\uFE0F?|[\\u{1F000}-\\u{1F2FF}\\u{1F300}-\\u{1FAFF}]\\uFE0F?', 'gu');
 const ANY = /[\u{1F000}-\u{1FAFF}]|[\u2600-\u27BF]|[\u2190-\u21FF\u2B00-\u2BFF\u25A0-\u25FF\u23E9-\u23FF]/u;
 const svg = (name) => '<svg class="rdi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (P[name] || P.dot) + '</svg>';
 window.rd41Icon = svg;
-const SKIP = 'script,style,textarea,input,select,option,code,pre,svg,[contenteditable=""],[contenteditable=true],.rd-keep-emoji,.msg.bot .bubble,.msg.bot .content,.msg.user .content,.msg.user .bubble,.chess-board,[class*=chess-sq],[class*=chessboard],.lz-chess,.board';
+const SKIP = 'script,style,textarea,input,select,option,code,pre,svg,[contenteditable=""],[contenteditable=true],.rd-keep-emoji,.lru-emoji,.lru-fox,.ent-sticker-grid,.ent-emojibar,.msg.bot .bubble,.msg.bot .content,.msg.user .content,.msg.user .bubble,.chess-board,[class*=chess-sq],[class*=chessboard],.lz-chess,.board';
 function nameFor(ch){ const c = ch.replace(/\uFE0F/g, ''); if (/[\u{1F1E6}-\u{1F1FF}]/u.test(c)) return P.flag ? 'flag' : (P.globe ? 'globe' : 'sparkle'); return MAP[c] || (/[\u{1F000}-\u{1FAFF}]/u.test(c) ? (P.cards && /\u{1F0CF}|\u{1F3B4}/u.test(c) ? 'cards' : 'sparkle') : null); }
 function swapText(node){
   const t = node.nodeValue; if (!t || !ANY.test(t)) return;

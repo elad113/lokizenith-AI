@@ -998,6 +998,10 @@ async function startGoogleOAuthFlow(){
     } catch(_){ /* fall through to Firebase fallback */ }
 
     let googleAuthFn = window.LZWorkspaceAuth?.signInWithGoogleAccount;
+    if (typeof googleAuthFn !== 'function' && typeof window.LZLoadWorkspaceAuth === 'function'){
+      try { await window.LZLoadWorkspaceAuth(); } catch(_){ /* fall through to OAuth popup */ }
+      googleAuthFn = window.LZWorkspaceAuth?.signInWithGoogleAccount;
+    }
     if (typeof googleAuthFn !== 'function'){
       for (let i = 0; i < 15; i++){
         await new Promise(r => setTimeout(r, 100));

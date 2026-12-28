@@ -305,6 +305,12 @@ html.rd41 body:not(.rd41-shell) #app,html.rd41 body:not(.rd41-shell) .app,html.r
 html.rd41 .sidebar,html.rd41 .main>.topbar,html.rd41 .scrim{display:none!important}
 </style>
 <link rel="stylesheet" href="/rd41-draw.css?v=vision42">
+<link rel="stylesheet" href="/missions-projects.css?v=1">
+<link rel="stylesheet" href="/more-redesign.css?v=1">
+<link rel="stylesheet" href="/platform61.css?v=1">
+<link rel="stylesheet" href="/platform67.css?v=1">
+<link rel="stylesheet" href="/code-review.css?v=1">
+<link rel="stylesheet" href="/admin-codes.css?v=1">
 <link rel="stylesheet" href="/rd41.css?v=12">
 <link rel="stylesheet" href="/rd41-nogreen.css?v=2">
 <link rel="stylesheet" href="/rd41-skin.css?v=7">
@@ -1071,7 +1077,7 @@ html.rd41 .sidebar,html.rd41 .main>.topbar,html.rd41 .scrim{display:none!importa
 <script src="/engine.js?v=workaction1" defer></script>
 <link rel="stylesheet" href="/launch41.css?v=perf1">
 <script src="/launch41.js?v=perf1" defer></script>
-<script src="/auth_teams.js?v=perf1" defer></script>
+<script src="/auth_teams.js?v=v34-perf1" defer></script>
 <script src="/account-security.js?v=perf1" defer></script>
 <script src="/chess-engine.js?v=5" defer></script>
 <script src="/support.js?v=perf1" defer></script>
@@ -1116,19 +1122,52 @@ html.rd41 .sidebar,html.rd41 .main>.topbar,html.rd41 .scrim{display:none!importa
 <link rel="stylesheet" href="/nordic.css?v=1">
 <link rel="stylesheet" href="/plans-live.css?v=2">
 <script src="/stark-intro.js?v=3" defer></script>
-<script src="/rd41.js?v=perf1" defer></script>
+<script src="/rd41.js?v=v34" defer></script>
 <script src="/rd41-settings.js?v=3" defer></script>
 <script src="/rd41-degreen.js?v=3" defer></script>
 <script src="/rd41-icons.js?v=3" defer></script>
 <script src="/rd41-live.js?v=2" defer></script>
 <script src="/rd41-pages.js?v=7" defer></script>
 <script src="/lokicode41.js?v=perf1" defer></script>
-<script src="/rd41-code.js?v=workaction1" defer></script>
+<script src="/rd41-code.js?v=v34" defer></script>
 <script src="/model3d.js?v=gh-3fa5632" defer></script>
 <script src="/prompt-ghost.js?v=2" defer></script>
 <script type="module">window.LZLoadWorkspaceAuth=function(){return import("/src/main.tsx");};</script>
 <script src="/rd41-dev.js?v=plan4" defer></script>
-<script src="/lazy-features.js?v=1" defer></script>
+<script src="/missions-projects.js?v=1" defer></script>
+<script src="/more-redesign.js?v=1" defer></script>
+<script src="/platform61.js?v=1" defer></script>
+<script src="/platform67.js?v=1" defer></script>
+<script src="/code-review.js?v=1" defer></script>
+<script src="/admin-codes.js?v=1" defer></script>
+<script>
+/* Sources mode toggle inside Settings (item 3) + system messages banner */
+(function(){
+  function inject(){
+    var body=document.getElementById('settingsBody'); if(!body||document.getElementById('lzSourcesRow'))return;
+    var row=document.createElement('div'); row.id='lzSourcesRow';
+    row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 4px;border-top:1px solid #2a2a2a;color:#e8e8e8';
+    row.innerHTML='<div><b>Sources mode</b><div style="color:#9a9a9a;font-size:13px">Sources for key claims, contradictions and uncertainty marked</div></div>';
+    var btn=document.createElement('button'); btn.type='button'; btn.setAttribute('aria-pressed','false');
+    btn.style.cssText='min-width:64px;padding:8px 14px;border-radius:999px;border:1px solid #444;background:#1a1a1a;color:#e8e8e8;cursor:pointer';
+    function paint(){var on=window.LZSourcesMode&&LZSourcesMode.enabled();btn.textContent=on?'On':'Off';btn.setAttribute('aria-pressed',on?'true':'false');btn.style.background=on?'#3a3a3a':'#1a1a1a';}
+    btn.onclick=function(){if(window.LZSourcesMode)LZSourcesMode.toggle();paint();};
+    row.appendChild(btn); body.appendChild(row); paint();
+    if(window.LZSourcesMode&&LZSourcesMode.onChange)LZSourcesMode.onChange(paint);
+  }
+  new MutationObserver(inject).observe(document.documentElement,{childList:true,subtree:true});
+  document.addEventListener('DOMContentLoaded',inject);
+  fetch('/api/system-messages').then(function(r){return r.json()}).then(function(j){
+    var msgs=(j&&j.messages)||[]; if(!msgs.length)return;
+    var bar=document.createElement('div'); bar.setAttribute('role','status');
+    bar.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#161616;color:#e8e8e8;border:1px solid #333;border-radius:14px;padding:12px 44px 12px 14px;font-size:14px;box-shadow:0 8px 30px rgba(0,0,0,.5)';
+    bar.textContent=msgs.map(function(m){return m.title?m.title+': '+m.body:m.body}).join(' | ');
+    var x=document.createElement('button'); x.type='button'; x.textContent='Close'; x.style.cssText='position:absolute;right:8px;top:8px;background:#262626;color:#e8e8e8;border:1px solid #444;border-radius:999px;padding:4px 10px;cursor:pointer';
+    x.onclick=function(){bar.remove()}; bar.appendChild(x); document.body.appendChild(bar);
+  }).catch(function(){});
+})();
+</script>
+<script src="/lazy-features.js?v=3" defer></script>
 <script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));}</script>
 </body>
 </html>

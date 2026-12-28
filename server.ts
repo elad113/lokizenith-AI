@@ -218,6 +218,10 @@ import { registerFileAnalysisRoutes } from './src/server/fileAnalysis.ts';
 import { registerEnterprise } from './src/server/enterprise.ts';
 import { registerPowerHub } from './src/server/powerHub.ts';
 import { registerMeetings } from './src/server/meetings.ts';
+import { registerAdminCodesRoutes, redeemAdminCode } from './src/server/adminCodes.ts';
+import { registerMissionsProjects, sourcesDirectiveFor } from './src/server/missionsProjects.ts';
+import { registerPlatform61Routes } from './src/server/platform61.ts';
+import { registerPlatform67Routes } from './src/server/platform67.ts';
 import { registerAccountSecurityRoutes, acceptLegalOnRegister, applyLegalAcceptance, attachRegisterEmail, enhanceSanitizedAccount, sendPendingEmailConfirmation, LEGAL_VERSION } from './src/server/accountSecurity.ts';
 import { registerBrowseRoutes, browseOpen, browseContextFromMessages } from './src/server/browse.ts';
 import { registerSiteGeneratorRoutes } from './src/server/siteGenerator.ts';
@@ -684,7 +688,7 @@ async function startServer() {
             error: 'MAINTENANCE_ACTIVE',
             code: 'MAINTENANCE_ACTIVE',
             message: `${mState.title} — Platform Maintenance (${mState.remainingLabel} remaining).`,
-            platformConfig: effPlatCfg,
+            platformConfig: publicPlatformConfig(effPlatCfg),
           },
         };
       }
@@ -2129,7 +2133,7 @@ How you work:
       now >= Number(store.platformConfig.maintenanceEndsAt)
     ) {
       const nextCfg = getEffectivePlatformConfig(now);
-      broadcastAll({ type: 'platform:config', config: nextCfg, maintenanceEnded: true });
+      broadcastAll({ type: 'platform:config', config: publicPlatformConfig(nextCfg), maintenanceEnded: true });
       pushAdminOverviewToAdmins();
     }
     if (!Array.isArray(store.scheduledBroadcasts) || store.scheduledBroadcasts.length === 0) return;
@@ -2210,6 +2214,10 @@ How you work:
   registerEnterprise(app, { getAuthUser });
   registerPowerHub(app, { getAuthUser });
   registerMeetings(app, { getAuthUser });
+  registerAdminCodesRoutes(app, { getAuthUser, isAdmin: (u: any) => hasAdminAccess(u) || isRootAdminAccount(u), sendToUser, pushAdminOverviewToAdmins });
+  registerMissionsProjects(app, { getAuthUser });
+  registerPlatform61Routes(app, { getAuthUser });
+  registerPlatform67Routes(app, { getAuthUser });
   registerLokiBot(app, req => getUserByToken(String(req.headers['x-lz-token'] || '')));
   registerSandbox(app, { getUser: getAuthUser, tierOf: tierOfUser, subjectOf: subjectOfReq }); // BUI-19 AI computer
   registerBui11(app, { getAuthUser });
@@ -2920,7 +2928,8 @@ How you work:
     const user = getAuthUser(req); // anyone may redeem; guests get an account on success
     const code = String(req.body?.code || '');
     const kindHint = req.body?.kind === 'dev' ? 'dev' : req.body?.kind === 'gift' ? 'gift' : undefined;
-    const out: any = redeemCodeForAnyone(user, code, kindHint);
+    const ac: any = user ? redeemAdminCode(user, code, kindHint) : null;
+    const out: any = ac ? { ...ac, userId: user.id } : redeemCodeForAnyone(user, code, kindHint);
     if (!out.ok) return res.status(400).json(out);
     sendToUser(out.userId, {
       type: 'quota:update',
@@ -5597,10 +5606,10 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
         ctx: {
           ui: /hebrew/i.test(hint) || lang === 'he' ? 'he' : lang === 'en' ? 'en' : '',
           prev: lang === 'he' || lang === 'en' ? [lang] : [],
-          lock: lang === 'he' || lang === 'en' ? lang : '',
+          lock: '', // mixed Hebrew+English: hint only, never force one language
         },
       }).catch(() => null);
-      if (fastStt?.text) return res.json({ text: fastStt.text, lang: fastStt.lang, provider: fastStt.provider, ms: fastStt.ms, confidence: fastStt.confidence });
+      if (fastStt?.text) return res.json({ text: fastStt.text, lang: fastStt.lang, langs: (fastStt as any).langs, mixed: (fastStt as any).mixed, provider: fastStt.provider, ms: fastStt.ms, providerMs: (fastStt as any).providerMs, confidence: fastStt.confidence, duration: (fastStt as any).duration });
 
       for (const slot of getHotGeminiSlots()) {
         try {
@@ -5713,7 +5722,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       const isUltraFast = Number(level) === 4 || mode === 'ultra';
       const isFastChat = isTurbo || isUltraFast;
       let responseText = '';
-      const platDirective = adminDirectiveFor(tier);
+      const platDirective = [adminDirectiveFor(tier), sourcesDirectiveFor(authUser, req.body?.sourcesMode === true || req.headers['x-lz-sources-mode'] === '1')].filter(Boolean).join('\n');
       let visitedPages = '';
       try { visitedPages = await browseContextFromMessages(messages || []); } catch {}
       const combinedSys =
@@ -5984,7 +5993,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
 
       let visitedPages = '';
       try { visitedPages = await browseContextFromMessages(messages || []); } catch {}
-      const platDirective = adminDirectiveFor(tier);
+      const platDirective = [adminDirectiveFor(tier), sourcesDirectiveFor(authUser, req.body?.sourcesMode === true || req.headers['x-lz-sources-mode'] === '1')].filter(Boolean).join('\n');
       const lengthDirective = answerLength ? `\n\n[${buildAnswerLengthInstruction(answerLength)}]` + (isLslChat ? '' : buildLongFormDirective(answerLength, lastUserText)) : '';
       const lslDirective = isLslChat ? `\n\n${buildChatLslDirective()}` : '';
       const speedDirective = buildFastSpeedDirective({
@@ -6469,7 +6478,8 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
         ratio: String(ratio || '16:9'),
         sourceImageUrl: typeof sourceImageUrl === 'string' ? sourceImageUrl : undefined,
       });
-      return res.json({ ok: true, ...result });
+      const { chainTried: _chainTried, ...publicResult } = result as any;
+      return res.json({ ok: true, ...publicResult, provider: 'Nordic 1.1', model: 'nordic-1.1' });
     } catch (e: any) {
       return res.status(500).json({ error: e?.message || 'Video generation failed' });
     }

@@ -5,7 +5,7 @@
    view-once messages, archived chats. Black + white. */
 (() => {
   let ent = null, view = 'home', pending = null;
-  let stars = [], raf = 0, mx = -999, my = -999;
+  let stars = [], raf = 0, mx = -999, my = -999, mvx = 0, mvy = 0, pmx = -999, pmy = -999;
   let room = 'group', messages = [], replyTo = null, searchQ = '';
   let typingUsers = new Map(), typingTimer = 0, lastTypingSent = 0;
   let sseAbort = null, pollTimer = 0;
@@ -13,6 +13,8 @@
   let starredList = null, threadMsgId = null;
   let dirQ = '', kbQ = '', kbEditId = null;
   let viewOnceNext = false, showArchived = false;
+  let taskMode = 'list', taskQ = '', taskFilter = { member: '', role: '', group: '', status: '', due: '' }, taskSort = 'due';
+  let selectedTaskId = null, showTaskForm = false, showGroupForm = false, editingTaskId = null;
   const STICKERS = ['😀','😂','🥰','😎','🤔','😴','🥳','😱','🙏','👍','👏','🔥','❤️','💯','🎉','🚀','🐸','🦁','🍕','⚽','🎮','💡','⭐','🌈'];
   let voice = { joined: false, stream: null, peers: new Map(), muted: false, startedAt: 0, timer: 0, analysers: new Map(), videoStream: null, screenStream: null, recog: null, transcript: '' };
 
@@ -46,6 +48,27 @@
   const draftKey = r => 'lz.ent.draft.' + (ent?.code || '') + '.' + r;
   const getDraft = r => { try { return localStorage.getItem(draftKey(r)) || ''; } catch { return ''; } };
   const setDraft = (r, t) => { try { t ? localStorage.setItem(draftKey(r), t) : localStorage.removeItem(draftKey(r)); } catch {} };
+
+  const ICONS = {
+    home:'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10', tasks:'M5 6h14M5 12h14M5 18h9M3 6l1 1 2-2M3 12l1 1 2-2',
+    people:'M16 19c0-2-2-3-4-3s-4 1-4 3M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19 19c0-1.5-1-2.5-2.5-3M17 5a3 3 0 0 1 0 6',
+    chat:'M4 5h16v11H9l-5 4z', voice:'M12 3v10M8 7v4M16 7v4M5 10v2M19 10v2M12 13v8',
+    brain:'M9 4a3 3 0 0 0-3 3 3 3 0 0 0-1 5 3 3 0 0 0 4 4v4M15 4a3 3 0 0 1 3 3 3 3 0 0 1 1 5 3 3 0 0 1-4 4v4M12 4v16',
+    bell:'M6 16v-5a6 6 0 0 1 12 0v5l2 3H4zM10 21a2 2 0 0 0 4 0', check:'M4 12l5 5L20 6',
+    alert:'M12 3l10 18H2zM12 10v5M12 18v.1', book:'M5 4h13v16H5zM5 4v16M9 8h6M9 12h6',
+    search:'M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M16 16l5 5', chart:'M5 20V10M12 20V4M19 20v-7',
+    gear:'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2',
+    clock:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 7v5l3 2', plus:'M12 5v14M5 12h14',
+    tag:'M4 4h7l9 9-7 7-9-9zM8 8h.1', calendar:'M5 5h14v15H5zM5 10h14M9 3v4M15 3v4',
+    star:'M12 3l3 6 6 1-4 4 1 7-6-3-6 3 1-7-4-4 6-1z', list:'M8 6h13M8 12h13M8 18h13M4 6h.1M4 12h.1M4 18h.1',
+    board:'M5 4h4v16H5zM11 4h4v10h-4zM17 4h4v13h-4z', timeline:'M4 18c4-8 8 2 16-8M4 18h.1M12 14h.1M20 10h.1'
+  };
+  const icon = (n, cls) => `<svg class="ent2-ico ${cls || ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[n] || ICONS.tag}"/></svg>`;
+  const rolePalette = ['#7dd3fc','#a7f3d0','#fcd34d','#f9a8d4','#c4b5fd','#fca5a5','#6ee7b7','#93c5fd'];
+  const roleColor = r => { let h = 0; for (const c of String(r || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0; return rolePalette[h % rolePalette.length]; };
+  const jobRoleOf = m => (m && (m.jobRole || m.title) || '').trim();
+  const roleTag = m => { const r = jobRoleOf(m); return r ? `<span class="ent-role-tag" style="--tag:${roleColor(r)}">${esc(r)}</span>` : ''; };
+  const stripEmoji = h => String(h).replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '');
 
   /* Rich text: **bold**, *italic*, `code`, ```blocks```, clickable links,
      @mentions highlighted. Escaped first — no HTML injection. */
@@ -131,13 +154,16 @@
       const t = now / 1000;
       x.clearRect(0, 0, c.width, c.height);
       for (const s of stars) {
-        // Mouse / touch repulsion: smooth push away within 160px.
+        // Strong mouse / touch field: wide repulsion + swirl + mouse-velocity kick.
         const dx = s.x - mx, dy = s.y - my, d = Math.hypot(dx, dy);
-        if (d < 160 && d > .01) {
-          const f = (1 - d / 160) ** 2 * 340 * dt;
-          s.rx += dx / d * f; s.ry += dy / d * f;
+        if (d < 340 && d > .01) {
+          const fall = (1 - d / 340) ** 1.6;
+          const f = fall * 2600 * dt;
+          s.rx += (dx / d * f) + (-dy / d * fall * 1500 * dt) + mvx * fall * dt * 2.4;
+          s.ry += (dy / d * f) + (dx / d * fall * 1500 * dt) + mvy * fall * dt * 2.4;
+          s.rBoost = Math.min(2.2, (s.rBoost || 0) + fall * dt * 6);
         }
-        const decay = Math.exp(-2.6 * dt);
+        const decay = Math.exp(-1.9 * dt);
         s.rx *= decay; s.ry *= decay;
         // Continuous slow drift with a gentle wandering heading.
         const a = s.angle + Math.sin(t * .12 + s.phase) * .7;
@@ -146,16 +172,23 @@
         if (s.x < -4) s.x = c.width + 4; if (s.x > c.width + 4) s.x = -4;
         if (s.y < -4) s.y = c.height + 4; if (s.y > c.height + 4) s.y = -4;
         const alpha = .55 + .45 * (0.5 + 0.5 * Math.sin(t * s.twinkle + s.phase));
-        x.beginPath(); x.arc(s.x, s.y, s.r, 0, 7);
+        s.rBoost = (s.rBoost || 0) * Math.exp(-2.2 * dt);
+        x.beginPath(); x.arc(s.x, s.y, s.r + (s.rBoost || 0), 0, 7);
         x.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`; x.shadowBlur = 8; x.shadowColor = '#fff'; x.fill();
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    o.onmousemove = e => { mx = e.clientX; my = e.clientY; };
-    o.onmouseleave = () => { mx = -999; my = -999; };
-    o.ontouchmove = e => { mx = e.touches[0].clientX; my = e.touches[0].clientY; };
-    o.ontouchend = () => { mx = -999; my = -999; };
+    const setPointer = (x, y) => {
+      if (pmx > -900) { mvx = mvx * .55 + (x - pmx) * 14; mvy = mvy * .55 + (y - pmy) * 14; }
+      pmx = x; pmy = y; mx = x; my = y;
+      clearTimeout(setPointer._t); setPointer._t = setTimeout(() => { mvx = 0; mvy = 0; }, 120);
+    };
+    o.onmousemove = e => setPointer(e.clientX, e.clientY);
+    o.onmouseleave = () => { mx = -999; my = -999; pmx = -999; mvx = 0; mvy = 0; };
+    o.ontouchstart = o.ontouchmove = e => setPointer(e.touches[0].clientX, e.touches[0].clientY);
+    o.ontouchend = () => { mx = -999; my = -999; pmx = -999; mvx = 0; mvy = 0; };
+    window.__entStarField = () => stars.map(s => ({ x: s.x, y: s.y, rx: s.rx, ry: s.ry }));
   }
 
   /* ---------------- real-time (fetch SSE with auth header) ---------------- */
@@ -197,7 +230,13 @@
       refreshEnt();
     }
     else if (ev === 'enterprise') { refreshEnt(); }
-    else if (ev === 'org') { toast(d.icon + ' ' + d.title, d.body, null); refreshEnt(); }
+    else if (ev === 'org') { toast(d.title, d.body, null); refreshEnt(); }
+    else if (ev === 'task-notification') {
+      toast(d.title, d.body, null);
+      const box = shell().querySelector('#entToasts');
+      if (box && box.lastChild) { box.lastChild.classList.add('ent-toast-task'); box.lastChild.onclick = () => { view = 'tasks'; selectedTaskId = d.taskId; refreshEnt(); }; }
+      refreshEnt();
+    }
     else if (ev === 'typing') {
       if (d.room === room && d.username !== ent.me) {
         typingUsers.set(d.username, { name: d.name, at: Date.now() });
@@ -267,7 +306,7 @@
         : `@${m.username} · ${m.role}${isOnline(m.username) ? ' · online' : ''}${statusBit}`;
       const inner = `
         <span class="ent-ava">${initial(m.name || m.username)}<i class="ent-dot ${statusDot(m)}"></i></span>
-        <span class="ent-mid"><b>${esc(m.name || m.username)}${m.username === ent.me ? ' (you)' : ''}${isMuted('dm:' + m.username) ? ' 🔕' : ''}</b>
+        <span class="ent-mid"><b>${esc(m.name || m.username)}${m.username === ent.me ? ' (you)' : ''}${roleTag(m)}${isMuted('dm:' + m.username) ? ' 🔕' : ''}</b>
         <small class="${draft ? 'ent-draft' : ''}">${esc(sub)}</small></span>
         ${m.username !== ent.me ? badge(ent.unread?.dms?.[m.username]) : ''}`;
       return m.username === ent.me
@@ -326,14 +365,185 @@
   const membersList = (withDm, withRemove) => `<div class="ent-members"><h3>Participants · ${ent.members.length}/${ent.maxMembers}</h3>${
     ent.members.map(m => `<div class="ent-member">
       <span class="ent-ava">${initial(m.name || m.username)}<i class="ent-dot ${statusDot(m)}"></i></span>
-      <div class="ent-mid"><b>${esc(m.name || m.username)}${m.username === ent.me ? ' (you)' : ''}</b>
+      <div class="ent-mid"><b>${esc(m.name || m.username)}${m.username === ent.me ? ' (you)' : ''}${roleTag(m)}</b>
       <small>@${esc(m.username)} · ${esc(m.role)}${isOnline(m.username) ? ' · ' + esc(m.status || 'online') : ' · offline'}${m.statusText ? ' · ' + esc(m.statusText) : ''}${ent.last?.dms?.[m.username] ? ' · ' + esc(ent.last.dms[m.username].text) : ''}</small></div>
       ${withDm && m.username !== ent.me ? `<button class="ent-white ent-small" data-dm="${esc(m.username)}">Chat ${badge(ent.unread?.dms?.[m.username])}</button>` : ''}
       ${withRemove && ent.isOwner && m.username !== ent.owner ? `<select class="ent-role" data-role="${esc(m.username)}">
         <option value="member" ${m.role !== 'admin' ? 'selected' : ''}>Member</option>
         <option value="admin" ${m.role === 'admin' ? 'selected' : ''}>Admin</option></select>` : ''}
+      ${(m.username === ent.me || ent.myRole !== 'member') ? `<span class="ent-jobrole-edit"><input data-jobrole-input="${esc(m.username)}" maxlength="40" placeholder="Role tag, e.g. Developer" value="${esc(jobRoleOf(m))}"><button class="ent-mini" data-jobrole-save="${esc(m.username)}">Set role</button></span>` : ''}
       ${withRemove && m.username !== ent.owner && (ent.isOwner || (ent.myRole === 'admin' && m.role !== 'admin')) ? `<button class="ent-remove" data-remove="${esc(m.username)}">Remove</button>` : ''}
     </div>`).join('')}</div>`;
+
+  /* ---------------- Tasks v2 ---------------- */
+  const taskAssignees = t => (t.assignees && t.assignees.length ? t.assignees : [t.assignee]).filter(Boolean);
+  const taskDueLabel = t => !t.dueAt ? 'No deadline' : new Date(t.dueAt).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const taskOverdue = t => t.dueAt && t.dueAt < Date.now() && t.status !== 'done';
+  const statusLabel = st => ({ todo: 'Not started', doing: 'In progress', blocked: 'Blocked', done: 'Done' })[st] || st;
+  function filteredTasks() {
+    let list = [...(ent.tasks || [])];
+    const q = taskQ.trim().toLowerCase();
+    if (q) list = list.filter(t => (t.title + ' ' + (t.description || '')).toLowerCase().includes(q));
+    if (taskFilter.member) list = list.filter(t => taskAssignees(t).includes(taskFilter.member));
+    if (taskFilter.role) list = list.filter(t => taskAssignees(t).some(u => jobRoleOf(memberOf(u)).toLowerCase() === taskFilter.role.toLowerCase())
+      || (t.jobRoles || []).some(r => r.toLowerCase() === taskFilter.role.toLowerCase()));
+    if (taskFilter.group) list = list.filter(t => (t.groupIds || []).includes(taskFilter.group));
+    if (taskFilter.status) list = list.filter(t => t.status === taskFilter.status);
+    if (taskFilter.due === 'overdue') list = list.filter(taskOverdue);
+    if (taskFilter.due === 'today') list = list.filter(t => t.dueAt && new Date(t.dueAt).toDateString() === new Date().toDateString());
+    if (taskFilter.due === 'week') list = list.filter(t => t.dueAt && t.dueAt < Date.now() + 7 * 864e5 && t.status !== 'done');
+    const pri = { urgent: 0, high: 1, normal: 2, low: 3 };
+    list.sort((a, b) => taskSort === 'priority' ? (pri[a.priority] - pri[b.priority]) || ((a.dueAt || 9e15) - (b.dueAt || 9e15))
+      : taskSort === 'new' ? b.at - a.at : ((a.dueAt || 9e15) - (b.dueAt || 9e15)));
+    return list;
+  }
+  function taskCard(t, i) {
+    const people = taskAssignees(t).map(u => memberOf(u)).filter(Boolean);
+    const checked = (t.checklist || []).filter(c => c.done).length;
+    return `<article class="ent2-task pri-${esc(t.priority)} ${taskOverdue(t) ? 'overdue' : ''}" draggable="true" data-task-card="${esc(t.id)}" style="--i:${i || 0}">
+      <button class="ent2-task-main" data-task-open="${esc(t.id)}">
+        <span class="ent2-task-top"><b>${esc(t.title)}</b><span class="ent2-pri">${esc(t.priority)}</span></span>
+        ${t.description ? `<span class="ent2-task-desc">${esc(t.description.slice(0, 140))}</span>` : ''}
+        <span class="ent2-task-meta">${icon('clock')}${esc(taskDueLabel(t))}${taskOverdue(t) ? ' · overdue' : ''}
+          · ${esc(statusLabel(t.status))}${t.checklist?.length ? ` · checklist ${checked}/${t.checklist.length}` : ''}</span>
+        <span class="ent2-task-people">${people.map(m => `<span class="ent2-person"><i>${initial(m.name || m.username)}</i>${esc(m.name || m.username)}${roleTag(m)}</span>`).join('')}</span>
+        <span class="ent2-progress"><i style="width:${t.progress || 0}%"></i></span>
+      </button>
+      <span class="ent2-task-actions">
+        ${['todo','doing','blocked','done'].filter(st => st !== t.status).map(st =>
+          `<button class="ent-mini" data-taskst="${esc(t.id)}:${st}">${esc(statusLabel(st))}</button>`).join('')}
+      </span>
+    </article>`;
+  }
+  function taskDetail(t) {
+    if (!t) return '';
+    const people = taskAssignees(t).map(u => memberOf(u)).filter(Boolean);
+    const deps = (t.dependsOn || []).map(id => (ent.tasks || []).find(x => x.id === id)).filter(Boolean);
+    return `<section class="ent2-detail" aria-label="Task details">
+      <div class="ent2-detail-head"><div><small>${esc(statusLabel(t.status))} · ${esc(t.priority)} priority</small><h2>${esc(t.title)}</h2></div>
+      <button class="ent-mini" data-task-close>Close</button></div>
+      ${t.description ? `<p class="ent2-detail-desc">${esc(t.description)}</p>` : ''}
+      <div class="ent2-detail-grid">
+        <div><small>Assigned to</small><div class="ent2-task-people">${people.map(m => `<span class="ent2-person"><i>${initial(m.name || m.username)}</i>${esc(m.name || m.username)}${roleTag(m)}</span>`).join('') || 'Nobody'}</div></div>
+        <div><small>Deadline</small><b class="${taskOverdue(t) ? 'ent2-red' : ''}">${esc(taskDueLabel(t))}</b></div>
+        <div><small>Progress</small><label class="ent2-range"><input type="range" min="0" max="100" step="5" value="${t.progress || 0}" data-task-progress="${esc(t.id)}"><b>${t.progress || 0}%</b></label></div>
+        <div><small>Time</small><b>${t.estimateMin ? 'Estimate ' + t.estimateMin + ' min' : 'No estimate'}${t.actualMin ? ' · actual ' + t.actualMin + ' min' : ''}</b></div>
+      </div>
+      ${(t.checklist || []).length ? `<h3>Checklist</h3><div class="ent2-checks">${t.checklist.map(c =>
+        `<label><input type="checkbox" data-task-check="${esc(t.id)}:${esc(c.id)}" ${c.done ? 'checked' : ''}> <span>${esc(c.text)}</span></label>`).join('')}</div>` : ''}
+      ${(t.links || []).length ? `<h3>Links</h3>${t.links.map(l => `<p><a class="ent-link" href="${esc(l)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a></p>`).join('')}` : ''}
+      ${deps.length ? `<h3>Depends on</h3>${deps.map(d => `<p>${esc(d.title)} · ${esc(statusLabel(d.status))}</p>`).join('')}` : ''}
+      <div class="ent2-detail-actions">
+        ${['todo','doing','blocked','done'].map(st => `<button class="ent-mini ${t.status === st ? 'ent-on' : ''}" data-taskst="${esc(t.id)}:${st}">${esc(statusLabel(st))}</button>`).join('')}
+        <button class="ent-mini" data-task-edit="${esc(t.id)}">Edit</button>
+        <button class="ent-mini" data-task-dup="${esc(t.id)}">Duplicate</button>
+        ${(t.by === ent.me || ent.myRole !== 'member') ? `<button class="ent-mini" data-taskdel="${esc(t.id)}">Delete</button>` : ''}
+      </div>
+      <h3>Comments</h3>
+      <div class="ent2-comments">${(t.comments || []).map(c => `<div><b>${esc(c.name)}</b>${roleTag(memberOf(c.by))}<span>${esc(c.text)}</span><small>${new Date(c.at).toLocaleString()}</small></div>`).join('') || '<p class="ent-sub">No comments yet.</p>'}</div>
+      <div class="ent-form-row"><input id="entTaskComment" placeholder="Write an update…"><button class="ent-white ent-small" data-task-comment="${esc(t.id)}">Comment</button></div>
+      <h3>History</h3><div class="ent2-history">${[...(t.history || [])].reverse().map(h =>
+        `<p><b>${esc(memberOf(h.by)?.name || h.by)}</b> ${esc(h.text)} <small>${new Date(h.at).toLocaleString()}</small></p>`).join('')}</div>
+    </section>`;
+  }
+  function tasksHtml() {
+    const all = ent.tasks || [], list = filteredTasks();
+    const mine = all.filter(t => taskAssignees(t).includes(ent.me) && t.status !== 'done');
+    const done = all.filter(t => t.status === 'done');
+    const roles = [...new Set(ent.members.map(jobRoleOf).filter(Boolean))].sort();
+    const editing = editingTaskId ? all.find(t => t.id === editingTaskId) : null;
+    const formTask = editing || {};
+    const byMember = ent.members.map(m => {
+      const mineAll = all.filter(t => taskAssignees(t).includes(m.username));
+      const mineDone = mineAll.filter(t => t.status === 'done').length;
+      return { m, total: mineAll.length, done: mineDone, pct: mineAll.length ? Math.round(mineDone / mineAll.length * 100) : 0 };
+    }).sort((a, b) => b.done - a.done);
+    let body = '';
+    if (taskMode === 'board') {
+      body = `<div class="ent2-board">${['todo','doing','blocked','done'].map(st =>
+        `<section class="ent2-col" data-task-drop="${st}"><h3>${esc(statusLabel(st))} · ${list.filter(t => t.status === st).length}</h3>
+        ${list.filter(t => t.status === st).map((t, i) => taskCard(t, i)).join('') || '<p class="ent-sub">Drop tasks here</p>'}</section>`).join('')}</div>`;
+    } else if (taskMode === 'timeline') {
+      const dated = list.filter(t => t.dueAt).sort((a, b) => a.dueAt - b.dueAt);
+      body = `<div class="ent2-timeline">${dated.map((t, i) => `<div class="ent2-time-row" style="--i:${i}">
+        <time>${esc(taskDueLabel(t))}</time><span class="ent2-time-dot ${taskOverdue(t) ? 'overdue' : ''}"></span>${taskCard(t, i)}</div>`).join('')
+        || '<p class="ent-sub">No tasks with deadlines.</p>'}</div>`;
+    } else {
+      body = `<div class="ent2-task-list">${list.map((t, i) => taskCard(t, i)).join('') || '<div class="ent2-empty">No tasks match. Create the first one.</div>'}</div>`;
+    }
+    return `<div class="ent2-page-head"><div><small>Work together</small><h1>Tasks</h1>
+      <p>Assign work to a person, several people, a group, or everyone with a role.</p></div>
+      <button class="ent-white ent2-primary" id="entTaskNew">${icon('plus')} New task</button></div>
+      <div class="ent2-stats">
+        <button data-task-quick="mine"><b>${mine.length}</b><small>My open tasks</small></button>
+        <button data-task-quick="overdue"><b>${all.filter(taskOverdue).length}</b><small>Overdue</small></button>
+        <button data-task-quick="done"><b>${done.length}</b><small>Completed</small></button>
+        <button data-task-quick="all"><b>${all.length}</b><small>All tasks</small></button>
+      </div>
+      ${showTaskForm || editing ? `<form class="ent2-form" id="entTaskForm">
+        <h2>${editing ? 'Edit task' : 'New task'}</h2>
+        <input id="entTaskTitle" placeholder="Task name" value="${esc(formTask.title || '')}" required>
+        <textarea id="entTaskDesc" placeholder="What exactly needs to be done?">${esc(formTask.description || '')}</textarea>
+        <fieldset><legend>People</legend><div class="ent2-check-grid">${ent.members.map(m =>
+          `<label><input type="checkbox" name="taskPeople" value="${esc(m.username)}" ${taskAssignees(formTask).includes(m.username) || (!editing && m.username === ent.me) ? 'checked' : ''}> ${esc(m.name || m.username)}${roleTag(m)}</label>`).join('')}</div></fieldset>
+        <div class="ent-form-row">
+          <label>Group<select id="entTaskGroup"><option value="">No group</option>${(ent.taskGroups || []).map(g =>
+            `<option value="${esc(g.id)}" ${(formTask.groupIds || []).includes(g.id) ? 'selected' : ''}>${esc(g.name)} (${(g.members || []).length})</option>`).join('')}</select></label>
+          <label>Everyone with role<select id="entTaskRole"><option value="">No role</option>${roles.map(r =>
+            `<option value="${esc(r)}" ${(formTask.jobRoles || []).includes(r) ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></label>
+          <label>Priority<select id="entTaskPri">${['low','normal','high','urgent'].map(p =>
+            `<option value="${p}" ${(formTask.priority || 'normal') === p ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
+        </div>
+        <div class="ent-form-row">
+          <label>Deadline date + hour + minute<input id="entTaskDue" type="datetime-local" value="${formTask.dueAt ? new Date(formTask.dueAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''}"></label>
+          <label>Estimate minutes<input id="entTaskEstimate" type="number" min="0" value="${formTask.estimateMin || ''}"></label>
+          <label>Repeat<select id="entTaskRecur">${['none','daily','weekly','monthly'].map(r =>
+            `<option value="${r}" ${(formTask.recurrence || 'none') === r ? 'selected' : ''}>${r}</option>`).join('')}</select></label>
+        </div>
+        <textarea id="entTaskChecklist" placeholder="Checklist, one item per line">${esc((formTask.checklist || []).map(c => c.text).join('\n'))}</textarea>
+        <textarea id="entTaskLinks" placeholder="Links, one per line">${esc((formTask.links || []).join('\n'))}</textarea>
+        <label>Depends on<select id="entTaskDep"><option value="">Nothing</option>${all.filter(t => t.id !== editingTaskId).map(t =>
+          `<option value="${esc(t.id)}" ${(formTask.dependsOn || []).includes(t.id) ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</select></label>
+        <div class="ent2-form-actions"><button class="ent-white" id="entTaskSave">${editing ? 'Save task' : 'Create and notify'}</button>
+        <button class="ent-ghost" type="button" id="entTaskCancel">Cancel</button></div>
+      </form>` : ''}
+      <div class="ent2-toolbar">
+        <label class="ent2-search">${icon('search')}<input id="entTaskQ" placeholder="Search tasks…" value="${esc(taskQ)}"></label>
+        <select id="entTaskFilterMember"><option value="">Everyone</option>${ent.members.map(m =>
+          `<option value="${esc(m.username)}" ${taskFilter.member === m.username ? 'selected' : ''}>${esc(m.name || m.username)}</option>`).join('')}</select>
+        <select id="entTaskFilterRole"><option value="">Any role</option>${roles.map(r =>
+          `<option value="${esc(r)}" ${taskFilter.role === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>
+        <select id="entTaskFilterGroup"><option value="">Any group</option>${(ent.taskGroups || []).map(g =>
+          `<option value="${esc(g.id)}" ${taskFilter.group === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
+        <select id="entTaskFilterStatus"><option value="">Any status</option>${['todo','doing','blocked','done'].map(st =>
+          `<option value="${st}" ${taskFilter.status === st ? 'selected' : ''}>${esc(statusLabel(st))}</option>`).join('')}</select>
+        <select id="entTaskFilterDue"><option value="">Any deadline</option>
+          <option value="overdue" ${taskFilter.due === 'overdue' ? 'selected' : ''}>Overdue</option>
+          <option value="today" ${taskFilter.due === 'today' ? 'selected' : ''}>Today</option>
+          <option value="week" ${taskFilter.due === 'week' ? 'selected' : ''}>This week</option></select>
+        <select id="entTaskSort"><option value="due" ${taskSort === 'due' ? 'selected' : ''}>Sort: deadline</option>
+          <option value="priority" ${taskSort === 'priority' ? 'selected' : ''}>Sort: priority</option>
+          <option value="new" ${taskSort === 'new' ? 'selected' : ''}>Sort: newest</option></select>
+        <div class="ent2-segmented" role="tablist">
+          ${[['list','list','List'],['board','board','Board'],['timeline','timeline','Timeline']].map(([mode, ic, label]) =>
+            `<button class="${taskMode === mode ? 'active' : ''}" data-task-mode="${mode}">${icon(ic)}${label}</button>`).join('')}
+        </div>
+        <button class="ent-mini" id="entGroupNew">People groups</button>
+      </div>
+      ${showGroupForm ? `<div class="ent2-form"><h2>People groups</h2>
+        ${(ent.taskGroups || []).map(g => `<div class="ent2-group-row"><b>${esc(g.name)}</b>
+          <span>${(g.members || []).map(u => esc(memberOf(u)?.name || u)).join(', ')}</span>
+          <button class="ent-mini" data-group-del="${esc(g.id)}">Delete</button></div>`).join('') || '<p class="ent-sub">No groups yet.</p>'}
+        <input id="entGroupName" placeholder="Group name, e.g. Design team">
+        <div class="ent2-check-grid">${ent.members.map(m => `<label><input type="checkbox" name="groupPeople" value="${esc(m.username)}"> ${esc(m.name || m.username)}${roleTag(m)}</label>`).join('')}</div>
+        <div class="ent2-form-actions"><button class="ent-white" id="entGroupSave">Create group</button>
+        <button class="ent-ghost" id="entGroupCancel">Close</button></div></div>` : ''}
+      <div class="ent2-tasks-layout"><div>${body}</div>${taskDetail(all.find(t => t.id === selectedTaskId))}</div>
+      <section class="ent2-panel"><h2>Completion by member</h2>
+        ${byMember.map((x, i) => `<div class="ent2-member-stat" style="--i:${i}"><span>${esc(x.m.name || x.m.username)}${roleTag(x.m)}</span>
+          <div class="ent-bar"><i style="width:${x.pct}%"></i></div><b>${x.done}/${x.total} · ${x.pct}%</b></div>`).join('')}
+      </section>`;
+  }
 
   /* ---------------- views ---------------- */
   function render() {
@@ -388,32 +598,7 @@
         <button class="ent-ghost" data-v="home">Back</button>`;
 
     } else if (view === 'tasks' && ent) {
-      const col = st => (ent.tasks || []).filter(t => t.status === st);
-      const taskCard = t => `<div class="ent-task pri-${esc(t.priority)}">
-        <b>${esc(t.title)}</b>${t.notes ? `<p>${esc(t.notes)}</p>` : ''}
-        <small>👤 ${esc(memberOf(t.assignee)?.name || t.assignee)} · ${esc(t.priority)}${t.dueAt ? ' · due ' + new Date(t.dueAt).toLocaleDateString() : ''}</small>
-        <div class="ent-task-btns">
-          ${t.status !== 'todo' ? `<button class="ent-mini" data-taskst="${esc(t.id)}:todo">To do</button>` : ''}
-          ${t.status !== 'doing' ? `<button class="ent-mini" data-taskst="${esc(t.id)}:doing">Doing</button>` : ''}
-          ${t.status !== 'done' ? `<button class="ent-mini" data-taskst="${esc(t.id)}:done">✓ Done</button>` : ''}
-          ${(t.by === ent.me || ent.myRole !== 'member') ? `<button class="ent-mini" data-taskdel="${esc(t.id)}">Delete</button>` : ''}
-        </div></div>`;
-      h = `<h1 class="ent-h1small">✅ Tasks</h1>
-        <div class="ent-form ent-wide-form">
-          <input id="entTaskTitle" placeholder="New task…">
-          <div class="ent-form-row">
-            <select id="entTaskAssignee">${ent.members.map(m => `<option value="${esc(m.username)}" ${m.username === ent.me ? 'selected' : ''}>${esc(m.name || m.username)}</option>`).join('')}</select>
-            <select id="entTaskPri"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option></select>
-            <input id="entTaskDue" type="date">
-          </div>
-          <button class="ent-white" id="entTaskAdd">Add task</button>
-        </div>
-        <div class="ent-board">
-          <div><h3>To do · ${col('todo').length}</h3>${col('todo').map(taskCard).join('') || '<p class="ent-sub">Empty</p>'}</div>
-          <div><h3>Doing · ${col('doing').length}</h3>${col('doing').map(taskCard).join('') || '<p class="ent-sub">Empty</p>'}</div>
-          <div><h3>Done · ${col('done').length}</h3>${col('done').map(taskCard).join('') || '<p class="ent-sub">Empty</p>'}</div>
-        </div>
-        <button class="ent-ghost" data-v="home">Back</button>`;
+      h = tasksHtml();
     } else if (view === 'events' && ent) {
       const evs = [...(ent.events || [])].sort((a, b) => a.at - b.at);
       h = `<h1 class="ent-h1small">📅 Events</h1>
@@ -586,7 +771,7 @@
         <div class="ent-form ent-wide-form"><input id="entDirQ" placeholder="Search name, title or department…" value="${esc(dirQ)}"></div>
         <div class="ent-members">${shown.map(m => `<div class="ent-member">
           <span class="ent-ava">${initial(m.name || m.username)}<i class="ent-dot ${statusDot(m)}"></i></span>
-          <div class="ent-mid"><b>${esc(m.name || m.username)}${m.username === ent.me ? ' (you)' : ''}${ent.oncall === m.username ? ' 🆘 on-call' : ''}</b>
+          <div class="ent-mid"><b>${esc(m.name || m.username)}${m.username === ent.me ? ' (you)' : ''}${roleTag(m)}${ent.oncall === m.username ? ' · on-call' : ''}</b>
           <small>${esc([m.title, m.department].filter(Boolean).join(' · ') || 'No title yet')} · @${esc(m.username)} · ${esc(m.role)}${m.manager ? ' · reports to ' + esc(memberOf(m.manager)?.name || m.manager) : ''}${isOnline(m.username) ? ' · online' : ' · offline'}${m.statusText ? ' · ' + esc(m.statusText) : ''}</small></div>
           ${m.username !== ent.me ? `<button class="ent-white ent-small" data-dm="${esc(m.username)}">Chat</button>` : ''}
         </div>`).join('') || '<p class="ent-sub">Nobody matches.</p>'}</div>
@@ -639,7 +824,7 @@
         <div class="ent-chat-head">
           <button class="ent-ghost ent-small" data-v="home">‹ Back</button>
           <span class="ent-ava">${initial(title)}<i class="ent-dot ${peer && isOnline(peer) ? 'on' : 'on'}"></i></span>
-          <div class="ent-mid"><b>${esc(title)}</b><small>${esc(sub)}</small></div>
+          <div class="ent-mid"><b>${esc(title)}${peer ? roleTag(memberOf(peer)) : ''}</b><small>${esc(sub)}</small></div>
           <input id="entSearch" class="ent-search" placeholder="Search…" value="${esc(searchQ)}">
           <button class="ent-round ent-round-s" id="entMuteBtn" title="${isMuted(room) ? 'Unmute notifications' : 'Mute notifications'}">${isMuted(room) ? '🔕' : '🔔'}</button>
           <button class="ent-round ent-round-s" id="entArchiveBtn" title="${isArchived(room) ? 'Unarchive chat' : 'Archive chat'}">🗄</button>
@@ -706,49 +891,101 @@
         ${voice.transcript?'<button class="ent-white" id="entSummarizeMeeting">✨ Summarize meeting + tasks</button>':''}
         <p class="ent-err" id="entVoiceErr"></p>
       </div>`;
-    } else {
-      h = `<h1>Try Lokizenith<br>Enterprises</h1>
-        ${ent ? `<p class="ent-sub">You are in <b>${esc(ent.name)}</b> · ${ent.members.length} participants · ${ent.online.length} online</p>
-        ${(ent.announcements || []).slice(0, 1).map(a => `<p class="ent-announce">📣 ${esc(a.text)}</p>`).join('')}
-        <div class="ent-actions ent-main-actions">
-          <button class="ent-white" data-v="chat" data-room="group">💬 Group chat ${badge(ent.unread?.group)}</button>
-          <button class="ent-white" data-v="voice">🎙 Voice ${(ent.voice || []).length ? `(${ent.voice.length} in)` : ''}</button>
-          <button class="ent-white" data-v="members">Members</button>
-          <button class="ent-white" data-v="brain">🧠 Shared brain</button>
-          <button class="ent-white" data-v="tasks">✅ Tasks${ent.stats?.tasksOpen ? ` (${ent.stats.tasksOpen})` : ''}</button>
-          <button class="ent-white" data-v="events">📅 Events</button>
-          <button class="ent-white" data-v="search">🔎 Search</button>
-          <button class="ent-white" id="entStarredBtn">⭐ Starred${(ent.starredIds || []).length ? ` (${ent.starredIds.length})` : ''}</button>
-          <button class="ent-white" data-v="announcements">📣 Announcements ${badge(ent.org?.unacked)}</button>
-          <button class="ent-white" data-v="approvals">✔ Approvals ${badge(ent.org?.approvalsForMe)}</button>
-          <button class="ent-white" data-v="incidents">🆘 On-call & incidents ${badge(ent.org?.incidentsOpen)}</button>
-          <button class="ent-white" data-v="directory">🏢 Directory</button>
-          <button class="ent-white" data-v="kb">📚 Knowledge base</button>
-          <button class="ent-white" data-v="activity">📜 Activity</button>
-          <button class="ent-white" data-v="stats">📊 Stats & export</button>
-          <button class="ent-white" id="entNotifyBtn">🔔 Notifications</button>
-          ${ent.isOwner ? '<button class="ent-white" data-v="manage">Manage</button>' : ''}
-          ${ent.myRole === 'admin' ? '<button class="ent-white" id="entAnnounce">Announcement</button>' : ''}
-          <button class="ent-ghost" id="entLeave">Leave</button>
+    } else if (ent) {
+      const myTasks = (ent.tasks || []).filter(t => taskAssignees(t).includes(ent.me) && t.status !== 'done');
+      const overdue = (ent.tasks || []).filter(taskOverdue);
+      const navCard = (v, ic, title, sub, count) => `<button class="ent2-nav-card" data-v="${v}">${icon(ic)}<span><b>${title}</b><small>${sub}</small></span>${count ? badge(count) : ''}</button>`;
+      h = `<div class="ent2-hero">
+          <div><small>Lokizenith Enterprises</small><h1>${esc(ent.name)}</h1>
+          <p>${ent.members.length} people · ${ent.online.length} online · ${myTasks.length} open tasks for you</p></div>
+          <div class="ent2-hero-actions">
+            <button class="ent-white ent2-primary" data-v="chat" data-room="group">${icon('chat')} Group chat ${badge(ent.unread?.group)}</button>
+            <button class="ent-ghost" data-v="voice">${icon('voice')} Voice${(ent.voice || []).length ? ' · ' + ent.voice.length + ' in' : ''}</button>
+          </div>
         </div>
-        <div class="ent-statusbar">
-          <span class="ent-ava">${initial(memberOf(ent.me)?.name || ent.me)}<i class="ent-dot ${statusDot(memberOf(ent.me))}"></i></span>
-          <select id="entStatusSel">
-            <option value="online" ${ent.myStatus?.status === 'online' ? 'selected' : ''}>🟢 Online</option>
-            <option value="busy" ${ent.myStatus?.status === 'busy' ? 'selected' : ''}>🔴 Busy</option>
-            <option value="away" ${ent.myStatus?.status === 'away' ? 'selected' : ''}>🟡 Away</option>
-          </select>
-          <input id="entStatusText" maxlength="60" placeholder="Status… (e.g. in a meeting)" value="${esc(ent.myStatus?.text || '')}">
-          <button class="ent-white ent-small" id="entStatusSave">Set status</button>
+        ${(ent.notifications || []).filter(n => !n.read).slice(0, 3).map(n =>
+          `<button class="ent2-alert" data-notif-task="${esc(n.taskId || '')}">${icon('bell')}<span><b>${esc(n.title)}</b><small>${esc(n.body)}</small></span></button>`).join('')}
+        ${(ent.announcements || []).slice(0, 1).map(a => `<div class="ent2-announce">${icon('bell')}<span>${esc(a.text)}</span></div>`).join('')}
+        <div class="ent2-stats">
+          <button data-v="tasks"><b>${myTasks.length}</b><small>My open tasks</small></button>
+          <button data-v="tasks"><b>${overdue.length}</b><small>Overdue</small></button>
+          <button data-v="announcements"><b>${ent.org?.unacked || 0}</b><small>To acknowledge</small></button>
+          <button data-v="approvals"><b>${ent.org?.approvalsForMe || 0}</b><small>Approvals for me</small></button>
         </div>
+        <h2 class="ent2-section">Work</h2>
+        <div class="ent2-nav-grid">
+          ${navCard('tasks', 'tasks', 'Tasks', 'People, groups and roles', ent.org?.tasksForMe)}
+          ${navCard('events', 'calendar', 'Events', 'Calendar and RSVP')}
+          ${navCard('announcements', 'bell', 'Announcements', 'Read and acknowledge', ent.org?.unacked)}
+          ${navCard('approvals', 'check', 'Approvals', 'Requests and decisions', ent.org?.approvalsForMe)}
+          ${navCard('incidents', 'alert', 'On-call', 'Incidents and duty', ent.org?.incidentsOpen)}
+          ${navCard('kb', 'book', 'Knowledge', 'Procedures and how-tos')}
+        </div>
+        <h2 class="ent2-section">People and AI</h2>
+        <div class="ent2-nav-grid">
+          ${navCard('members', 'people', 'Members', 'Roles and private chats')}
+          ${navCard('directory', 'people', 'Directory', 'Titles and departments')}
+          ${navCard('brain', 'brain', 'Shared brain', 'Memory and mandatory skill')}
+          ${navCard('search', 'search', 'Search', 'Everything in one place')}
+          ${navCard('activity', 'list', 'Activity', 'What happened recently')}
+          ${navCard('stats', 'chart', 'Stats', 'Numbers and export')}
+        </div>
+        <section class="ent2-panel"><div class="ent2-panel-head"><h2>My role and status</h2>
+          <span>${esc(memberOf(ent.me)?.name || ent.me)}${roleTag(memberOf(ent.me))}</span></div>
+          <div class="ent-form-row">
+            <input id="entMyJobRole" maxlength="40" placeholder="Your role tag, e.g. Developer" value="${esc(jobRoleOf(memberOf(ent.me)))}">
+            <button class="ent-white ent-small" id="entMyJobRoleSave">Set my role</button>
+            <select id="entStatusSel">
+              <option value="online" ${ent.myStatus?.status === 'online' ? 'selected' : ''}>Online</option>
+              <option value="busy" ${ent.myStatus?.status === 'busy' ? 'selected' : ''}>Busy</option>
+              <option value="away" ${ent.myStatus?.status === 'away' ? 'selected' : ''}>Away</option>
+            </select>
+            <input id="entStatusText" maxlength="60" placeholder="Status…" value="${esc(ent.myStatus?.text || '')}">
+            <button class="ent-white ent-small" id="entStatusSave">Set status</button>
+          </div>
+          <div class="ent2-secondary-actions">
+            <button class="ent-mini" id="entStarredBtn">Starred${(ent.starredIds || []).length ? ' (' + ent.starredIds.length + ')' : ''}</button>
+            <button class="ent-mini" id="entNotifyBtn">Notifications</button>
+            ${ent.isOwner ? '<button class="ent-mini" data-v="manage">Manage Enterprise</button>' : ''}
+            ${ent.myRole === 'admin' ? '<button class="ent-mini" id="entAnnounce">Announcement</button>' : ''}
+            <button class="ent-mini ent2-leave" id="entLeave">Leave</button>
+          </div>
+        </section>
         ${skillChips()}
-        ${membersList(true, false)}`
-        : `<div class="ent-actions">
-             <button class="ent-white" data-v="join">Join</button>
-             <button class="ent-white" data-v="create">Create</button>
-           </div>`}`;
+        <section class="ent2-panel"><h2>People</h2>${membersList(true, false)}</section>`;
+    } else {
+      h = `<div class="ent2-landing"><small>Lokizenith Enterprises</small>
+        <h1>Try Lokizenith<br>Enterprises</h1>
+        <p>One shared brain, one team chat, tasks, roles and knowledge for your whole organization.</p>
+        <div class="ent2-hero-actions">
+          <button class="ent-white ent2-primary" data-v="join">Join with code</button>
+          <button class="ent-ghost" data-v="create">Create Enterprise</button>
+        </div></div>`;
+    }
+    if (ent && !['chat', 'voice'].includes(view)) {
+      const nav = [['home','home','Overview'],['tasks','tasks','Tasks'],['members','people','People'],
+        ['announcements','bell','Announcements'],['approvals','check','Approvals'],['incidents','alert','On-call'],
+        ['kb','book','Knowledge'],['brain','brain','Brain'],['search','search','Search'],
+        ['activity','list','Activity'],['stats','chart','Stats']];
+      if (ent.isOwner) nav.push(['manage','gear','Manage']);
+      h = `<div class="ent2-shell">
+        <header class="ent2-top"><button class="ent2-brand" data-v="home"><span>${initial(ent.name)}</span>
+          <span><b>${esc(ent.name)}</b><small>${ent.members.length} people · ${ent.online.length} online</small></span></button>
+          <div class="ent2-top-actions">
+            <button class="ent-mini" data-v="chat" data-room="group">${icon('chat')} Chat ${badge(ent.unread?.group)}</button>
+            <button class="ent-mini" data-v="voice">${icon('voice')} Voice</button>
+            <button class="ent-mini" data-v="tasks">${icon('bell')} ${ent.org?.notificationsUnread || 0}</button>
+          </div></header>
+        <nav class="ent2-tabs" aria-label="Enterprise">${nav.map(([v, ic, label]) =>
+          `<button class="${view === v ? 'active' : ''}" data-v="${v}">${icon(ic)}<span>${label}</span>${
+            v === 'tasks' ? badge(ent.org?.tasksForMe) : v === 'announcements' ? badge(ent.org?.unacked) :
+            v === 'approvals' ? badge(ent.org?.approvalsForMe) : v === 'incidents' ? badge(ent.org?.incidentsOpen) : ''}</button>`).join('')}</nav>
+        <main class="ent2-main" data-view="${esc(view)}">${stripEmoji(h)}</main></div>`;
+    } else if (!ent) {
+      h = `<main class="ent2-main ent2-main-solo" data-view="${esc(view)}">${stripEmoji(h)}</main>`;
     }
     b.innerHTML = h + '<p class="ent-err"></p>';
+    b.classList.toggle('ent2-wide', !!ent && !['chat','voice'].includes(view));
     wire(b);
     if (view === 'chat') { renderSidebar(); renderMessages(true); renderTyping(); renderReplyBar(); }
     if (view === 'voice') renderVoiceTiles();
@@ -872,18 +1109,131 @@
       catch (e) { err(e); }
     });
     /* tasks */
-    on('#entTaskAdd', async () => {
-      ent = (await api('/api/enterprise/task', {
-        title: entTaskTitle.value, assignee: entTaskAssignee.value, priority: entTaskPri.value,
-        dueAt: entTaskDue.value ? new Date(entTaskDue.value).getTime() : null,
-      })).enterprise; render();
-    });
     b.querySelectorAll('[data-taskst]').forEach(x => x.onclick = async () => {
       const [id, status] = x.dataset.taskst.split(':');
       ent = (await api('/api/enterprise/task/update', { id, status })).enterprise; render();
     });
     b.querySelectorAll('[data-taskdel]').forEach(x => x.onclick = async () => {
       ent = (await api('/api/enterprise/task/delete', { id: x.dataset.taskdel })).enterprise; render();
+    });
+    /* job role tags */
+    b.querySelectorAll('[data-jobrole-save]').forEach(x => x.onclick = async () => {
+      try {
+        const input = b.querySelector(`[data-jobrole-input="${CSS.escape(x.dataset.jobroleSave)}"]`);
+        ent = (await api('/api/enterprise/job-role', { username: x.dataset.jobroleSave, jobRole: input.value })).enterprise;
+        render();
+      } catch (e) { err(e); }
+    });
+    on('#entMyJobRoleSave', async () => {
+      ent = (await api('/api/enterprise/job-role', { username: ent.me, jobRole: b.querySelector('#entMyJobRole').value })).enterprise;
+      render();
+    });
+    b.querySelectorAll('[data-notif-task]').forEach(x => x.onclick = async () => {
+      view = 'tasks'; selectedTaskId = x.dataset.notifTask || null;
+      try { ent = (await api('/api/enterprise/notifications/read', {})).enterprise; } catch {}
+      render();
+    });
+    /* tasks v2 */
+    const rerenderTasks = () => { if (view === 'tasks') render(); };
+    on('#entTaskNew', async () => { showTaskForm = true; editingTaskId = null; render(); b.querySelector('#entTaskTitle')?.focus(); });
+    on('#entTaskCancel', async () => { showTaskForm = false; editingTaskId = null; render(); });
+    on('#entTaskSave', async () => {
+      const people = [...b.querySelectorAll('input[name="taskPeople"]:checked')].map(x => x.value);
+      const groupId = b.querySelector('#entTaskGroup').value;
+      const role = b.querySelector('#entTaskRole').value;
+      const payload = {
+        title: b.querySelector('#entTaskTitle').value,
+        description: b.querySelector('#entTaskDesc').value,
+        assignees: people, groupIds: groupId ? [groupId] : [], jobRoles: role ? [role] : [],
+        priority: b.querySelector('#entTaskPri').value,
+        dueAt: b.querySelector('#entTaskDue').value ? new Date(b.querySelector('#entTaskDue').value).getTime() : null,
+        estimateMin: Number(b.querySelector('#entTaskEstimate').value) || null,
+        recurrence: b.querySelector('#entTaskRecur').value,
+        checklist: b.querySelector('#entTaskChecklist').value.split('\n').map(text => ({ text: text.trim(), done: false })).filter(c => c.text),
+        links: b.querySelector('#entTaskLinks').value.split('\n').map(x => x.trim()).filter(Boolean),
+        dependsOn: b.querySelector('#entTaskDep').value ? [b.querySelector('#entTaskDep').value] : [],
+      };
+      if (editingTaskId) {
+        const old = (ent.tasks || []).find(t => t.id === editingTaskId);
+        payload.id = editingTaskId;
+        payload.checklist = payload.checklist.map(c => ({ ...c, done: !!(old?.checklist || []).find(o => o.text === c.text)?.done }));
+        ent = (await api('/api/enterprise/task/update', payload)).enterprise;
+        selectedTaskId = editingTaskId;
+      } else {
+        const j = await api('/api/enterprise/task', payload);
+        ent = j.enterprise; selectedTaskId = j.task.id;
+      }
+      showTaskForm = false; editingTaskId = null; render();
+    });
+    const taskSearch = b.querySelector('#entTaskQ');
+    if (taskSearch) taskSearch.oninput = () => {
+      taskQ = taskSearch.value; render();
+      const n = shell().querySelector('#entTaskQ'); n.focus(); n.setSelectionRange(n.value.length, n.value.length);
+    };
+    const bindFilter = (id, key) => { const el = b.querySelector(id); if (el) el.onchange = () => { taskFilter[key] = el.value; render(); }; };
+    bindFilter('#entTaskFilterMember', 'member'); bindFilter('#entTaskFilterRole', 'role');
+    bindFilter('#entTaskFilterGroup', 'group'); bindFilter('#entTaskFilterStatus', 'status');
+    bindFilter('#entTaskFilterDue', 'due');
+    const sortEl = b.querySelector('#entTaskSort');
+    if (sortEl) sortEl.onchange = () => { taskSort = sortEl.value; render(); };
+    b.querySelectorAll('[data-task-mode]').forEach(x => x.onclick = () => { taskMode = x.dataset.taskMode; render(); });
+    b.querySelectorAll('[data-task-quick]').forEach(x => x.onclick = () => {
+      const k = x.dataset.taskQuick;
+      taskFilter = { member: k === 'mine' ? ent.me : '', role: '', group: '',
+        status: k === 'done' ? 'done' : '', due: k === 'overdue' ? 'overdue' : '' };
+      render();
+    });
+    b.querySelectorAll('[data-task-open]').forEach(x => x.onclick = () => { selectedTaskId = x.dataset.taskOpen; render(); });
+    b.querySelectorAll('[data-task-close]').forEach(x => x.onclick = () => { selectedTaskId = null; render(); });
+    b.querySelectorAll('[data-task-edit]').forEach(x => x.onclick = () => { editingTaskId = x.dataset.taskEdit; showTaskForm = true; render(); });
+    b.querySelectorAll('[data-task-dup]').forEach(x => x.onclick = async () => {
+      try { const j = await api('/api/enterprise/task/duplicate', { id: x.dataset.taskDup }); ent = j.enterprise; selectedTaskId = j.task.id; render(); }
+      catch (e) { err(e); }
+    });
+    b.querySelectorAll('[data-task-comment]').forEach(x => x.onclick = async () => {
+      try {
+        ent = (await api('/api/enterprise/task/comment', { id: x.dataset.taskComment, text: b.querySelector('#entTaskComment').value })).enterprise;
+        render();
+      } catch (e) { err(e); }
+    });
+    b.querySelectorAll('[data-task-progress]').forEach(x => x.onchange = async () => {
+      try { ent = (await api('/api/enterprise/task/update', { id: x.dataset.taskProgress, progress: Number(x.value) })).enterprise; render(); }
+      catch (e) { err(e); }
+    });
+    b.querySelectorAll('[data-task-check]').forEach(x => x.onchange = async () => {
+      const [id, cid] = x.dataset.taskCheck.split(':');
+      const t = (ent.tasks || []).find(tt => tt.id === id);
+      const checklist = (t?.checklist || []).map(c => c.id === cid ? { ...c, done: x.checked } : c);
+      try { ent = (await api('/api/enterprise/task/update', { id, checklist })).enterprise; render(); }
+      catch (e) { err(e); }
+    });
+    /* drag tasks between board columns, with lift/drop animation */
+    b.querySelectorAll('[data-task-card]').forEach(card => {
+      card.ondragstart = e => { e.dataTransfer.setData('text/plain', card.dataset.taskCard); card.classList.add('dragging'); };
+      card.ondragend = () => card.classList.remove('dragging');
+    });
+    b.querySelectorAll('[data-task-drop]').forEach(col => {
+      col.ondragover = e => { e.preventDefault(); col.classList.add('drop-hot'); };
+      col.ondragleave = () => col.classList.remove('drop-hot');
+      col.ondrop = async e => {
+        e.preventDefault(); col.classList.remove('drop-hot');
+        const id = e.dataTransfer.getData('text/plain');
+        if (!id) return;
+        try { ent = (await api('/api/enterprise/task/update', { id, status: col.dataset.taskDrop })).enterprise; render(); }
+        catch (err2) { err(err2); }
+      };
+    });
+    on('#entGroupNew', async () => { showGroupForm = !showGroupForm; render(); });
+    on('#entGroupCancel', async () => { showGroupForm = false; render(); });
+    on('#entGroupSave', async () => {
+      ent = (await api('/api/enterprise/task-group', {
+        name: b.querySelector('#entGroupName').value,
+        members: [...b.querySelectorAll('input[name="groupPeople"]:checked')].map(x => x.value),
+      })).enterprise; render();
+    });
+    b.querySelectorAll('[data-group-del]').forEach(x => x.onclick = async () => {
+      try { ent = (await api('/api/enterprise/task-group/delete', { id: x.dataset.groupDel })).enterprise; render(); }
+      catch (e) { err(e); }
     });
     /* events */
     on('#entEvAdd', async () => {
@@ -1456,7 +1806,7 @@
     return `<div class="ent-msg ${mineMsg ? 'me' : ''} ${m.ai ? 'ai' : ''} ${mentionedMe ? 'mentioned' : ''}" data-id="${m.id}">
       ${!mineMsg ? `<span class="ent-ava ent-ava-s">${m.ai ? '✦' : initial(m.name)}</span>` : ''}
       <div class="ent-bubble">
-        <div class="ent-bname">${esc(m.name)}${m.ai ? ' <span class="ent-aitag">AI</span>' : ''}${m.pinned ? ' 📌' : ''}${isStarred(m.id) ? ' ⭐' : ''}</div>
+        <div class="ent-bname">${esc(m.name)}${m.ai ? ' <span class="ent-aitag">AI</span>' : roleTag(memberOf(m.from))}${m.pinned ? ' 📌' : ''}${isStarred(m.id) ? ' ⭐' : ''}</div>
         ${m.forwardedFrom ? `<div class="ent-forwarded">↪ Forwarded from ${esc(m.forwardedFrom)}</div>` : ''}
         ${replied ? `<div class="ent-quote"><b>${esc(replied.name)}</b> ${esc(replied.deleted ? 'Message deleted' : replied.text.slice(0, 120))}</div>` : ''}
         ${m.viewOnce && m.locked

@@ -10,15 +10,15 @@
   if (window.LZLazy) return;
 
   var FEATURES = {
-    meetings:   { global: 'LZMeetings',   css: ['/meetings.css?v=8'],   js: ['/meetings.js?v=7'] },
+    meetings:   { global: 'LZMeetings',   css: ['/meetings.css?v=9'],   js: ['/meetings.js?v=8'] },
     science:    { global: 'LZScience',    css: ['/science-ai.css?v=1'], js: ['/science-ai.js?v=1'] },
-    power:      { global: 'LZPower',      css: ['/power-hub.css?v=2'],  js: ['/power-hub.js?v=2'] },
-    enterprise: { global: 'LZEnterprise', css: ['/enterprise.css?v=12'], js: ['/enterprise.js?v=12'] },
+    power:      { global: 'LZPower',      css: ['/power-hub.css?v=3'],  js: ['/power-hub.js?v=3'] },
+    enterprise: { global: 'LZEnterprise', css: ['/enterprise.css?v=13'], js: ['/enterprise.js?v=13'] },
     admin: {
       global: 'LZAdmin2',
       css: ['/admin-v2.css?v=4', '/admin-batch.css?v=2', '/admin-ai.css?v=2', '/admin-bui18.css?v=2', '/admin-email-ai.css?v=2'],
       // Order matters: tab registrars must run before admin-v2.js.
-      js: ['/admin-live.js?v=perf1', '/admin-bui18.js?v=2', '/admin-email-ai.js?v=4', '/rd41-admin.js?v=ultron-gh1', '/admin-v2.js?v=8', '/admin-batch.js?v=3', '/admin-ai.js?v=2']
+      js: ['/admin-live.js?v=perf1', '/admin-bui18.js?v=2', '/admin-email-ai.js?v=4', '/rd41-admin.js?v=ultron-gh1', '/admin-v2.js?v=9', '/admin-batch.js?v=3', '/admin-ai.js?v=2']
     }
   };
   var pending = {};

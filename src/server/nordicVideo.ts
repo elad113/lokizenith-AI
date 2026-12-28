@@ -22,6 +22,7 @@
  *                                 browser try the public tiers from the user's own connection)
  */
 import type express from 'express';
+import { generateGoogleVideo, googleMediaFirst } from './googleMedia.ts';
 
 export const NORDIC_NAME = 'Nordic 1.1';
 export const NORDIC_ID = 'nordic-1.1';
@@ -41,6 +42,7 @@ export interface NordicRequest {
   camera?: string;
   seed?: number | null;
   image?: string | null; // data: URL or https URL (image-to-video)
+  continueFrom?: string | null; // Google Omni interaction id to extend the scene
 }
 export interface NordicResult {
   buf: Buffer;
@@ -51,12 +53,13 @@ export interface NordicResult {
   seed: number;
   ms: number;
   tier: string; // internal
+  interactionId?: string;
 }
 type Progress = (e: { stage: string; pct?: number; rank?: number; eta?: number }) => void;
 
 export const NORDIC_OPTIONS = {
   ratios: ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  seconds: [2, 3, 4, 5],
+  seconds: [3, 4, 5, 8, 10, 15],
   qualities: [
     { id: 'fast', label: 'Fast', long: 640 },
     { id: 'standard', label: 'Balanced', long: 768 },
@@ -65,7 +68,7 @@ export const NORDIC_OPTIONS = {
   styles: ['none', 'cinematic', 'realistic', 'anime', '3d', 'claymation', 'watercolor', 'neon', 'vintage'],
   motions: ['subtle', 'natural', 'dynamic'],
   cameras: ['auto', 'static', 'pan', 'push', 'orbit', 'drone'],
-  supports: { seed: true, negativePrompt: true, imageToVideo: true },
+  supports: { seed: true, negativePrompt: true, imageToVideo: true, continueScene: true, maxSeconds: 15 },
 };
 
 const STYLE_TEXT: Record<string, string> = {
@@ -117,7 +120,7 @@ export function dimsFor(ratio: string, quality: string, cap = 1024, minSide = 25
 }
 export function normalizeRequest(body: any): NordicRequest {
   const ratio = NORDIC_OPTIONS.ratios.includes(body?.ratio) ? body.ratio : '16:9';
-  const seconds = Math.max(2, Math.min(5, Math.round(Number(body?.seconds ?? body?.duration) || 4)));
+  const seconds = Math.max(2, Math.min(15, Math.round(Number(body?.seconds ?? body?.duration) || 4)));
   const quality = ['fast', 'standard', 'high'].includes(body?.quality) ? body.quality : 'standard';
   const seedN = Number(body?.seed);
   const image = typeof body?.image === 'string' && /^(data:image\/|https:\/\/)/.test(body.image) ? body.image : null;
@@ -132,6 +135,7 @@ export function normalizeRequest(body: any): NordicRequest {
     camera: NORDIC_OPTIONS.cameras.includes(body?.camera) ? body.camera : 'auto',
     seed: Number.isFinite(seedN) && body?.seed !== '' && body?.seed !== null ? Math.abs(Math.floor(seedN)) % 2147483647 : null,
     image,
+    continueFrom: typeof body?.continueFrom === 'string' && body.continueFrom ? body.continueFrom.slice(0, 200) : null,
   };
 }
 
@@ -302,6 +306,18 @@ async function runGradioVideo(base: string, api: string, data: unknown[], ctx: C
 
 const TIERS: Tier[] = [
   {
+    id: 'google',
+    timeoutMs: 260_000,
+    enabled: () => googleMediaFirst(),
+    async run(r, seed, ctx) {
+      const source = r.image ? await imageBuf(r.image, ctx.signal) : undefined;
+      ctx.onProgress({ stage: 'render' });
+      const g = await generateGoogleVideo(buildPrompt(r), { seconds: Math.max(3, r.seconds), ratio: r.ratio, quality: r.quality, source, signal: ctx.signal, previousInteractionId: r.continueFrom || undefined });
+      const portrait = r.ratio === '9:16' || r.ratio === '3:4';
+      return { buf: g.buf, width: portrait ? 720 : 1280, height: portrait ? 1280 : 720, seconds: g.seconds, interactionId: g.interactionId };
+    },
+  },
+  {
     id: 'ltx',
     timeoutMs: 150_000,
     enabled: () => true,
@@ -471,7 +487,7 @@ export async function generateNordicVideo(
       if (!mime) throw new TierError('failed', 'result is not a video');
       stat(tier.id, true, Date.now() - ta);
       log(`${tier.id} ok in ${Date.now() - ta}ms (${out.buf.length} bytes)`);
-      return { buf: out.buf, mime, width: out.width, height: out.height, seconds: out.seconds, seed, ms: Date.now() - t0, tier: tier.id };
+      return { buf: out.buf, mime, width: out.width, height: out.height, seconds: out.seconds, seed, ms: Date.now() - t0, tier: tier.id, interactionId: (out as any).interactionId };
     } catch (e: any) {
       const msg = lk.signal.aborted && !opts.signal?.aborted ? 'timeout' : String(e?.message || e);
       if (opts.signal?.aborted) throw new TierError('aborted', 'aborted');
@@ -524,9 +540,10 @@ export function registerNordicRoutes(app: express.Express, deps: { getAuthUser: 
         onProgress: (() => { let last = 0; return (p: any) => { const now = Date.now(); if (p.stage === 'render' && typeof p.pct === 'number' && now - last < 250) return; last = now; send({ type: 'stage', ...p }); }; })(),
         keyframe: async (prompt, w, h) => {
           try {
-            const { generateRewindFast } = await import('./rewindImage.ts');
-            const k = await generateRewindFast(prompt + ', first frame of a video, sharp, detailed', w, h, { signal: ctl.signal });
-            return k ? { buf: k.buf, mime: k.mime } : null;
+            const { generateImageChain } = await import('./mediaProviders.ts');
+            const k = await generateImageChain(prompt + ', first frame of a video, sharp, detailed', w, h, { signal: ctl.signal });
+            const m = /^data:([^;,]+);base64,(.*)$/s.exec(k.dataUrl || '');
+            return m ? { buf: Buffer.from(m[2], 'base64'), mime: m[1] } : null;
           } catch { return null; }
         },
       });
@@ -540,6 +557,7 @@ export function registerNordicRoutes(app: express.Express, deps: { getAuthUser: 
         seconds: out.seconds,
         seed: out.seed,
         ms: out.ms,
+        interactionId: out.interactionId || null,
         dataUrl: `data:${out.mime};base64,${out.buf.toString('base64')}`,
       });
     } catch (e: any) {

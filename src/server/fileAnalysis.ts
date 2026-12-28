@@ -22,7 +22,7 @@ import {
 } from './aiKeyChain.ts';
 import { GEMINI_CHAIN_IDS } from './geminiModels.ts';
 import { isAvailable as healthAvailable } from './aiHealth.ts';
-import { VISION_ROUTES, shrinkVisionImageList } from './visionFast.ts';
+import { VISION_ROUTES, orientVisionDataUrl, tileVisionDataUrl, validateVisionAnswer, visionImageDims } from './visionFast.ts';
 import { createActionStream, ACTION_SYSTEM } from './workAction.ts';
 import { extractDataUrl, type ExtractedFile } from './fileExtract.ts';
 import { buildLongFormDirective } from '../utils/fastChatRouting.ts';
@@ -198,6 +198,16 @@ Rules:
 8. Several files: label each by file name, then combine or compare when the question needs it.
 9. No question given → structured summary: what the file is, key points, key numbers/table, notable issues or action items.`;
 
+const DETAIL_RULES = `IMAGE DETAIL MODE — the attached image(s) include a full overview plus overlapping zoom tiles of the same image (in reading order). Use the tiles for small details and the overview for context; do not treat tiles as separate images.
+- Read ALL visible text exactly, including tiny labels, footnotes, watermarks, axis labels, legends, button text, code and error messages. Quote numbers digit-for-digit; never round or guess a digit.
+- Note small details: icons, badges, ticks, colors, positions (top-left/center/bottom-right), counts of repeated items, and anything unusual or out of place.
+- If a character or digit is not fully legible, mark it with [?] instead of inventing it, and say what is uncertain.
+- Structure: direct answer first, then "Details found" with exact text/numbers, then anything uncertain.`;
+
+const HEBREW_IMAGE_RULES = `HEBREW IN IMAGES: Hebrew reads right-to-left. Transcribe line by line in correct RTL order, keep numbers/dates/Latin words in place, and check each word against context (names, places, dates). If a word is uncertain mark it [?] instead of guessing a fluent-sounding word. Never invent text that is not visible.`;
+
+const INTENT_RULES = `UNDERSTANDING THE REQUEST: infer the user's real goal, context and implied requirements from the question and attachments. Answer the goal, not just the literal words. Silently check your answer against every part of the request before sending; if a part is missing, add it. Ask a clarifying question only when answering without it would likely be wrong or harmful; otherwise state your assumption in one short line and proceed.`;
+
 function langHint(q: string): string {
   return /[\u0590-\u05FF]/.test(q) ? '\nThe user wrote in Hebrew: answer in Hebrew.' : /[\u0600-\u06FF]/.test(q) ? '\nThe user wrote in Arabic: answer in Arabic.' : '';
 }
@@ -263,6 +273,7 @@ export function registerFileAnalysisRoutes(
     const actionStream = createActionStream({ enabled: true, initial: 'Reading your files', send });
     res.on('close', () => actionStream.stop());
     const status = (s: string) => { actionStream.report(s); send({ status: s, action: s, t: Date.now() - t0 }); };
+    const progress = (stage: string, pct: number) => send({ progress: { stage, pct, ms: Date.now() - t0 } });
     const hb = setInterval(() => { if (!res.writableEnded) res.write(': ping\n\n'); }, 5000);
     let full = ''; let firstTokenMs = 0;
     const delta = (raw: string) => { const d = actionStream.push(raw); if (!d) return; if (!firstTokenMs) firstTokenMs = Date.now() - t0; full += d; send({ delta: d }); };
@@ -271,8 +282,8 @@ export function registerFileAnalysisRoutes(
       const question = String(body.question || '').slice(0, 20_000).trim();
       const lengthId = normalizeAnswerLength(body.answerLength);
       const maxTokens = ({ short: 600, medium: 1800, detailed: 16384, long: 32768 } as any)[lengthId] || 1800;
-      const filesIn: any[] = Array.isArray(body.files) ? body.files.slice(0, 16) : [];
-      const imagesIn: any[] = Array.isArray(body.images) ? body.images.slice(0, 12) : [];
+      const filesIn: any[] = Array.isArray(body.files) ? body.files.slice(0, 64) : [];
+      const imagesIn: any[] = Array.isArray(body.images) ? body.images.slice(0, 48) : [];
       const history: any[] = Array.isArray(body.history) ? body.history.slice(-8) : [];
       const clientSys = String(body.system || '').slice(0, 7000);
 
@@ -295,10 +306,26 @@ export function registerFileAnalysisRoutes(
           return { name, text, kindLabel: kindLabel || 'file', hash, ms: 0, pages: Number(f?.pages) || undefined, language: f?.language, pageImages };
         })
       );
-      const imageUrls: string[] = await shrinkVisionImageList([
+      const rawImages: string[] = [
         ...imagesIn.map((im) => String(im?.dataUrl || im?.url || im || '')).filter((u) => /^data:image\//.test(u)),
         ...files.flatMap((f) => f.pageImages || []),
-      ].slice(0, 12));
+      ].slice(0, 48);
+      progress('Preparing images', 15);
+      const detailWanted = /detail|small|tiny|read|ocr|text|number|exact|zoom|פרט|קטן|טקסט|מספר|מדויק|קרא|תמלל/i.test(question) || rawImages.length === 1;
+      const [orientedImgs, tileUrls] = await Promise.all([
+        Promise.all(rawImages.map((u) => orientVisionDataUrl(u, 1600, false))),
+        detailWanted && rawImages.length ? Promise.all(rawImages.slice(0, 2).map((u) => tileVisionDataUrl(u))).then((a) => a.flat()) : Promise.resolve([] as string[]),
+      ]);
+      const overviewUrls = orientedImgs.map((o) => o.url);
+      let ocrText = '';
+      const ocrPromise = Promise.all(overviewUrls.map((u) => orientVisionDataUrl(u, 1600, true)))
+        .then((a) => { ocrText = a.map((o) => o.ocr).filter((t) => t.length > 30).join('\n---\n'); return ocrText; })
+        .catch(() => '');
+      const rotations = orientedImgs.map((o) => o.rotation).filter(Boolean);
+      if (rotations.length) progress(`Straightened rotated photo (${rotations.join(',')}°)`, 25);
+      const imageUrls: string[] = [...overviewUrls, ...tileUrls].slice(0, 64);
+      const tileCount = Math.max(0, imageUrls.length - overviewUrls.length);
+      if (tileCount) progress(`Zooming into ${tileCount} detail tiles`, 35);
       const nFiles = files.length + imagesIn.length;
       if (nFiles) status(`Reading ${nFiles} file${nFiles > 1 ? 's' : ''}${files.some((f) => f.pageImages?.length) ? ' · scanning pages (OCR)' : ''}`);
 
@@ -321,7 +348,8 @@ export function registerFileAnalysisRoutes(
           return `<<<FILE ${i + 1}: ${f.name}${meta ? ` (${meta})` : ''}>>>\n${f.text}\n<<<END FILE ${i + 1}>>>`;
         });
       let docText = docBlocks.join('\n\n');
-      const sys = [clientSys, ACTION_SYSTEM, FILE_RULES, buildAnswerLengthInstruction(lengthId) + buildLongFormDirective(lengthId, question), deps.aiDirective?.() || ''].filter(Boolean).join('\n\n') + langHint(question);
+      const ocrBlock = ocrText ? `OCR GROUND TRUTH (machine-read from the upright image; verify against the image, correct OCR errors from context, never contradict clear OCR text with invented text):\n"""\n${ocrText.slice(0, 5000)}\n"""` : '';
+      const sys = [clientSys, ACTION_SYSTEM, FILE_RULES, INTENT_RULES, imageUrls.length ? HEBREW_IMAGE_RULES : '', ocrBlock, tileCount ? DETAIL_RULES : '', buildAnswerLengthInstruction(lengthId) + buildLongFormDirective(lengthId, question), deps.aiDirective?.() || ''].filter(Boolean).join('\n\n') + langHint(question);
       const userQ = question || 'Analyze the attached file(s) and give a clear structured summary.';
       const histMsgs = history
         .filter((h) => h && (h.role === 'user' || h.role === 'assistant'))
@@ -372,33 +400,82 @@ export function registerFileAnalysisRoutes(
       const messages = [...histMsgs, userMsg];
       const promptTokens = estimatePromptTokens(messages, sys);
       const routes = imageUrls.length ? VISION_ROUTES : promptTokens <= 6500 ? SMALL_TEXT_ROUTES : LARGE_TEXT_ROUTES;
+      progress(imageUrls.length ? 'Analyzing image details' : 'Analyzing', 55);
       status(imageUrls.length ? 'Looking at the images' : promptTokens > 6500 ? `Analyzing ${Math.round(promptTokens / 1000)}k tokens` : 'Analyzing');
       const longMode = lengthId === 'detailed' || lengthId === 'long';
+      // First useful text fast: upright OCR streams immediately, model answer is
+      // buffered + validated against it before release (accuracy not traded for speed).
+      const hebrewQ = /[\u0590-\u05FF]/.test(question);
+      let ocrStreamed = false;
+      if (imageUrls.length) {
+        void ocrPromise.then((t) => {
+          if (t.length > 60 && !ocrStreamed && !res.writableEnded) {
+            ocrStreamed = true;
+            delta((hebrewQ ? 'קריאת טקסט ראשונית מהתמונה:\n\n' : 'Initial text read from the image:\n\n') + t.slice(0, 3000) + '\n\n---\n\n');
+            progress('Text read, verifying details', 70);
+          }
+        });
+      }
+      let modelBuf = '';
+      const collect = (d: string) => { modelBuf += d; };
       const raced = await hedgedStream({
         candidates: candidatesFor(routes),
         messages,
         systemInstruction: sys,
         maxTokens,
         promptTokens,
-        hedgeMs: imageUrls.length ? 0 : promptTokens > 6500 ? 1800 : 1100,
-        maxParallel: imageUrls.length ? 3 : 3,
-        firstTokenTimeoutMs: imageUrls.length ? 1500 : promptTokens > 6500 ? 12_000 : 6000,
+        hedgeMs: imageUrls.length ? 2000 : promptTokens > 6500 ? 1800 : 1100, // Google vision gets a head start; fallback hedges in after 2s
+        maxParallel: imageUrls.length ? 4 : 3,
+        firstTokenTimeoutMs: imageUrls.length ? 6000 : promptTokens > 6500 ? 12_000 : 6000,
         totalTimeoutMs: longMode ? 150_000 : 60_000,
-        onDelta: delta,
+        onDelta: imageUrls.length ? collect : delta,
         signal: abort.signal,
       });
       let winner = raced.winner || '';
-      if (!raced.ok && !full) {
-        // Fallback: whole keyed chain (text only, context-aware).
+      if (imageUrls.length) {
+        await ocrPromise;
+        let verdict = validateVisionAnswer(modelBuf, ocrText, question);
+        for (let round = 0; (!raced.ok || !verdict.ok) && !abort.signal.aborted; round++) {
+          status(round ? `Vision providers busy, retrying (round ${round + 1})` : 'Verifying with another vision model');
+          if (round) await new Promise((r) => setTimeout(r, Math.min(30_000, 2000 * 2 ** Math.min(round, 4))));
+          const retryBuf: string[] = [];
+          const retry = await hedgedStream({
+            candidates: candidatesFor(routes, new Set(winner ? [winner] : [])),
+            messages,
+            systemInstruction: sys + '\n\nA previous answer was rejected as inaccurate. Read the upright image exactly; do not invent text. OCR GROUND TRUTH:\n' + ocrText.slice(0, 5000),
+            maxTokens,
+            promptTokens,
+            hedgeMs: 0,
+            maxParallel: 4,
+            firstTokenTimeoutMs: 2500,
+            totalTimeoutMs: 60_000,
+            onDelta: (d) => retryBuf.push(d),
+            signal: abort.signal,
+          });
+          const retryText = retryBuf.join('');
+          const retryVerdict = validateVisionAnswer(retryText, ocrText, question);
+          if (retry.ok && (retryVerdict.ok || retryVerdict.overlap > verdict.overlap)) {
+            modelBuf = retryText; winner = retry.winner || winner; verdict = retryVerdict;
+          }
+          if (verdict.ok) break;
+        }
+        if (modelBuf.trim() && verdict.ok) delta(modelBuf);
+        else if (modelBuf.trim() && !ocrText) delta(modelBuf);
+        else if (!full.trim()) {
+          // Never fall back to a text-only model for images (it invents). Vision chain with the image, else honest busy.
+          const r = await streamKeyedAiChain({ messages, systemInstruction: sys, maxTokens, purpose: 'vision', firstTokenTimeoutMs: 4000, totalTimeoutMs: 60_000, onDelta: delta, signal: abort.signal });
+          winner = r.providerId ? `${r.providerId}|${r.model || ''}` : winner;
+        }
+      } else if (!raced.ok && !full) {
         status('Switching to backup AI');
         const textOnly = [...histMsgs, { role: 'user', content: userText }];
-        const r = await streamKeyedAiChain({ messages: textOnly, systemInstruction: sys, maxTokens, purpose: imageUrls.length ? 'vision' : 'quality', longForm: longMode, firstTokenTimeoutMs: 9000, totalTimeoutMs: 90_000, onDelta: delta, signal: abort.signal, autoContinueRounds: longMode ? 3 : 0, fastReserve: true });
+        const r = await streamKeyedAiChain({ messages: textOnly, systemInstruction: sys, maxTokens, purpose: 'quality', longForm: longMode, firstTokenTimeoutMs: 9000, totalTimeoutMs: 90_000, onDelta: delta, signal: abort.signal, autoContinueRounds: longMode ? 3 : 0, fastReserve: true });
         winner = r.providerId ? `${r.providerId}|${r.model || ''}` : winner;
-      } else if (raced.ok && (/^(length|max_tokens|MAX_TOKENS)$/.test(String(raced.finishReason || '')) || raced.cutOff) && !abort.signal.aborted) {
-        // Seamless continuation when the host stopped at its output limit.
+      }
+      if (raced.ok && (/^(length|max_tokens|MAX_TOKENS)$/.test(String(raced.finishReason || '')) || raced.cutOff) && !abort.signal.aborted && full.trim()) {
         for (let round = 0; round < (longMode ? 4 : 1); round++) {
-          const cont = [...histMsgs, { role: 'user', content: userText }, { role: 'assistant', content: full }, { role: 'user', content: 'Continue exactly where you stopped. Do not repeat anything, no preamble. Finish the answer completely.' }];
-          const r = await streamKeyedAiChain({ messages: cont, systemInstruction: sys, maxTokens, purpose: 'quality', longForm: true, firstTokenTimeoutMs: 9000, totalTimeoutMs: 120_000, onDelta: delta, signal: abort.signal });
+          const cont = [...histMsgs, userMsg, { role: 'assistant', content: full }, { role: 'user', content: 'Continue exactly where you stopped. Do not repeat anything, no preamble. Finish the answer completely.' }];
+          const r = await streamKeyedAiChain({ messages: cont, systemInstruction: sys, maxTokens, purpose: imageUrls.length ? 'vision' : 'quality', longForm: true, firstTokenTimeoutMs: 9000, totalTimeoutMs: 120_000, onDelta: delta, signal: abort.signal });
           if (!r.ok || !/^(length|max_tokens|MAX_TOKENS)$/.test(String(r.finishReason || ''))) break;
         }
       }
@@ -407,7 +484,8 @@ export function registerFileAnalysisRoutes(
       } else {
         cacheSet(answerCache, ckey, { at: Date.now(), text: full }, 150);
       }
-      send({ meta: { ms: Date.now() - t0, firstTokenMs, provider: winner.split('|')[0], model: winner.split('|')[1] || '', promptTokens } });
+      progress('Done', 100);
+      send({ meta: { ms: Date.now() - t0, firstTokenMs, provider: winner.split('|')[0], model: winner.split('|')[1] || '', promptTokens, tiles: tileCount, images: overviewUrls.length, rotations, ocrChars: ocrText.length } });
     } catch (e: any) {
       if (!full) delta(`Could not analyze the file right now (${e?.message || 'error'}).`);
     } finally {

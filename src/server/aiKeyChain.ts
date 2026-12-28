@@ -5,6 +5,7 @@
  */
 
 import { GEMINI_CHAIN_IDS } from './geminiModels.ts';
+import { orientVisionDataUrl } from './visionFast.ts';
 import { COOLDOWN_MS, setDetail as healthDetail, isAvailable as healthAvailable, markFail as healthFail, markOk as healthOk, recordFailover, reasonFor } from './aiHealth.ts';
 
 /** Hard first-token timeout (BUI-11): chains switch only on detected errors or this hard limit, never on mere slowness. */
@@ -1342,7 +1343,7 @@ async function streamKeyedAiChainOnce(opts: StreamChainOpts): Promise<ChainStrea
   for (const candidate of candidates) {
     if (opts.signal?.aborted) break;
     const baseModels = overrides[candidate.spec.id] && purpose !== 'vision' ? overrides[candidate.spec.id]! : getModelsForCandidate(candidate, purpose);
-    const modelsToTry = purpose === 'vision' && overrides[candidate.spec.id] ? overrides[candidate.spec.id]! : baseModels;
+    const modelsToTry = baseModels; // vision: overrides ignored, only visionModel may see images
     let lastStatus = 0;
     let lastRetryAfter: string | null | undefined;
     let triedAny = false;
@@ -1813,6 +1814,7 @@ export async function callKeyedAiChain(opts: {
 
 async function callKeyedAiChainExisting(opts: Parameters<typeof callKeyedAiChain>[0]): Promise<{ ok: boolean; text: string; providerId?: ChainProviderId; model?: string }> {
   const purpose = opts.purpose || 'quality';
+  if (purpose === 'vision') opts = { ...opts, messages: await orientMessagesForVision(opts.messages) };
   const candidates = buildProviderChainCandidates({
     purpose,
     includeProtocols: opts.includeProtocols || ['gemini', 'openai', 'anthropic'],
@@ -2028,12 +2030,37 @@ const providerHealth = new Map<string, ProviderHealthStat>();
 export function getProviderHealthStats(): Record<string, ProviderHealthStat> {
   return Object.fromEntries(providerHealth.entries());
 }
+
+async function orientMessagesForVision(messages: any[]): Promise<any[]> {
+  if (!Array.isArray(messages)) return messages;
+  return Promise.all(messages.map(async (m) => {
+    if (!Array.isArray(m?.content)) return m;
+    const content = await Promise.all(m.content.map(async (part: any) => {
+      const url = part?.image_url?.url || (part?.type === 'image_url' ? part?.url : '');
+      if (url && /^data:image\//.test(String(url))) {
+        const o = await orientVisionDataUrl(String(url));
+        if (part.image_url) return { ...part, image_url: { ...part.image_url, url: o.url } };
+        return { ...part, url: o.url };
+      }
+      if (part?.inlineData?.data) {
+        const mime = String(part.inlineData.mimeType || 'image/jpeg');
+        const o = await orientVisionDataUrl(`data:${mime};base64,${part.inlineData.data}`);
+        const mt = o.url.match(/^data:(image\/[\w+.-]+);base64,(.+)$/);
+        if (mt) return { ...part, inlineData: { mimeType: mt[1], data: mt[2] } };
+      }
+      return part;
+    }));
+    return { ...m, content };
+  }));
+}
+
 export async function streamKeyedProviderOnce(opts: Parameters<typeof streamKeyedProviderOnceRaw>[0]): ReturnType<typeof streamKeyedProviderOnceRaw> {
   const started = Date.now();
   let firstAt = 0;
   const inner = opts.onDelta;
   const res = await streamKeyedProviderOnceRaw({
     ...opts,
+    messages: await orientMessagesForVision(opts.messages),
     onDelta: (d) => {
       if (!firstAt) firstAt = Date.now();
       inner(d);

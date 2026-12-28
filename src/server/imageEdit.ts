@@ -110,18 +110,18 @@ type EditAttempt = { id: string; timeoutMs: number; run: (src: Src, instr: strin
 
 // ---------- 1. Gemini ----------
 function geminiKeys(): string[] {
-  const ks = [process.env.GEMINI_API_KEY_3, process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_2, process.env.GEMINI_API_KEY_4, ...String(process.env.GEMINI_API_KEYS || '').split(','), process.env.GEMINI_IMAGE_API_KEY]
+  const ks = [process.env.GEMINI_API_KEY, process.env.GOOGLE_API_KEY, process.env.GEMINI_API_KEY_3, process.env.GEMINI_API_KEY_2, process.env.GEMINI_API_KEY_4, ...String(process.env.GEMINI_API_KEYS || '').split(','), process.env.GEMINI_IMAGE_API_KEY]
     .map((s) => String(s || '').trim()).filter(Boolean);
   return [...new Set(ks)];
 }
 function geminiAttempts(): EditAttempt[] {
-  const models = envList('REWIND_EDIT_GEMINI_MODELS', 'gemini-2.5-flash-image,gemini-3.1-flash-image');
+  const models = envList('REWIND_EDIT_GEMINI_MODELS', process.env.LZ_GOOGLE_IMAGE_MODELS || 'gemini-3.1-flash-image,gemini-nano-banana-3,gemini-3.1-flash-lite-image,gemini-3-pro-image');
   const out: EditAttempt[] = [];
   geminiKeys().forEach((key, ki) => {
     for (const model of models) {
       out.push({
         id: `gemini:${model}:k${ki + 1}`,
-        timeoutMs: 45_000,
+        timeoutMs: 30_000,
         run: async (src, instr, signal) => {
           const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
             method: 'POST',

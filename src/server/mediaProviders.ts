@@ -2,6 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import { chainCooldowns, getHotProviderSlots } from './aiKeyChain.ts';
 import { generateRewindFast, REWIND_NAME, REWIND_ID } from './rewindImage.ts';
 import { effectiveHfToken } from './adminProviderKeys.ts';
+import { generateGoogleImage, generateGoogleVideo, googleMediaFirst, googleMediaConfigured, GOOGLE_VIDEO_MODELS } from './googleMedia.ts';
 
 export interface ImageGenResult {
   dataUrl: string;
@@ -155,7 +156,27 @@ async function callGradioImageSpace(
  *  11. Pollinations Free Opportunistic (`turbo` -> `flux` -> `sana`)
  *  12. Airforce & Kepler OVH SDXL Opportunistic
  */
-/** Rewind 1.5 public image chain: fast hedged tiers first, then the legacy free fallbacks. Public names only. */
+// Rewind 1.5 repeat cache: identical prompt+size within 15 minutes returns instantly.
+// Exact-match only (variations carry a different prompt), capped, env-disableable.
+const rewindCache = new Map<string, { at: number; result: ImageGenResult }>();
+function rewindCacheKey(prompt: string, width: number, height: number) {
+  return `${width}x${height}:${String(prompt || '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
+}
+function rewindCacheGet(key: string): ImageGenResult | null {
+  if (process.env.REWIND_CACHE === '0') return null;
+  const hit = rewindCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > 15 * 60_000) { rewindCache.delete(key); return null; }
+  return { ...hit.result, ms: 0, engine: (hit.result.engine || 'rewind') + ':cache' };
+}
+function rewindCachePut(key: string, result: ImageGenResult) {
+  if (process.env.REWIND_CACHE === '0' || !result.dataUrl) return;
+  rewindCache.set(key, { at: Date.now(), result });
+  while (rewindCache.size > 24) rewindCache.delete(rewindCache.keys().next().value as string);
+}
+
+/** Rewind 1.5 public image chain: Google (Tier 2) inside Rewind, hedged against the
+ *  fast free tiers, then the legacy fallbacks. Public names only. */
 export async function generateImageChain(
   prompt: string,
   width = 1024,
@@ -164,19 +185,89 @@ export async function generateImageChain(
 ): Promise<ImageGenResult> {
   const t0 = Date.now();
   const tried: string[] = [];
-  try {
-    const fast = await generateRewindFast(prompt, width, height, { signal: opts.signal, tried });
-    if (fast) {
-      try { console.log(`[rewind] ${fast.engine} ${fast.ms}ms tried=${tried.join(',')}`); } catch {}
-      return { dataUrl: `data:${fast.mime};base64,${fast.buf.toString('base64')}`, provider: REWIND_NAME, model: REWIND_ID, engine: fast.engine, ms: fast.ms, chainTried: tried };
+  const cacheKey = rewindCacheKey(prompt, width, height);
+  const cached = rewindCacheGet(cacheKey);
+  if (cached) return cached;
+  const finish = (r: ImageGenResult) => { rewindCachePut(cacheKey, r); return r; };
+
+  if (googleMediaFirst()) {
+    // Speed pass: Google starts now; the Rewind fast tiers hedge in after
+    // REWIND_GOOGLE_HEDGE_MS (default 3s) or at once if Google fails. If a fast
+    // tier wins first, Google gets a short grace window (default 2.5s) so its
+    // quality still wins when it is close; otherwise the fast image is returned
+    // and Google is aborted. Worst case is bounded by the fast tiers, not by a
+    // sequential Google-then-Rewind wait.
+    const hedgeMs = Number(process.env.REWIND_GOOGLE_HEDGE_MS) >= 0 ? Number(process.env.REWIND_GOOGLE_HEDGE_MS) : 3000;
+    const graceMs = Number(process.env.REWIND_GOOGLE_GRACE_MS) >= 0 ? Number(process.env.REWIND_GOOGLE_GRACE_MS) : 2500;
+    const gCtl = new AbortController();
+    const fCtl = new AbortController();
+    const onAbort = () => { gCtl.abort(); fCtl.abort(); };
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+    let googleErr: any = null;
+    const googleP = generateGoogleImage(prompt, width, height, { signal: gCtl.signal })
+      .then((g) => ({ kind: 'google' as const, g }))
+      .catch((e: any) => { googleErr = e; return { kind: 'google-fail' as const, e }; });
+    let fastP: Promise<any> | null = null;
+    const startFast = () => {
+      if (!fastP) fastP = generateRewindFast(prompt, width, height, { signal: fCtl.signal, tried })
+        .then((fast) => ({ kind: 'fast' as const, fast }))
+        .catch((e: any) => ({ kind: 'fast-fail' as const, e }));
+      return fastP;
+    };
+    let hedgeTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const first = await Promise.race([googleP, new Promise<any>((res) => { hedgeTimer = setTimeout(() => res(startFast()), hedgeMs); }).then((p) => p)]);
+      if (first.kind === 'google') {
+        clearTimeout(hedgeTimer); fCtl.abort();
+        tried.push(...first.g.tried);
+        try { console.log(`[rewind] google ${first.g.model} ${Date.now() - t0}ms`); } catch {}
+        return finish({ dataUrl: `data:${first.g.mime};base64,${first.g.buf.toString('base64')}`, provider: REWIND_NAME, model: REWIND_ID, engine: 'google:' + first.g.model, ms: Date.now() - t0, chainTried: tried });
+      }
+      if (first.kind === 'fast' && first.fast) {
+        const grace = await Promise.race([googleP, new Promise<any>((res) => setTimeout(() => res(null), graceMs))]);
+        if (grace?.kind === 'google') {
+          fCtl.abort();
+          tried.push(...grace.g.tried);
+          return finish({ dataUrl: `data:${grace.g.mime};base64,${grace.g.buf.toString('base64')}`, provider: REWIND_NAME, model: REWIND_ID, engine: 'google:' + grace.g.model, ms: Date.now() - t0, chainTried: tried });
+        }
+        gCtl.abort();
+        try { console.log(`[rewind] ${first.fast.engine} ${Date.now() - t0}ms (google hedged out)`); } catch {}
+        return finish({ dataUrl: `data:${first.fast.mime};base64,${first.fast.buf.toString('base64')}`, provider: REWIND_NAME, model: REWIND_ID, engine: first.fast.engine, ms: Date.now() - t0, chainTried: tried });
+      }
+      // Google failed or fast tiers empty: wait for whichever is still running.
+      const rest = await Promise.allSettled([googleP, startFast()]);
+      for (const r of rest) {
+        if (r.status !== 'fulfilled') continue;
+        const v: any = r.value;
+        if (v.kind === 'google') {
+          tried.push(...v.g.tried);
+          return finish({ dataUrl: `data:${v.g.mime};base64,${v.g.buf.toString('base64')}`, provider: REWIND_NAME, model: REWIND_ID, engine: 'google:' + v.g.model, ms: Date.now() - t0, chainTried: tried });
+        }
+        if (v.kind === 'fast' && v.fast)
+          return finish({ dataUrl: `data:${v.fast.mime};base64,${v.fast.buf.toString('base64')}`, provider: REWIND_NAME, model: REWIND_ID, engine: v.fast.engine, ms: Date.now() - t0, chainTried: tried });
+      }
+      if (opts.signal?.aborted) throw new Error('aborted');
+      tried.push('google:failed:' + String(googleErr?.code || 'error'));
+      try { console.log('[rewind] google+fast failed, legacy fallback:', String(googleErr?.message || googleErr || '')); } catch {}
+    } finally {
+      clearTimeout(hedgeTimer);
+      opts.signal?.removeEventListener('abort', onAbort);
     }
-  } catch (e: any) {
-    if (/Prompt is required/.test(String(e?.message))) throw e;
+  } else {
+    try {
+      const fast = await generateRewindFast(prompt, width, height, { signal: opts.signal, tried });
+      if (fast) {
+        try { console.log(`[rewind] ${fast.engine} ${fast.ms}ms tried=${tried.join(',')}`); } catch {}
+        return finish({ dataUrl: `data:${fast.mime};base64,${fast.buf.toString('base64')}`, provider: REWIND_NAME, model: REWIND_ID, engine: fast.engine, ms: fast.ms, chainTried: tried });
+      }
+    } catch (e: any) {
+      if (/Prompt is required/.test(String(e?.message))) throw e;
+    }
   }
   if (opts.signal?.aborted) throw new Error('aborted');
   const legacy = await legacyImageChain(prompt, width, height);
   try { console.log(`[rewind] legacy ${legacy.model} ${Date.now() - t0}ms`); } catch {}
-  return { dataUrl: legacy.dataUrl, provider: REWIND_NAME, model: REWIND_ID, engine: 'legacy:' + legacy.model, ms: Date.now() - t0, chainTried: [...tried, ...(legacy.chainTried || [])] };
+  return finish({ dataUrl: legacy.dataUrl, provider: REWIND_NAME, model: REWIND_ID, engine: 'legacy:' + legacy.model, ms: Date.now() - t0, chainTried: [...tried, ...(legacy.chainTried || [])] });
 }
 
 async function legacyImageChain(
@@ -680,6 +771,7 @@ async function downloadVideoAsDataUrl(url: string, timeoutMs = 20000): Promise<{
 
 export function getVideoProvidersCatalog(): ProviderInfo[] {
   return [
+    { id: 'google-omni', name: 'Google Gemini Omni Flash', model: GOOGLE_VIDEO_MODELS()[0], kind: 'neural-video', configured: googleMediaConfigured(), freeTier: false },
     { id: 'fal-wan2.1', name: 'Fal.ai Wan 2.1 T2V', model: 'fal-ai/wan/v2.1/1.3b/text-to-video', kind: 'neural-video', configured: !!process.env.FAL_KEY, freeTier: false },
     { id: 'replicate-wan2.1', name: 'Replicate Wan 2.1 / LTX', model: 'wan-video/wan-2.1-t2v-480p', kind: 'neural-video', configured: !!process.env.REPLICATE_API_TOKEN, freeTier: false },
     { id: 'luma-ray2', name: 'Luma Dream Machine Ray 2', model: 'ray-2', kind: 'neural-video', configured: !!process.env.LUMA_API_KEY, freeTier: false },
@@ -710,7 +802,7 @@ export async function generateVideoChain(
   const cleanPrompt = String(prompt || '').trim();
   if (!cleanPrompt) throw new Error('Video prompt is required');
 
-  const duration = Math.min(8, Math.max(2, Math.round(Number(opts.duration) || 4)));
+  const duration = Math.min(15, Math.max(2, Math.round(Number(opts.duration) || 4)));
   const ratio = ['16:9', '9:16', '1:1', '4:3'].includes(String(opts.ratio || '')) ? String(opts.ratio) : '16:9';
   const dims =
     ratio === '9:16' ? { width: 512, height: 704 } :
@@ -719,6 +811,32 @@ export async function generateVideoChain(
     { width: 704, height: 512 };
 
   const chainTried: string[] = [];
+
+  // 0. Google AI (Tier 2) first for video; existing chain is the fallback.
+  if (googleMediaFirst()) {
+    try {
+      let source: { buf: Buffer; mime: string } | undefined;
+      const m = /^data:([^;,]+);base64,(.*)$/s.exec(String(opts.sourceImageUrl || ''));
+      if (m) source = { mime: m[1], buf: Buffer.from(m[2], 'base64') };
+      const g = await generateGoogleVideo(cleanPrompt, { seconds: duration, ratio, source });
+      chainTried.push(...g.tried);
+      return {
+        dataUrl: `data:${g.mime};base64,${g.buf.toString('base64')}`,
+        mimeType: g.mime,
+        provider: 'Google Gemini Omni Flash',
+        model: g.model,
+        duration: g.seconds,
+        ratio,
+        width: ratio === '9:16' ? 720 : 1280,
+        height: ratio === '9:16' ? 1280 : 720,
+        isNeuralVideo: true,
+        chainTried,
+      };
+    } catch (e: any) {
+      chainTried.push('google:failed:' + String(e?.code || 'error'));
+      try { console.log('[video] google failed, falling back:', String(e?.message || e)); } catch {}
+    }
+  }
 
   // 1. Fal.ai Wan 2.1 / LTX-Video
   if (process.env.FAL_KEY) {

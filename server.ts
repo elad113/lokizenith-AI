@@ -218,10 +218,6 @@ import { registerFileAnalysisRoutes } from './src/server/fileAnalysis.ts';
 import { registerEnterprise } from './src/server/enterprise.ts';
 import { registerPowerHub } from './src/server/powerHub.ts';
 import { registerMeetings } from './src/server/meetings.ts';
-import { registerAdminCodesRoutes, redeemAdminCode } from './src/server/adminCodes.ts';
-import { registerMissionsProjects, sourcesDirectiveFor } from './src/server/missionsProjects.ts';
-import { registerPlatform61Routes } from './src/server/platform61.ts';
-import { registerPlatform67Routes } from './src/server/platform67.ts';
 import { registerAccountSecurityRoutes, acceptLegalOnRegister, applyLegalAcceptance, attachRegisterEmail, enhanceSanitizedAccount, sendPendingEmailConfirmation, LEGAL_VERSION } from './src/server/accountSecurity.ts';
 import { registerBrowseRoutes, browseOpen, browseContextFromMessages } from './src/server/browse.ts';
 import { registerSiteGeneratorRoutes } from './src/server/siteGenerator.ts';
@@ -2214,10 +2210,6 @@ How you work:
   registerEnterprise(app, { getAuthUser });
   registerPowerHub(app, { getAuthUser });
   registerMeetings(app, { getAuthUser });
-  registerAdminCodesRoutes(app, { getAuthUser, isAdmin: (u: any) => hasAdminAccess(u) || isRootAdminAccount(u), sendToUser, pushAdminOverviewToAdmins });
-  registerMissionsProjects(app, { getAuthUser });
-  registerPlatform61Routes(app, { getAuthUser });
-  registerPlatform67Routes(app, { getAuthUser });
   registerLokiBot(app, req => getUserByToken(String(req.headers['x-lz-token'] || '')));
   registerSandbox(app, { getUser: getAuthUser, tierOf: tierOfUser, subjectOf: subjectOfReq }); // BUI-19 AI computer
   registerBui11(app, { getAuthUser });
@@ -2928,8 +2920,7 @@ How you work:
     const user = getAuthUser(req); // anyone may redeem; guests get an account on success
     const code = String(req.body?.code || '');
     const kindHint = req.body?.kind === 'dev' ? 'dev' : req.body?.kind === 'gift' ? 'gift' : undefined;
-    const ac: any = user ? redeemAdminCode(user, code, kindHint) : null;
-    const out: any = ac ? { ...ac, userId: user.id } : redeemCodeForAnyone(user, code, kindHint);
+    const out: any = redeemCodeForAnyone(user, code, kindHint);
     if (!out.ok) return res.status(400).json(out);
     sendToUser(out.userId, {
       type: 'quota:update',
@@ -5722,7 +5713,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
       const isUltraFast = Number(level) === 4 || mode === 'ultra';
       const isFastChat = isTurbo || isUltraFast;
       let responseText = '';
-      const platDirective = [adminDirectiveFor(tier), sourcesDirectiveFor(authUser, req.body?.sourcesMode === true || req.headers['x-lz-sources-mode'] === '1')].filter(Boolean).join('\n');
+      const platDirective = adminDirectiveFor(tier);
       let visitedPages = '';
       try { visitedPages = await browseContextFromMessages(messages || []); } catch {}
       const combinedSys =
@@ -5993,7 +5984,7 @@ Keep scores realistic (90-99 Trustable, 70-89 Reliable, 45-69 Verify Carefully, 
 
       let visitedPages = '';
       try { visitedPages = await browseContextFromMessages(messages || []); } catch {}
-      const platDirective = [adminDirectiveFor(tier), sourcesDirectiveFor(authUser, req.body?.sourcesMode === true || req.headers['x-lz-sources-mode'] === '1')].filter(Boolean).join('\n');
+      const platDirective = adminDirectiveFor(tier);
       const lengthDirective = answerLength ? `\n\n[${buildAnswerLengthInstruction(answerLength)}]` + (isLslChat ? '' : buildLongFormDirective(answerLength, lastUserText)) : '';
       const lslDirective = isLslChat ? `\n\n${buildChatLslDirective()}` : '';
       const speedDirective = buildFastSpeedDirective({

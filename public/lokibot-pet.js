@@ -56,9 +56,20 @@ function rig(bot){
   root=new T.Group();scene.add(root);
   head=new T.Group();root.add(head);
   const dark='#190f25';
-  pillow(bot.kind,bot.color);
+  const fluffy=['heart','star','cloud','moon','drop','bloom','horn'];
+  const kind=fluffy.includes(bot.kind)?bot.kind:({orb:'moon',sprout:'drop',comet:'bloom',cube:'horn'}[bot.kind]||'heart');
+  if(['heart','star','cloud'].includes(kind))pillow(kind,bot.color);
+  else{
+    // Realistic fluffy mascot image on a gently floating plane; face is in the artwork.
+    new T.TextureLoader().load('/lokibot-'+kind+'.webp',tex=>{
+      tex.colorSpace=T.SRGBColorSpace;
+      const m=mesh(head,new T.PlaneGeometry(3,3),new T.MeshBasicMaterial({map:tex,transparent:true,alphaTest:.05}),0,0,0);
+      m.name='fluffy-mascot';
+    });
+  }
   lids=[];
-  for(const s of [-1,1]){
+  const drawnFace=['heart','star','cloud'].includes(kind);
+  for(const s of drawnFace?[-1,1]:[]){
     const eye=new T.Group();head.add(eye);eye.position.set(s*.39,.041,.671);lids.push(eye);
     gloss(eye,0,0,0,.167,.206,.108,'#301325',.23);
     gloss(eye,0,.013,.037,.156,.18,.097,'#0a0816',.08);
@@ -67,15 +78,15 @@ function rig(bot){
     stroke(head,[[s*.3,.326,.673],[s*.393,.367,.676],[s*.48,.341,.661]],.022,dark);
     for(let k=0;k<3;k++)gloss(head,s*(.55+k*.055),-.204+Math.sin(k*2)*.033,.666,.016,.017,.012,'#ffdfd0');
   }
-  stroke(head,[[-.145,-.133,.69],[0,-.226,.706],[.145,-.133,.69]],.027,dark);
-  for(const x of [-.145,.145])gloss(head,x,-.133,.69,.027,.027,.027,dark);
+  if(drawnFace){stroke(head,[[-.145,-.133,.69],[0,-.226,.706],[.145,-.133,.69]],.027,dark);
+  for(const x of [-.145,.145])gloss(head,x,-.133,.69,.027,.027,.027,dark);}
   laptop=new T.Group();root.add(laptop);laptop.position.set(0,-.75,1);
   mesh(laptop,new T.BoxGeometry(1.28,.73,.06),new T.MeshStandardMaterial({color:'#46465d'}),0,0,0);
   gloss(laptop,0,0,.035,.082,.082,.02,'#eaeaff');
   pencil=new T.Group();root.add(pencil);pencil.rotation.z=-.54;
   mesh(pencil,new T.CylinderGeometry(.064,.064,.81,12),new T.MeshStandardMaterial({color:'#ffc447'}),0,0,0);
   mesh(pencil,new T.ConeGeometry(.064,.16,12),new T.MeshStandardMaterial({color:'#ffddad'}),0,-.48,0).rotation.x=Math.PI;
-  const hat=new T.Group();head.add(hat);hat.position.set(bot.kind==='heart'?-.39:.08,bot.kind==='star'?1.03:.86,.54);hat.rotation.z=.2;
+  const hat=new T.Group();head.add(hat);hat.position.set(kind==='heart'?-.39:.08,kind==='star'?1.03:.86,.54);hat.rotation.z=.2;
   if(bot.hat==='cap'){
     gloss(hat,0,.059,0,.682,.38,.635,'#27325e');
     gloss(hat,.103,.002,.51,.696,.055,.465,'#384981');
@@ -119,7 +130,7 @@ export function pet(canvas,bot,action='idle'){
   }catch{
     const fallback=new Image();
     fallback.onload=()=>ctx.drawImage(fallback,0,0,canvas.width,canvas.height);
-    fallback.src='/lokibot-'+bot.kind+'.webp';return;
+    fallback.src='/lokibot-'+({orb:'moon',sprout:'drop',comet:'bloom',cube:'horn'}[bot.kind]||bot.kind||'heart')+'.webp';return;
   }
   const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
   let last=-100;
@@ -134,7 +145,7 @@ export function pet(canvas,bot,action='idle'){
     head.rotation.y=Math.sin(t*(search?3:.98))*(search?.31:.099);
     head.rotation.z=.075*Math.sin(t*1.55)+.04;
     head.rotation.x=(coding?.17:0)+Math.cos(t*2)*.043;
-    root.position.y=.036*Math.sin(t*2.35);
+    root.position.y=.07*Math.sin(t*2.35);root.scale.setScalar(1+.02*Math.sin(t*3.1));
     tool.visible=search;tool.position.x=.51+.22*Math.sin(t*3);
     laptop.visible=coding;laptop.rotation.x=.12*Math.sin(t*12);
     pencil.visible=writing||action==='reviewing the group';

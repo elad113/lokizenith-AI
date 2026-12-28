@@ -7,7 +7,7 @@ async function derive(password,salt){
   const base=await crypto.subtle.importKey('raw',bytes(password),'PBKDF2',false,['deriveKey']);
   return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
-export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list,signIn}){
+export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list,onResult}){
   let session=0;
   const errors=msg=>{
     const p=$('#toolFeedback');
@@ -53,16 +53,11 @@ export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list,signI
     });
   }
   sheet.addEventListener('close',()=>{session++;sheet.replaceChildren();});
-  return async function tools(kind){
+  return async function tools(kind,prefill={}){
     const s=++session;
     if(kind==='vault')return vault();
-    const owner=bot(),title=kind==='mail'?'Your LokiBots mailbox':owner.name+' · Computer';
-    if(!token){
-      const description=kind==='mail'?'Sign in to choose your account mailbox. All your bots share it.':kind==='vm'?'Sign in to connect a private Linux desktop.': 'Sign in to schedule a task.';
-      show(title,`<p>${description}</p><button class="primary" id="toolSignIn">Sign in</button>`);
-      bind('#toolSignIn',()=>signIn?.());
-      return;
-    }
+    const owner=bot(),title=owner.name+(kind==='mail'?' · Mailbox':' · Computer');
+    if(!token)return show(title,'<p>Sign in to use connected tools.</p>');
     if(kind==='routine'){
       if(!token)return show('Schedule a task','Sign in to schedule tasks.');
       show('Schedule a task',`<p>Run with ${esc(owner.name)}’s instructions. Results appear in Lokizenith Routines. No mail or desktop actions are authorized.</p>
@@ -95,26 +90,19 @@ export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list,signI
     try{
       const state=await call('status');
       if(!state.access[kind]){
-        const service=kind==='mail'?'Mailbox':'Linux desktop';
-        const stateKey=kind==='mail'?'mailState':'vmState';
-        const reason=state.access[stateKey]==='unconfigured'?`${service} service is not connected yet. Your account is signed in.`:
-          `${service} is not enabled for this account. Contact the site owner if you need access.`;
-        show(title,`<p>${esc(reason)}</p><button id="retryConnection">Check again</button>`);
-        bind('#retryConnection',()=>tools(kind));
+        const missing=kind==='mail'?'AgentMail לא מחובר בשרת: חסר AGENTMAIL_API_KEY או דומיין מאומת ('+esc(state.access.domain)+'). מנהל האתר צריך להגדיר את המפתח בהגדרות השרת.':'E2B לא מחובר בשרת: חסר E2B_API_KEY בהגדרות השרת. מנהל האתר צריך להגדיר את המפתח.';
+        show(title,`<p>${missing}</p><button class="primary" id="connectInfo">מה צריך כדי לחבר?</button>`);
+        bind('#connectInfo',async()=>{show(title,'<p>'+missing+'</p><p>אחרי שהמפתח מוגדר בשרת, פתחו שוב את הכלי והוא יעבוד מיד. הבוט עצמו לא יכול להגדיר מפתחות שרת.</p>');});
         return;
       }
       const last=list().filter(m=>m.by===owner.id).at(-1)?.text||'';
       if(kind==='mail'){
         if(!state.email){
-          if(state.mailChoices?.length){
-            show(title,`<p>Choose one of your existing addresses to share across your bots. No inbox will be deleted.</p>
-              <label>Existing mailbox<select id="existingMailbox">${state.mailChoices.map(email=>`<option value="${esc(email)}">${esc(email)}</option>`).join('')}</select></label>
-              <button class="primary" id="selectMailbox">Use this address</button>`);
-            bind('#selectMailbox',async()=>{await call('mail.select',{email:$('#existingMailbox').value});await tools(kind);});
-            return;
-          }
-          show(title,`<p>Create one address for your account. Every bot you own uses the same mailbox. Nothing is created at sign-in.</p><label>Choose a permanent address<input id="handle" maxlength="32" placeholder="handle"></label>@${esc(state.access.domain)}<button class="primary" id="link">Create mailbox</button>`);
-          bind('#link',async()=>{await call('mail.create',{handle:$('#handle').value.trim()});await tools(kind);});
+          show(title,'<p>מקצה ל'+esc(owner.name)+' תיבת מייל אוטומטית…</p>');
+          const r=await call('provision');
+          if(r.mail?.state==='ready')return tools(kind,prefill);
+          show(title,'<p>'+esc(r.mail?.reason||'המייל מוקצה ברקע, ננסה שוב אוטומטית.')+'</p>');
+          setTimeout(()=>{if(sheet.open)tools(kind,prefill);},15000);
           return;
         }
         function compose(to='',subject='',body=''){
@@ -124,11 +112,12 @@ export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list,signI
           bind('#sendLetter',async()=>{
             const mail={to:$('#to').value,subject:$('#subject').value,text:$('#body').value};
             if(!confirm('Send from '+state.email+' to '+mail.to+'?\n'+mail.subject+'\n\n'+mail.text))return;
-            await call('mail.send',mail);sheet.close();toast('Message sent');
+            await call('mail.send',mail);sheet.close();toast('Message sent');onResult?.('## המייל נשלח\n**אל:** '+mail.to+'\n**נושא:** '+mail.subject+'\n\n'+mail.text);
           });
         }
+        if(prefill.to||prefill.body)return compose(prefill.to||'',prefill.subject||'',prefill.body||'');
         const page=await call('mail.list');
-        show(title,`<p>${esc(state.email)} · Shared by your bots</p><button class="primary" id="compose">Compose</button>${last?'<button id="draft">Use last bot answer as draft</button>':''}
+        show(title,`<p>${esc(state.email)}</p><button class="primary" id="compose">Compose</button>${last?'<button id="draft">Use last bot answer as draft</button>':''}
           <h4>Recent mail</h4>${page.messages.map((m,i)=>`<button class="letter" id="letter${i}">${esc(m.subject||'No subject')}<small>${esc(m.from)}</small></button>`).join('')||'<p>No messages yet.</p>'}`);
         bind('#compose',()=>compose());bind('#draft',()=>compose('','',last));
         page.messages.forEach((m,i)=>bind('#letter'+i,async()=>{
@@ -144,8 +133,12 @@ export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list,signI
         }));
       }else{
         if(!state.computer){
-          show(title,'<p>Create an isolated Linux desktop with internet access. Provider charges may apply. The computer pauses after ten minutes of inactivity.</p><button class="primary" id="link">Create computer</button>');
-          bind('#link',async()=>{await call('vm.create');await tools(kind);});return;
+          show(title,'<p>מקצה ל'+esc(owner.name)+' מחשב Linux משלו בענן אוטומטית…</p>');
+          const r=await call('provision');
+          if(r.vm?.state==='ready')return tools(kind,prefill);
+          show(title,'<p>'+esc(r.vm?.reason||'המחשב מוקצה ברקע, ננסה שוב אוטומטית.')+'</p>');
+          setTimeout(()=>{if(sheet.open)tools(kind,prefill);},15000);
+          return;
         }
         show(title,`<div class="desktop"><p>Click the screen to interact. Use your own judgment before signing in or buying anything.</p>
           <img id="screen" alt="Remote Linux desktop"><div class="pair"><button id="refresh">Refresh</button><button id="up">↑ Scroll</button><button id="down">↓ Scroll</button><button id="pause">Pause</button></div>
@@ -155,7 +148,8 @@ export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list,signI
           <div class="pair"><button id="write">Type</button>${['Return','Tab','BackSpace','Escape','ctrl+l'].map((k,i)=>`<button id="key${i}">${k}</button>`).join('')}</div>
           <label>Linux terminal · review commands before running<textarea id="cmd" rows="3"></textarea></label>
           <button id="run" class="primary">Review & run</button><pre id="out"></pre></div>`);
-        $('#cmd').value=last.match(/\x60{3}(?:sh|bash|shell)\n([\s\S]*?)\x60{3}/)?.[1]||'';
+        if(prefill.goal)$('#goal').value=prefill.goal;
+        $('#cmd').value=prefill.command||last.match(/\x60{3}(?:sh|bash|shell)\n([\s\S]*?)\x60{3}/)?.[1]||'';
         let generation=0;
         bind('#suggest',async()=>{
           const goal=$('#goal').value.trim();
@@ -202,20 +196,11 @@ export function mountTools({$,sheet,api,modal,toast,esc,token,uid,bot,list,signI
           const command=$('#cmd').value;
           if(!confirm('Run this command on '+owner.name+'’s Linux computer?\n\n'+command))return;
           const r=await call('vm.run',{command});
-          $('#out').textContent='Exit '+r.exit+'\n'+r.output;
+          $('#out').textContent='Exit '+r.exit+'\n'+r.output;onResult?.('## בוצע במחשב של '+owner.name+'\n```\n'+command+'\n```\nExit '+r.exit+'\n\n```\n'+String(r.output||'').slice(0,4000)+'\n```');
           await screen();
         });
         await screen();
       }
-    }catch(e){
-      if(s!==session)return;
-      if(e.status===401){
-        show(title,'<p>Your session expired. Sign in again to continue.</p><button class="primary" id="toolSignIn">Sign in</button>');
-        bind('#toolSignIn',()=>signIn?.());
-      }else{
-        show(title,`<p>${esc(e.message||'Could not connect right now.')}</p><button id="retryConnection">Try again</button>`);
-        bind('#retryConnection',()=>tools(kind));
-      }
-    }
+    }catch(e){if(s===session)errors(e.message);}
   };
 }

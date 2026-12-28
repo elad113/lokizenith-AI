@@ -771,15 +771,15 @@ async function downloadVideoAsDataUrl(url: string, timeoutMs = 20000): Promise<{
 
 export function getVideoProvidersCatalog(): ProviderInfo[] {
   return [
-    { id: 'google-omni', name: 'Google Gemini Omni Flash', model: GOOGLE_VIDEO_MODELS()[0], kind: 'neural-video', configured: googleMediaConfigured(), freeTier: false },
+    { id: 'nordic-1.1', name: 'Nordic 1.1', model: 'nordic-1.1', kind: 'neural-video', configured: googleMediaConfigured(), freeTier: false },
     { id: 'fal-wan2.1', name: 'Fal.ai Wan 2.1 T2V', model: 'fal-ai/wan/v2.1/1.3b/text-to-video', kind: 'neural-video', configured: !!process.env.FAL_KEY, freeTier: false },
     { id: 'replicate-wan2.1', name: 'Replicate Wan 2.1 / LTX', model: 'wan-video/wan-2.1-t2v-480p', kind: 'neural-video', configured: !!process.env.REPLICATE_API_TOKEN, freeTier: false },
     { id: 'luma-ray2', name: 'Luma Dream Machine Ray 2', model: 'ray-2', kind: 'neural-video', configured: !!process.env.LUMA_API_KEY, freeTier: false },
     { id: 'runway-gen4', name: 'Runway Gen-4 Turbo', model: 'gen4_turbo', kind: 'neural-video', configured: !!process.env.RUNWAY_API_KEY, freeTier: false },
-    { id: 'pollinations-seedance', name: 'Pollinations Seedance / Veo', model: 'seedance', kind: 'neural-video', configured: !!process.env.POLLINATIONS_API_KEY, freeTier: false },
+    { id: 'nordic-1.1-alt', name: 'Nordic 1.1', model: 'nordic-1.1', kind: 'neural-video', configured: !!process.env.POLLINATIONS_API_KEY, freeTier: false },
     { id: 'hf-ltx-video', name: 'Lightricks LTX-Video Distilled', model: 'Lightricks/LTX-Video', kind: 'neural-video', configured: true, freeTier: true },
     { id: 'hf-wan2.1-fast', name: 'Alibaba Wan 2.1 Fast', model: 'Wan-AI/Wan2.1-T2V-14B', kind: 'neural-video', configured: true, freeTier: true },
-    { id: 'airforce-video', name: 'Airforce Video (Veo / Wan 2.5)', model: 'wan2.5-t2v', kind: 'neural-video', configured: true, freeTier: true },
+    { id: 'nordic-1.1-fast', name: 'Nordic 1.1', model: 'nordic-1.1', kind: 'neural-video', configured: true, freeTier: true },
     { id: 'multi-keyframe-cine', name: 'Multi-Keyframe AI Motion Engine', model: 'Lokizen ReWind 2.0', kind: 'neural-video', configured: true, freeTier: true },
   ];
 }
@@ -823,8 +823,8 @@ export async function generateVideoChain(
       return {
         dataUrl: `data:${g.mime};base64,${g.buf.toString('base64')}`,
         mimeType: g.mime,
-        provider: 'Google Gemini Omni Flash',
-        model: g.model,
+        provider: 'Nordic 1.1',
+        model: 'nordic-1.1',
         duration: g.seconds,
         ratio,
         width: ratio === '9:16' ? 720 : 1280,

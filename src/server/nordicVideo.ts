@@ -42,7 +42,7 @@ export interface NordicRequest {
   camera?: string;
   seed?: number | null;
   image?: string | null; // data: URL or https URL (image-to-video)
-  continueFrom?: string | null; // Google Omni interaction id to extend the scene
+  continueFrom?: string | null; // Nordic 1.1 interaction id to extend the scene
 }
 export interface NordicResult {
   buf: Buffer;

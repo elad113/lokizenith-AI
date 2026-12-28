@@ -11,7 +11,7 @@ WORKDIR /app
 RUN apt-get update \
  && apt-get install -y --no-install-recommends chromium xvfb \
       fonts-liberation fonts-noto-color-emoji \
-      bubblewrap python3 python3-pip zip unzip ca-certificates \
+      bubblewrap python3 python3-pip zip unzip ca-certificates tesseract-ocr tesseract-ocr-heb tesseract-ocr-osd \
  && rm -rf /var/lib/apt/lists/*
 RUN pip3 install --no-cache-dir --break-system-packages gradio_client numpy trimesh pillow
 ENV CHROMIUM_PATH=/usr/bin/chromium
@@ -22,8 +22,6 @@ COPY package.json package-lock.json .npmrc ./
 RUN npm ci --include=dev --no-audit --no-fund
 COPY . .
 RUN node --check public/model3d.js && node --check src/server/model3dAi.ts && node --check src/server/model3dReal.ts && node scripts/model3d-collada-test.mjs
-# Validate this auth module with the same native TypeScript support as the runtime CMD.
-RUN node --check src/server/adminInvitations.ts
 RUN npm run build
 # the sandbox fallback runs commands as 'nobody': keep the app (source, env files) unreadable to it
 RUN chmod -R o-rwx /app

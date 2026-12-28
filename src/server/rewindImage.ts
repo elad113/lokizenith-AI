@@ -233,7 +233,7 @@ async function pollinations(prompt: string, w: number, h: number, timeoutMs: num
 }
 
 // NVIDIA hosted models measured 6-23s on Nov 27 2026 (was 2-6s on Nov 25): per-attempt timeouts scale with REWIND_NV_TIMEOUT_SCALE (default 1.6)
-const nvT = (ms: number) => Math.round(ms * (Number(process.env.REWIND_NV_TIMEOUT_SCALE) > 0 ? Number(process.env.REWIND_NV_TIMEOUT_SCALE) : 1.6));
+const nvT = (ms: number) => Math.round(ms * (Number(process.env.REWIND_NV_TIMEOUT_SCALE) > 0 ? Number(process.env.REWIND_NV_TIMEOUT_SCALE) : 1));
 const snap = (v: number, step: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v / step) * step));
 
 type Attempt = { id: string; label: string; run: (sig?: AbortSignal) => Promise<Buffer> };
@@ -243,24 +243,24 @@ function attempts(prompt: string, w: number, h: number) {
   const kw = snap(w, 16, 512, 1344), kh = snap(h, 16, 512, 1344);
   const sw = snap(w, 64, 768, 1344), sh = snap(h, 64, 768, 1344);
   const cw = snap(w, 16, 512, 1344), ch = snap(h, 16, 512, 1344);
-  const nvKlein: Attempt = { id: 'nv-flux2-klein-4b', label: 'A', run: (s) => nvidia('black-forest-labs/flux.2-klein-4b', 'nv-flux2-klein-4b', { prompt, width: kw, height: kh }, nvT(15000), s) };
-  const cfSchnell: Attempt = { id: 'cf-flux1-schnell', label: 'B', run: (s) => cloudflare('@cf/black-forest-labs/flux-1-schnell', 'cf-flux1-schnell', { prompt: prompt.slice(0, 2000), steps: 6 }, false, 12000, s) };
-  const cfLucid: Attempt = { id: 'cf-lucid-origin', label: 'B2', run: (s) => cloudflare('@cf/leonardo/lucid-origin', 'cf-lucid-origin', { prompt: prompt.slice(0, 2000), width: cw, height: ch }, false, 16000, s) };
-  const nvSchnell: Attempt = { id: 'nv-flux1-schnell', label: 'C1', run: (s) => nvidia('black-forest-labs/flux.1-schnell', 'nv-flux1-schnell', { prompt, width: sw, height: sh, steps: 6 }, nvT(15000), s) };
-  const nvFlux3: Attempt = { id: 'nv-flux3-klein', label: 'C2', run: (s) => nvidia('black-forest-labs/flux-3-image-klein', 'nv-flux3-klein', { prompt, width: kw, height: kh }, nvT(22000), s).catch(async (e) => {
+  const nvKlein: Attempt = { id: 'nv-flux2-klein-4b', label: 'A', run: (s) => nvidia('black-forest-labs/flux.2-klein-4b', 'nv-flux2-klein-4b', { prompt, width: kw, height: kh }, nvT(9000), s) };
+  const cfSchnell: Attempt = { id: 'cf-flux1-schnell', label: 'B', run: (s) => cloudflare('@cf/black-forest-labs/flux-1-schnell', 'cf-flux1-schnell', { prompt: prompt.slice(0, 2000), steps: 6 }, false, 8000, s) };
+  const cfLucid: Attempt = { id: 'cf-lucid-origin', label: 'B2', run: (s) => cloudflare('@cf/leonardo/lucid-origin', 'cf-lucid-origin', { prompt: prompt.slice(0, 2000), width: cw, height: ch }, false, 9000, s) };
+  const nvSchnell: Attempt = { id: 'nv-flux1-schnell', label: 'C1', run: (s) => nvidia('black-forest-labs/flux.1-schnell', 'nv-flux1-schnell', { prompt, width: sw, height: sh, steps: 6 }, nvT(9000), s) };
+  const nvFlux3: Attempt = { id: 'nv-flux3-klein', label: 'C2', run: (s) => nvidia('black-forest-labs/flux-3-image-klein', 'nv-flux3-klein', { prompt, width: kw, height: kh }, nvT(11000), s).catch(async (e) => {
     // flux-3 may not accept width/height — retry bare once on 422
-    if (/HTTP 422/.test(String(e?.message))) return nvidia('black-forest-labs/flux-3-image-klein', 'nv-flux3-klein', { prompt }, nvT(22000), s);
+    if (/HTTP 422/.test(String(e?.message))) return nvidia('black-forest-labs/flux-3-image-klein', 'nv-flux3-klein', { prompt }, nvT(11000), s);
     throw e;
   }) };
-  const cfKlein9: Attempt = { id: 'cf-flux2-klein-9b', label: 'D1', run: (s) => cloudflare('@cf/black-forest-labs/flux-2-klein-9b', 'cf-flux2-klein-9b', { prompt: prompt.slice(0, 2000), width: cw, height: ch }, true, 20000, s) };
-  const cfPhoenix: Attempt = { id: 'cf-phoenix-1', label: 'D2', run: (s) => cloudflare('@cf/leonardo/phoenix-1.0', 'cf-phoenix-1', { prompt: prompt.slice(0, 2000), width: cw, height: ch }, false, 16000, s) };
+  const cfKlein9: Attempt = { id: 'cf-flux2-klein-9b', label: 'D1', run: (s) => cloudflare('@cf/black-forest-labs/flux-2-klein-9b', 'cf-flux2-klein-9b', { prompt: prompt.slice(0, 2000), width: cw, height: ch }, true, 10000, s) };
+  const cfPhoenix: Attempt = { id: 'cf-phoenix-1', label: 'D2', run: (s) => cloudflare('@cf/leonardo/phoenix-1.0', 'cf-phoenix-1', { prompt: prompt.slice(0, 2000), width: cw, height: ch }, false, 9000, s) };
   // Q: quality tier hedged into the first race; only listed when its key exists, so an
   // unconfigured engine can never kick the schnell hedge early by failing instantly.
   const quality: Array<{ a: Attempt; delayMs: number }> = [];
   if (String(process.env.POLLINATIONS_API_KEY || '').trim())
-    quality.push({ a: { id: 'pollinations-flux', label: 'Q1', run: (s) => pollinations(prompt, snap(w, 16, 512, 1280), snap(h, 16, 512, 1280), 30000, s) }, delayMs: envMs('REWIND_POLLINATIONS_HEDGE_MS', 2000) });
+    quality.push({ a: { id: 'pollinations-flux', label: 'Q1', run: (s) => pollinations(prompt, snap(w, 16, 512, 1280), snap(h, 16, 512, 1280), 12000, s) }, delayMs: envMs('REWIND_POLLINATIONS_HEDGE_MS', 800) });
   if (String(process.env.FAL_KEY || '').trim())
-    quality.push({ a: { id: 'fal-flux-dev', label: 'Q2', run: (s) => falFluxDev(prompt, kw, kh, 40000, s) }, delayMs: envMs('REWIND_FAL_HEDGE_MS', 3000) });
+    quality.push({ a: { id: 'fal-flux-dev', label: 'Q2', run: (s) => falFluxDev(prompt, kw, kh, 15000, s) }, delayMs: envMs('REWIND_FAL_HEDGE_MS', 1500) });
   return { first: nvKlein, hedge: square ? cfSchnell : cfLucid, quality, groupC: square ? [nvSchnell, nvFlux3, cfLucid] : [nvSchnell, nvFlux3, cfSchnell], groupD: [cfKlein9, cfPhoenix] };
 }
 
@@ -268,7 +268,7 @@ function attempts(prompt: string, w: number, h: number) {
 // ---- extra NVIDIA image models (BUI-29): slower / heavier models appended as late fallbacks ----
 // Override with env REWIND_NV_IMAGE_MODELS = "slug[:timeoutMs],slug[:timeoutMs],..." (order = run order, run in parallel
 // as one extra tier after every existing tier failed). Set to "off" to disable. Unknown slugs get a plain {prompt,width,height} body.
-const NV_EXTRA_DEFAULT = 'black-forest-labs/flux.1-dev:30000';
+const NV_EXTRA_DEFAULT = 'black-forest-labs/flux.1-dev:12000';
 function nvExtraBody(slug: string, prompt: string, w: number, h: number): any {
   const dw = snap(w, 64, 768, 1344), dh = snap(h, 64, 768, 1344);
   if (/flux\.1-dev$/.test(slug)) return { prompt, width: dw, height: dh, steps: 20, cfg_scale: 3.5 };
@@ -360,12 +360,13 @@ export async function generateRewindFast(prompt: string, width = 1024, height = 
   const done = (r: RewindImage | null) => (r ? { ...r, ms: Date.now() - t0 } : null);
   // first race: A now, quality tier hedged in at 2-3s, schnell/Lucid hedge at 4s;
   // any failure/filter starts the delayed attempts immediately (see race()).
-  let r = await race([{ a: at.first, delayMs: 0 }, ...at.quality, { a: at.hedge, delayMs: 4000 }], tried, opts.signal);
-  if (r) return done(r);
+  const deadline = t0 + (Number(process.env.REWIND_FAST_DEADLINE_MS) > 0 ? Number(process.env.REWIND_FAST_DEADLINE_MS) : 14_000);
+  let r = await race([{ a: at.first, delayMs: 0 }, ...at.quality, { a: at.hedge, delayMs: 1200 }], tried, opts.signal);
+  if (r || Date.now() > deadline) return done(r);
   r = await race(at.groupC.map((a) => ({ a, delayMs: 0 })), tried, opts.signal);
-  if (r) return done(r);
+  if (r || Date.now() > deadline) return done(r);
   r = await race(at.groupD.map((a) => ({ a, delayMs: 0 })), tried, opts.signal);
-  if (r) return done(r);
+  if (r || Date.now() > deadline) return done(r);
   // BUI-29: extra NVIDIA models (FLUX.1-dev, ...) as one more parallel tier before the legacy chain
   const wantW = Number(width) || 1024, wantH = Number(height) || 1024;
   const extra = nvExtraAttempts(p, wantW, wantH);

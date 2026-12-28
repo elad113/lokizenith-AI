@@ -11,12 +11,13 @@ export type VisionRoute = { provider: ChainProviderId; model: string };
 
 /** Only multimodal models — never send a photo to a text-only host (they hang or "win" without seeing it). */
 export const VISION_ROUTES: VisionRoute[] = [
-  // Google AI Tier 2 first (best Hebrew OCR/detail), existing free lanes as fallback.
-  ...GEMINI_CHAIN_IDS.map((model) => ({ provider: 'gemini' as const, model })),
+  { provider: 'gemini', model: 'gemini-3.1-flash-lite' },
   { provider: 'groq', model: 'qwen/qwen3.8-27b' },
+  { provider: 'gemini', model: 'gemini-3.8-flash' },
   { provider: 'sambanova', model: 'Llama-4-Maverick-17B-128E-Instruct' },
   { provider: 'zai', model: 'glm-4.6v-flash' },
   { provider: 'cloudflare', model: '@cf/meta/llama-3.2-11b-vision-instruct' },
+  ...GEMINI_CHAIN_IDS.map((model) => ({ provider: 'gemini' as const, model })),
   { provider: 'openrouter', model: 'nvidia/nemotron-3.5-super-vl:free' },
   { provider: 'nvidia', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b' },
   { provider: 'openai', model: 'gpt-4o-mini' },
@@ -186,8 +187,8 @@ export function visionImageDims(dataUrl: string): { w: number; h: number } | nul
  * each upscaled to ~1200px wide so small text/numbers stay readable for the model.
  * Returns [] for small images or when PIL is unavailable.
  */
-export async function tileVisionDataUrl(dataUrl: string): Promise<string[]> {
-  const oriented = await orientVisionDataUrl(dataUrl, 2400, false);
+export async function tileVisionDataUrl(dataUrl: string, alreadyOriented = false): Promise<string[]> {
+  const oriented = alreadyOriented ? { url: dataUrl } : await orientVisionDataUrl(dataUrl, 2400, false);
   const parsed = parseDataUrl(oriented.url);
   if (!parsed) return [];
   const dim = probeJpeg(parsed.buf) || probePng(parsed.buf);
@@ -230,7 +231,7 @@ const ORIENT_SCRIPT = [
   'def tess(img,psm,lang="heb+eng"):',
   ' b=io.BytesIO(); img.convert("L").save(b,"JPEG",quality=88)',
   ' try:',
-  '  r=subprocess.run(["tesseract","stdin","stdout","--psm",str(psm),"-l",lang],input=b.getvalue(),capture_output=True,timeout=15)',
+  '  r=subprocess.run(["tesseract","stdin","stdout","--psm",str(psm),"-l",lang],input=b.getvalue(),capture_output=True,timeout=6)',
   '  return r.stdout.decode("utf-8","ignore")',
   ' except Exception:',
   '  return ""',
@@ -274,7 +275,7 @@ export async function orientVisionDataUrl(dataUrl: string, maxPx = 1600, withOcr
   const key = crypto.createHash('sha256').update(parsed.buf).digest('hex') + ':' + maxPx + ':' + (withOcr ? 'ocr' : 'fast');
   const hit = orientCache.get(key);
   if (hit) return { ...hit, ms: Date.now() - t0 };
-  const out = await runStdinRaw('python3', ['-c', ORIENT_SCRIPT, String(maxPx), withOcr ? 'full' : 'orient'], parsed.buf, 20_000);
+  const out = await runStdinRaw('python3', ['-c', ORIENT_SCRIPT, String(maxPx), withOcr ? 'full' : 'orient'], parsed.buf, 8_000);
   if (!out) return { url: dataUrl, rotation: 0, method: 'unavailable', ocr: '', ms: Date.now() - t0 };
   try {
     const j = JSON.parse(out.toString('utf8'));
@@ -308,7 +309,7 @@ export function validateVisionAnswer(text: string, ocr: string, question = ''): 
     const hit = ocrTokens.filter((tok) => t.includes(tok)).length;
     const overlap = hit / ocrTokens.length;
     const wantsText = /read|ocr|text|analy|קרא|טקסט|נתח|מה כתוב/i.test(question) || !question;
-    if (wantsText && overlap < 0.12) return { ok: false, reason: 'low-ocr-overlap', overlap };
+    if (wantsText && overlap < (ocrTokens.length >= 20 ? 0.25 : 0.12)) return { ok: false, reason: 'low-ocr-overlap', overlap };
     return { ok: true, reason: '', overlap };
   }
   return { ok: true, reason: '', overlap: 0 };

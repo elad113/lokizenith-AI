@@ -220,7 +220,7 @@ async function gradioUpload(base: string, img: { buf: Buffer; mime: string }, si
   if (!p) throw new TierError('upload', 'upload returned no path');
   return { path: p, orig_name: 'frame.' + ext, mime_type: img.mime, meta: { _type: 'gradio.FileData' } };
 }
-async function gradioCall(base: string, apiName: string, data: unknown[], signal: AbortSignal, onProgress: Progress, maxQueueSec = 120): Promise<any[]> {
+async function gradioCall(base: string, apiName: string, data: unknown[], signal: AbortSignal, onProgress: Progress, maxQueueSec = 45): Promise<any[]> {
   const fn = await fnIndex(base, apiName, signal);
   const session = 'lz' + Math.random().toString(36).slice(2, 12);
   const join = await fetch(`${base}/gradio_api/queue/join`, {
@@ -296,7 +296,7 @@ const LTX2 = 'https://lightricks-ltx-2-5.hf.space';
 const WAN = 'https://r3gm-wan2-2-fp8da-aoti-preview.hf.space'; // single-replica (the multi-replica fork loses queue sessions)
 const COG = 'https://zai-org-cogvideox-5b-space.hf.space';
 
-async function runGradioVideo(base: string, api: string, data: unknown[], ctx: Ctx, maxQueueSec = 120): Promise<Buffer> {
+async function runGradioVideo(base: string, api: string, data: unknown[], ctx: Ctx, maxQueueSec = 45): Promise<Buffer> {
   const out = await gradioCall(base, api, data, ctx.signal, ctx.onProgress, maxQueueSec);
   const url = gradioFileUrl(base, out[0]);
   if (!url) throw new TierError('failed', 'no video in result');
@@ -307,7 +307,7 @@ async function runGradioVideo(base: string, api: string, data: unknown[], ctx: C
 const TIERS: Tier[] = [
   {
     id: 'google',
-    timeoutMs: 260_000,
+    timeoutMs: 130_000,
     enabled: () => googleMediaFirst(),
     async run(r, seed, ctx) {
       const source = r.image ? await imageBuf(r.image, ctx.signal) : undefined;
@@ -319,7 +319,7 @@ const TIERS: Tier[] = [
   },
   {
     id: 'ltx',
-    timeoutMs: 150_000,
+    timeoutMs: 90_000,
     enabled: () => true,
     async run(r, seed, ctx) {
       const { width, height } = dimsFor(r.ratio, r.quality, 1024);
@@ -334,7 +334,7 @@ const TIERS: Tier[] = [
   },
   {
     id: 'ltx2',
-    timeoutMs: 170_000,
+    timeoutMs: 90_000,
     enabled: () => true,
     async run(r, seed, ctx) {
       const { width, height } = dimsFor(r.ratio, r.quality, 1536, 512, 64);
@@ -347,7 +347,7 @@ const TIERS: Tier[] = [
   },
   {
     id: 'zhipu',
-    timeoutMs: 180_000,
+    timeoutMs: 90_000,
     enabled: () => !!process.env.ZHIPU_API_KEY,
     async run(r, seed, ctx) {
       const size = r.ratio === '9:16' ? '720x1280' : r.ratio === '1:1' ? '1024x1024' : r.ratio === '3:4' ? '960x1280' : r.ratio === '4:3' ? '1280x960' : '1280x720';
@@ -377,7 +377,7 @@ const TIERS: Tier[] = [
   {
     id: 'wan',
     needsImage: true,
-    timeoutMs: 170_000,
+    timeoutMs: 90_000,
     enabled: () => true,
     async run(r, seed, ctx) {
       const img = r.image ? await imageBuf(r.image, ctx.signal) : await ctx.keyframe();
@@ -390,7 +390,7 @@ const TIERS: Tier[] = [
   },
   {
     id: 'cog',
-    timeoutMs: 200_000,
+    timeoutMs: 90_000,
     enabled: () => true,
     async run(r, seed, ctx) {
       let fileData: any = null;
@@ -401,7 +401,7 @@ const TIERS: Tier[] = [
   },
   {
     id: 'cosmos',
-    timeoutMs: 180_000,
+    timeoutMs: 90_000,
     enabled: () => !!process.env.NVIDIA_API_KEY,
     async run(r, seed, ctx) {
       const res = r.quality === 'high' ? '720' : '480';
@@ -425,7 +425,7 @@ const TIERS: Tier[] = [
   },
   {
     id: 'cf',
-    timeoutMs: 180_000,
+    timeoutMs: 90_000,
     enabled: () => !!(process.env.CF_AI_TOKEN && process.env.CF_AI_ACCOUNT_ID && process.env.LZ_NORDIC_ALLOW_PAID === '1'),
     async run(r, seed, ctx) {
       const input: any = { prompt: buildPrompt(r), duration: r.seconds, resolution: r.quality === 'high' ? '1080p' : '720p', aspect_ratio: r.ratio, draft: r.quality !== 'high', seed, save_audio: false, prompt_upsampling: false };
@@ -452,7 +452,7 @@ const forcedFail = () => new Set(String(process.env.LZ_NORDIC_FORCE_FAIL || '').
 
 export async function generateNordicVideo(
   req: NordicRequest,
-  opts: { signal?: AbortSignal; onProgress?: Progress; keyframe?: (prompt: string, w: number, h: number) => Promise<{ buf: Buffer; mime: string } | null>; log?: (s: string) => void } = {}
+  opts: { signal?: AbortSignal; deadlineMs?: number; onProgress?: Progress; keyframe?: (prompt: string, w: number, h: number) => Promise<{ buf: Buffer; mime: string } | null>; log?: (s: string) => void } = {}
 ): Promise<NordicResult> {
   if (!String(req.prompt || '').trim() && !req.image) throw new TierError('input', 'A prompt is required');
   const t0 = Date.now();
@@ -474,11 +474,14 @@ export async function generateNordicVideo(
     return keyframeP;
   };
   const errors: string[] = [];
+  const overallDeadline = t0 + (opts.deadlineMs && opts.deadlineMs > 0 ? opts.deadlineMs : Number(process.env.LZ_NORDIC_DEADLINE_MS) > 0 ? Number(process.env.LZ_NORDIC_DEADLINE_MS) : 170_000);
   for (const tier of TIERS) {
     if (opts.signal?.aborted) throw new TierError('aborted', 'aborted');
     if (!tier.enabled() || !isHot(tier.id)) continue;
     const ta = Date.now();
-    const lk = linkAbort(opts.signal, tier.timeoutMs);
+    const remaining = overallDeadline - Date.now();
+    if (remaining < 15_000) break;
+    const lk = linkAbort(opts.signal, Math.min(tier.timeoutMs, remaining));
     try {
       if (forced.has(tier.id)) throw new TierError('forced', 'forced failure (test)');
       onProgress({ stage: 'start' });

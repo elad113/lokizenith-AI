@@ -77,13 +77,13 @@ function cacheSet<T extends { at: number }>(m: Map<string, T>, k: string, v: T, 
   if (m.size > max) m.delete(m.keys().next().value as string);
 }
 
-export function candidatesFor(routes: Route[], skip = new Set<string>()): ChainCandidate[] {
+export function candidatesFor(routes: Route[], skip = new Set<string>(), perRoute = 0): ChainCandidate[] {
   const out: ChainCandidate[] = [];
   const seen = new Set<string>();
   for (const r of routes) {
     const spec = PROVIDER_CHAIN_SPECS.find((s) => s.id === r.provider);
     if (!spec) continue;
-    const slots = getHotProviderSlots(r.provider);
+    const slots = getHotProviderSlots(r.provider).slice(0, perRoute > 0 ? perRoute : undefined);
     for (const slot of slots) {
       const key = `${slot.slotId}|${r.model}`;
       if (seen.has(key) || skip.has(key)) continue;
@@ -312,15 +312,15 @@ export function registerFileAnalysisRoutes(
       ].slice(0, 48);
       progress('Preparing images', 15);
       const detailWanted = /detail|small|tiny|read|ocr|text|number|exact|zoom|פרט|קטן|טקסט|מספר|מדויק|קרא|תמלל/i.test(question) || rawImages.length === 1;
-      const [orientedImgs, tileUrls] = await Promise.all([
-        Promise.all(rawImages.map((u) => orientVisionDataUrl(u, 1600, false))),
-        detailWanted && rawImages.length ? Promise.all(rawImages.slice(0, 2).map((u) => tileVisionDataUrl(u))).then((a) => a.flat()) : Promise.resolve([] as string[]),
-      ]);
+      const orientedImgs = await Promise.all(rawImages.map((u, i) => orientVisionDataUrl(u, 1600, i < 2)));
+      const earlyOcr = orientedImgs.map((o) => o.ocr).filter((t) => t.length > 60).join('\n---\n');
+      if (earlyOcr) delta((/[\u0590-\u05FF]/.test(question) ? 'קריאת טקסט ראשונית מהתמונה:\n\n' : 'Initial text read from the image:\n\n') + earlyOcr.slice(0, 3000) + '\n\n---\n\n');
+      const tileUrls = detailWanted && orientedImgs.length
+        ? (await Promise.all(orientedImgs.slice(0, 2).map((o) => tileVisionDataUrl(o.url, true)))).flat()
+        : [];
       const overviewUrls = orientedImgs.map((o) => o.url);
-      let ocrText = '';
-      const ocrPromise = Promise.all(overviewUrls.map((u) => orientVisionDataUrl(u, 1600, true)))
-        .then((a) => { ocrText = a.map((o) => o.ocr).filter((t) => t.length > 30).join('\n---\n'); return ocrText; })
-        .catch(() => '');
+      let ocrText = orientedImgs.map((o) => o.ocr).filter((t) => t.length > 30).join('\n---\n');
+      const ocrPromise = Promise.resolve(ocrText);
       const rotations = orientedImgs.map((o) => o.rotation).filter(Boolean);
       if (rotations.length) progress(`Straightened rotated photo (${rotations.join(',')}°)`, 25);
       const imageUrls: string[] = [...overviewUrls, ...tileUrls].slice(0, 64);
@@ -406,7 +406,7 @@ export function registerFileAnalysisRoutes(
       // First useful text fast: upright OCR streams immediately, model answer is
       // buffered + validated against it before release (accuracy not traded for speed).
       const hebrewQ = /[\u0590-\u05FF]/.test(question);
-      let ocrStreamed = false;
+      let ocrStreamed = !!earlyOcr;
       if (imageUrls.length) {
         void ocrPromise.then((t) => {
           if (t.length > 60 && !ocrStreamed && !res.writableEnded) {
@@ -419,15 +419,15 @@ export function registerFileAnalysisRoutes(
       let modelBuf = '';
       const collect = (d: string) => { modelBuf += d; };
       const raced = await hedgedStream({
-        candidates: candidatesFor(routes),
+        candidates: candidatesFor(routes, new Set(), imageUrls.length ? 1 : 0),
         messages,
         systemInstruction: sys,
         maxTokens,
         promptTokens,
-        hedgeMs: imageUrls.length ? 2000 : promptTokens > 6500 ? 1800 : 1100, // Google vision gets a head start; fallback hedges in after 2s
-        maxParallel: imageUrls.length ? 4 : 3,
-        firstTokenTimeoutMs: imageUrls.length ? 6000 : promptTokens > 6500 ? 12_000 : 6000,
-        totalTimeoutMs: longMode ? 150_000 : 60_000,
+        hedgeMs: imageUrls.length ? 700 : promptTokens > 6500 ? 1800 : 1100, // Google vision gets a head start; fallback hedges in after 2s
+        maxParallel: imageUrls.length ? 6 : 3,
+        firstTokenTimeoutMs: imageUrls.length ? 2500 : promptTokens > 6500 ? 12_000 : 6000,
+        totalTimeoutMs: imageUrls.length ? 25_000 : longMode ? 150_000 : 60_000,
         onDelta: imageUrls.length ? collect : delta,
         signal: abort.signal,
       });
@@ -435,20 +435,20 @@ export function registerFileAnalysisRoutes(
       if (imageUrls.length) {
         await ocrPromise;
         let verdict = validateVisionAnswer(modelBuf, ocrText, question);
-        for (let round = 0; (!raced.ok || !verdict.ok) && !abort.signal.aborted; round++) {
+        for (let round = 0; round < 1 && (!raced.ok || !verdict.ok) && !abort.signal.aborted && Date.now() - t0 < 35_000; round++) {
           status(round ? `Vision providers busy, retrying (round ${round + 1})` : 'Verifying with another vision model');
-          if (round) await new Promise((r) => setTimeout(r, Math.min(30_000, 2000 * 2 ** Math.min(round, 4))));
+          if (round) await new Promise((r) => setTimeout(r, 500));
           const retryBuf: string[] = [];
           const retry = await hedgedStream({
-            candidates: candidatesFor(routes, new Set(winner ? [winner] : [])),
+            candidates: candidatesFor(routes, new Set(winner ? [winner] : []), 1),
             messages,
             systemInstruction: sys + '\n\nA previous answer was rejected as inaccurate. Read the upright image exactly; do not invent text. OCR GROUND TRUTH:\n' + ocrText.slice(0, 5000),
             maxTokens,
             promptTokens,
-            hedgeMs: 0,
-            maxParallel: 4,
-            firstTokenTimeoutMs: 2500,
-            totalTimeoutMs: 60_000,
+            hedgeMs: 500,
+            maxParallel: 6,
+            firstTokenTimeoutMs: 2000,
+            totalTimeoutMs: 20_000,
             onDelta: (d) => retryBuf.push(d),
             signal: abort.signal,
           });
@@ -463,7 +463,7 @@ export function registerFileAnalysisRoutes(
         else if (modelBuf.trim() && !ocrText) delta(modelBuf);
         else if (!full.trim()) {
           // Never fall back to a text-only model for images (it invents). Vision chain with the image, else honest busy.
-          const r = await streamKeyedAiChain({ messages, systemInstruction: sys, maxTokens, purpose: 'vision', firstTokenTimeoutMs: 4000, totalTimeoutMs: 60_000, onDelta: delta, signal: abort.signal });
+          const r = Date.now() - t0 < 40_000 ? await streamKeyedAiChain({ messages, systemInstruction: sys, maxTokens, purpose: 'vision', firstTokenTimeoutMs: 2500, totalTimeoutMs: 15_000, onDelta: delta, signal: abort.signal }) : { providerId: '', model: '' } as any;
           winner = r.providerId ? `${r.providerId}|${r.model || ''}` : winner;
         }
       } else if (!raced.ok && !full) {

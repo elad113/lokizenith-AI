@@ -115,7 +115,7 @@ function geminiKeys(): string[] {
   return [...new Set(ks)];
 }
 function geminiAttempts(): EditAttempt[] {
-  const models = envList('REWIND_EDIT_GEMINI_MODELS', process.env.LZ_GOOGLE_IMAGE_MODELS || 'gemini-3.1-flash-image,gemini-nano-banana-3,gemini-3.1-flash-lite-image,gemini-3-pro-image');
+  const models = envList('REWIND_EDIT_GEMINI_MODELS', process.env.LZ_GOOGLE_IMAGE_MODELS || 'gemini-3.1-flash-lite-image,gemini-3.1-flash-image,gemini-2.5-flash-image,gemini-nano-banana-3,gemini-3-pro-image');
   const out: EditAttempt[] = [];
   geminiKeys().forEach((key, ki) => {
     for (const model of models) {

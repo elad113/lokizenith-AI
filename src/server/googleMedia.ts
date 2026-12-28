@@ -21,9 +21,9 @@ const envList = (name: string, def: string) =>
 // Fastest quality model first (Rewind 1.5 speed pass): Flash Image leads, Nano Banana
 // is the hedged quality attempt, Pro is last. Env order still wins when set.
 export const GOOGLE_IMAGE_MODELS = () =>
-  envList('LZ_GOOGLE_IMAGE_MODELS', 'gemini-3.1-flash-image,gemini-nano-banana-3,gemini-3.1-flash-lite-image,gemini-3-pro-image');
+  envList('LZ_GOOGLE_IMAGE_MODELS', 'gemini-3.1-flash-lite-image,gemini-3.1-flash-image,gemini-2.5-flash-image,gemini-nano-banana-3,gemini-3-pro-image');
 export const GOOGLE_VIDEO_MODELS = () =>
-  envList('LZ_GOOGLE_VIDEO_MODELS', 'gemini-omni-1.2-flash,veo-3.1-fast-generate-preview');
+  envList('LZ_GOOGLE_VIDEO_MODELS', 'gemini-omni-1.2-flash');
 
 export function googleMediaKeys(): string[] {
   const raw = [
@@ -50,7 +50,7 @@ export const googleMediaStatus = () => ({
 
 function classify(status: number, body: string): GoogleMediaError {
   const b = body.slice(0, 500);
-  if (status === 429 || /quota|rate.?limit|resource_exhausted|credits are depleted/i.test(b))
+  if (status === 402 || status === 429 || /quota|rate.?limit|resource_exhausted|credits are depleted/i.test(b))
     return new GoogleMediaError('GOOGLE_QUOTA', 'Google AI quota or rate limit reached for this key. נסה שוב בעוד דקה, או בדוק מכסה ב-Google AI Studio.', status);
   if (status === 401 || status === 403 || /api key not valid|permission/i.test(b))
     return new GoogleMediaError('GOOGLE_AUTH', 'Google AI key was rejected or lacks permission for this model. בדוק שהמפתח שייך לפרויקט Tier 2.', status);
@@ -120,10 +120,11 @@ export async function generateGoogleImage(
   // first image wins and aborts the rest. Per-attempt timeout drops 75s -> 30s so a
   // hanging model can no longer stall the whole chain. Size is pinned to the
   // requested resolution (1K up to 1024px) instead of a larger default.
-  const hedgeMs = Number(process.env.LZ_GOOGLE_IMAGE_HEDGE_MS) >= 0 ? Number(process.env.LZ_GOOGLE_IMAGE_HEDGE_MS) : 4000;
-  const timeoutMs = Number(process.env.LZ_GOOGLE_IMAGE_TIMEOUT_MS) > 0 ? Number(process.env.LZ_GOOGLE_IMAGE_TIMEOUT_MS) : 30_000;
-  const attempts: Array<{ model: string; key: string }> = [];
-  for (const model of GOOGLE_IMAGE_MODELS()) for (const key of keys) attempts.push({ model, key });
+  const hedgeMs = Number(process.env.LZ_GOOGLE_IMAGE_HEDGE_MS) >= 0 ? Number(process.env.LZ_GOOGLE_IMAGE_HEDGE_MS) : 1200;
+  const timeoutMs = Number(process.env.LZ_GOOGLE_IMAGE_TIMEOUT_MS) > 0 ? Number(process.env.LZ_GOOGLE_IMAGE_TIMEOUT_MS) : 12_000;
+  const models = GOOGLE_IMAGE_MODELS().slice(0, 3);
+  const attempts: Array<{ model: string; key: string }> = models.map((model) => ({ model, key: keys[0] }));
+  if (keys[1] && models[0]) attempts.push({ model: models[0], key: keys[1] });
   const ctl = new AbortController();
   const onAbort = () => ctl.abort();
   opts.signal?.addEventListener('abort', onAbort, { once: true });
@@ -137,6 +138,8 @@ export async function generateGoogleImage(
       let running = 0;
       let nextIdx = 0;
       const timers: Array<ReturnType<typeof setTimeout>> = [];
+      const deadlineMs = Number(process.env.LZ_GOOGLE_IMAGE_DEADLINE_MS) > 0 ? Number(process.env.LZ_GOOGLE_IMAGE_DEADLINE_MS) : 16_000;
+      timers.push(setTimeout(() => finish(() => reject(last || new GoogleMediaError('GOOGLE_TIMEOUT', 'Google image generation timed out.'))), deadlineMs));
       const finish = (fn: () => void) => { if (!settled) { settled = true; timers.forEach(clearTimeout); fn(); } };
       const maybeDone = () => {
         if (!settled && running === 0 && nextIdx >= attempts.length)
@@ -193,24 +196,46 @@ export async function generateGoogleImage(
 
 export interface GoogleVideoResult { buf: Buffer; mime: string; model: string; ms: number; tried: string[]; seconds: number; interactionId?: string }
 
+export function isMp4Buffer(buf: Buffer | null | undefined): boolean {
+  return !!buf && buf.length >= 4096 && buf.subarray(4, 8).toString('ascii') === 'ftyp';
+}
 function videoFromInteraction(json: any): Buffer | null {
-  const direct = json?.output_video?.data || json?.outputVideo?.data;
-  if (direct) return Buffer.from(direct, 'base64');
+  const candidates: any[] = [json?.output_video, json?.outputVideo, json?.video];
   for (const step of [...(json?.steps || [])].reverse()) {
-    for (const item of step?.content || []) {
-      if (item?.type === 'video' && item?.data) return Buffer.from(item.data, 'base64');
+    for (const item of step?.content || []) if (item?.type === 'video') candidates.push(item);
+  }
+  for (const c of candidates) {
+    const data = typeof c === 'string' ? c : c?.data;
+    if (data) {
+      const buf = Buffer.from(String(data).replace(/^data:[^,]+,/, ''), 'base64');
+      if (isMp4Buffer(buf)) return buf;
     }
+  }
+  return null;
+}
+async function videoUriFromInteraction(json: any, key: string, signal?: AbortSignal): Promise<Buffer | null> {
+  const uris: string[] = [];
+  const push = (v: any) => { if (typeof v === 'string' && /^https:\/\//.test(v)) uris.push(v); };
+  push(json?.output_video?.uri); push(json?.outputVideo?.uri); push(json?.video?.uri);
+  for (const step of json?.steps || []) for (const item of step?.content || []) if (item?.type === 'video') { push(item.uri); push(item.url); }
+  for (const uri of uris) {
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 30_000);
+    const onAbort = () => ctl.abort(); signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const r = await fetch(uri, { headers: { 'x-goog-api-key': key }, signal: ctl.signal });
+      if (!r.ok) continue;
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (isMp4Buffer(buf)) return buf;
+    } catch {} finally { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); }
   }
   return null;
 }
 
 async function omniVideo(key: string, model: string, prompt: string, seconds: number, ratio: string, quality: string, source: { buf: Buffer; mime: string } | undefined, signal?: AbortSignal, previousInteractionId?: string): Promise<{ buf: Buffer; interactionId?: string }> {
-  const input: any = source
-    ? [
-        { type: 'image', mime_type: source.mime, data: source.buf.toString('base64') },
-        { type: 'text', text: prompt },
-      ]
-    : prompt;
+  const input: any = [
+    ...(source ? [{ type: 'image', mime_type: source.mime, data: source.buf.toString('base64') }] : []),
+    { type: 'text', text: prompt },
+  ];
   const json = await googleFetch(key, 'interactions', {
     model,
     input,
@@ -220,11 +245,11 @@ async function omniVideo(key: string, model: string, prompt: string, seconds: nu
       aspect_ratio: ratio === '9:16' || ratio === '3:4' ? '9:16' : '16:9',
       resolution: quality === 'high' ? '1080p' : '720p',
     },
-    ...(source ? { video_config: { task: 'image_to_video' } } : previousInteractionId ? { video_config: { task: 'extend' } } : {}),
+    ...(previousInteractionId ? { video_config: { task: 'extend' } } : {}),
     ...(previousInteractionId ? { previous_interaction_id: previousInteractionId } : {}),
-  }, signal, 240_000);
-  const buf = videoFromInteraction(json);
-  if (!buf || buf.length < 4096) throw new GoogleMediaError('GOOGLE_EMPTY', 'Google returned no video.');
+  }, signal, Number(process.env.LZ_GOOGLE_VIDEO_TIMEOUT_MS) > 0 ? Number(process.env.LZ_GOOGLE_VIDEO_TIMEOUT_MS) : 120_000);
+  const buf = videoFromInteraction(json) || await videoUriFromInteraction(json, key, signal);
+  if (!isMp4Buffer(buf)) throw new GoogleMediaError('GOOGLE_EMPTY', 'Google returned no MP4 video.');
   return { buf, interactionId: String(json?.id || json?.interaction_id || '') || undefined };
 }
 
@@ -272,8 +297,8 @@ export async function generateGoogleVideo(
   const seconds = Math.max(3, Math.min(15, Math.round(opts.seconds || 4)));
   let last: any = null;
   const deadKeys = new Set<string>();
-  for (const model of GOOGLE_VIDEO_MODELS()) {
-    for (const key of keys) {
+  for (const model of GOOGLE_VIDEO_MODELS().slice(0, 2)) {
+    for (const key of keys.slice(0, 2)) {
       if (deadKeys.has(key)) continue;
       tried.push(`google:${model}`);
       try {
@@ -281,7 +306,7 @@ export async function generateGoogleVideo(
           ? { buf: await veoVideo(key, model, prompt, seconds, opts.ratio || '16:9', opts.source, opts.signal), interactionId: undefined as string | undefined }
           : await omniVideo(key, model, prompt, seconds, opts.ratio || '16:9', opts.quality || 'standard', opts.source, opts.signal, opts.previousInteractionId);
         const buf = out.buf;
-        if (buf.length < 4096) throw new GoogleMediaError('GOOGLE_EMPTY', 'Google returned an empty video.');
+        if (!isMp4Buffer(buf)) throw new GoogleMediaError('GOOGLE_EMPTY', 'Google returned no MP4 video.');
         lastError = '';
         return { buf, mime: 'video/mp4', model, ms: Date.now() - t0, tried, seconds, interactionId: out.interactionId };
       } catch (e: any) {

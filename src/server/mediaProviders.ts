@@ -2,7 +2,8 @@ import { GoogleGenAI } from '@google/genai';
 import { chainCooldowns, getHotProviderSlots } from './aiKeyChain.ts';
 import { generateRewindFast, REWIND_NAME, REWIND_ID } from './rewindImage.ts';
 import { effectiveHfToken } from './adminProviderKeys.ts';
-import { generateGoogleImage, generateGoogleVideo, googleMediaFirst, googleMediaConfigured, GOOGLE_VIDEO_MODELS } from './googleMedia.ts';
+import { generateGoogleImage, googleMediaFirst, googleMediaConfigured } from './googleMedia.ts';
+import { generateNordicVideo, normalizeRequest } from './nordicVideo.ts';
 
 export interface ImageGenResult {
   dataUrl: string;
@@ -197,8 +198,8 @@ export async function generateImageChain(
     // quality still wins when it is close; otherwise the fast image is returned
     // and Google is aborted. Worst case is bounded by the fast tiers, not by a
     // sequential Google-then-Rewind wait.
-    const hedgeMs = Number(process.env.REWIND_GOOGLE_HEDGE_MS) >= 0 ? Number(process.env.REWIND_GOOGLE_HEDGE_MS) : 3000;
-    const graceMs = Number(process.env.REWIND_GOOGLE_GRACE_MS) >= 0 ? Number(process.env.REWIND_GOOGLE_GRACE_MS) : 2500;
+    const hedgeMs = Number(process.env.REWIND_GOOGLE_HEDGE_MS) >= 0 ? Number(process.env.REWIND_GOOGLE_HEDGE_MS) : 0;
+    const graceMs = Number(process.env.REWIND_GOOGLE_GRACE_MS) >= 0 ? Number(process.env.REWIND_GOOGLE_GRACE_MS) : 0;
     const gCtl = new AbortController();
     const fCtl = new AbortController();
     const onAbort = () => { gCtl.abort(); fCtl.abort(); };
@@ -265,7 +266,11 @@ export async function generateImageChain(
     }
   }
   if (opts.signal?.aborted) throw new Error('aborted');
-  const legacy = await legacyImageChain(prompt, width, height);
+  if (Date.now() - t0 > 18_000) throw new Error('Rewind 1.5 is busy right now. Please try again in a few seconds.');
+  const legacy = await Promise.race([
+    legacyImageChain(prompt, width, height),
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Rewind 1.5 is busy right now. Please try again in a few seconds.')), Math.max(1000, 26_000 - (Date.now() - t0)))),
+  ]);
   try { console.log(`[rewind] legacy ${legacy.model} ${Date.now() - t0}ms`); } catch {}
   return finish({ dataUrl: legacy.dataUrl, provider: REWIND_NAME, model: REWIND_ID, engine: 'legacy:' + legacy.model, ms: Date.now() - t0, chainTried: [...tried, ...(legacy.chainTried || [])] });
 }
@@ -770,385 +775,40 @@ async function downloadVideoAsDataUrl(url: string, timeoutMs = 20000): Promise<{
 }
 
 export function getVideoProvidersCatalog(): ProviderInfo[] {
-  return [
-    { id: 'nordic-1.1', name: 'Nordic 1.1', model: 'nordic-1.1', kind: 'neural-video', configured: googleMediaConfigured(), freeTier: false },
-    { id: 'fal-wan2.1', name: 'Fal.ai Wan 2.1 T2V', model: 'fal-ai/wan/v2.1/1.3b/text-to-video', kind: 'neural-video', configured: !!process.env.FAL_KEY, freeTier: false },
-    { id: 'replicate-wan2.1', name: 'Replicate Wan 2.1 / LTX', model: 'wan-video/wan-2.1-t2v-480p', kind: 'neural-video', configured: !!process.env.REPLICATE_API_TOKEN, freeTier: false },
-    { id: 'luma-ray2', name: 'Luma Dream Machine Ray 2', model: 'ray-2', kind: 'neural-video', configured: !!process.env.LUMA_API_KEY, freeTier: false },
-    { id: 'runway-gen4', name: 'Runway Gen-4 Turbo', model: 'gen4_turbo', kind: 'neural-video', configured: !!process.env.RUNWAY_API_KEY, freeTier: false },
-    { id: 'nordic-1.1-alt', name: 'Nordic 1.1', model: 'nordic-1.1', kind: 'neural-video', configured: !!process.env.POLLINATIONS_API_KEY, freeTier: false },
-    { id: 'hf-ltx-video', name: 'Lightricks LTX-Video Distilled', model: 'Lightricks/LTX-Video', kind: 'neural-video', configured: true, freeTier: true },
-    { id: 'hf-wan2.1-fast', name: 'Alibaba Wan 2.1 Fast', model: 'Wan-AI/Wan2.1-T2V-14B', kind: 'neural-video', configured: true, freeTier: true },
-    { id: 'nordic-1.1-fast', name: 'Nordic 1.1', model: 'nordic-1.1', kind: 'neural-video', configured: true, freeTier: true },
-    { id: 'multi-keyframe-cine', name: 'Multi-Keyframe AI Motion Engine', model: 'Lokizen ReWind 2.0', kind: 'neural-video', configured: true, freeTier: true },
-  ];
+  return [{ id: 'nordic-1.1', name: 'Nordic 1.1', model: 'nordic-1.1', kind: 'neural-video', configured: true, freeTier: false }];
 }
 
-/**
- * Multi-Provider AI Video Generation Chain (Web's Top Neural Video Models + Multi-Keyframe Fallback)
- * 1. Fal.ai (Wan 2.1 / LTX-Video) when FAL_KEY set
- * 2. Replicate (Wan 2.1 T2V / LTX-Video) when REPLICATE_API_TOKEN set
- * 3. Luma Dream Machine (Ray 2) when LUMA_API_KEY set
- * 4. Pollinations Video Gateway (Seedance / Veo) when POLLINATIONS_API_KEY set
- * 5. Lightricks LTX-Video Distilled (Free ZeroGPU Space)
- * 6. Alibaba Wan 2.1 Fast (Free ZeroGPU Space)
- * 7. Airforce Video Gateway (`wan2.5-t2v` / `veo_3_1-fast` / `seedance-2.5`)
- * 8. Multi-Keyframe AI Cinematic Storyboard (generates 2 distinct progressive AI keyframes for smooth WebM motion)
- */
+/** Nordic 1.1 video: real MP4/WebM only, never a keyframe fallback. */
 export async function generateVideoChain(
   prompt: string,
-  opts: { duration?: number; ratio?: string; sourceImageUrl?: string } = {}
+  opts: { duration?: number; ratio?: string; sourceImageUrl?: string; signal?: AbortSignal } = {}
 ): Promise<VideoGenResult> {
   const cleanPrompt = String(prompt || '').trim();
-  if (!cleanPrompt) throw new Error('Video prompt is required');
-
-  const duration = Math.min(15, Math.max(2, Math.round(Number(opts.duration) || 4)));
-  const ratio = ['16:9', '9:16', '1:1', '4:3'].includes(String(opts.ratio || '')) ? String(opts.ratio) : '16:9';
-  const dims =
-    ratio === '9:16' ? { width: 512, height: 704 } :
-    ratio === '1:1' ? { width: 576, height: 576 } :
-    ratio === '4:3' ? { width: 640, height: 480 } :
-    { width: 704, height: 512 };
-
-  const chainTried: string[] = [];
-
-  // 0. Google AI (Tier 2) first for video; existing chain is the fallback.
-  if (googleMediaFirst()) {
-    try {
-      let source: { buf: Buffer; mime: string } | undefined;
-      const m = /^data:([^;,]+);base64,(.*)$/s.exec(String(opts.sourceImageUrl || ''));
-      if (m) source = { mime: m[1], buf: Buffer.from(m[2], 'base64') };
-      const g = await generateGoogleVideo(cleanPrompt, { seconds: duration, ratio, source });
-      chainTried.push(...g.tried);
-      return {
-        dataUrl: `data:${g.mime};base64,${g.buf.toString('base64')}`,
-        mimeType: g.mime,
-        provider: 'Nordic 1.1',
-        model: 'nordic-1.1',
-        duration: g.seconds,
-        ratio,
-        width: ratio === '9:16' ? 720 : 1280,
-        height: ratio === '9:16' ? 1280 : 720,
-        isNeuralVideo: true,
-        chainTried,
-      };
-    } catch (e: any) {
-      chainTried.push('google:failed:' + String(e?.code || 'error'));
-      try { console.log('[video] google failed, falling back:', String(e?.message || e)); } catch {}
-    }
-  }
-
-  // 1. Fal.ai Wan 2.1 / LTX-Video
-  if (process.env.FAL_KEY) {
-    for (const falModel of ['fal-ai/wan/v2.1/1.3b/text-to-video', 'fal-ai/ltx-video']) {
-      chainTried.push(`fal:${falModel}`);
-      try {
-        const r = await fetchWithTimeout(
-          `https://fal.run/${falModel}`,
-          {
-            method: 'POST',
-            headers: { Authorization: `Key ${process.env.FAL_KEY}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ prompt: cleanPrompt, aspect_ratio: ratio }),
-          },
-          45000
-        );
-        if (r.ok) {
-          const j: any = await r.json();
-          const vUrl = j?.video?.url || j?.url;
-          if (vUrl) {
-            const dl = await downloadVideoAsDataUrl(vUrl, 20000);
-            if (dl) {
-              return {
-                dataUrl: dl.dataUrl,
-                mimeType: dl.mimeType,
-                provider: 'Fal.ai Neural Video',
-                model: falModel,
-                duration,
-                ratio,
-                ...dims,
-                isNeuralVideo: true,
-                chainTried,
-              };
-            }
-          }
-        }
-      } catch (_e) {}
-    }
-  }
-
-  // 2. Replicate (Wan 2.1 / LTX-Video)
-  if (process.env.REPLICATE_API_TOKEN) {
-    chainTried.push('replicate:wan-2.1');
-    try {
-      const r = await fetchWithTimeout(
-        'https://api.replicate.com/v1/models/wan-video/wan-2.1-t2v-480p/predictions',
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${process.env.REPLICATE_API_TOKEN}`,
-            'Content-Type': 'application/json',
-            Prefer: 'wait=40',
-          },
-          body: JSON.stringify({ input: { prompt: cleanPrompt, aspect_ratio: ratio } }),
-        },
-        45000
-      );
-      if (r.ok) {
-        const j: any = await r.json();
-        const outUrl = Array.isArray(j?.output) ? j.output[0] : j?.output;
-        if (typeof outUrl === 'string' && outUrl.startsWith('http')) {
-          const dl = await downloadVideoAsDataUrl(outUrl, 20000);
-          if (dl) {
-            return {
-              dataUrl: dl.dataUrl,
-              mimeType: dl.mimeType,
-              provider: 'Replicate Wan 2.1',
-              model: 'wan-2.1-t2v-480p',
-              duration,
-              ratio,
-              ...dims,
-              isNeuralVideo: true,
-              chainTried,
-            };
-          }
-        }
-      }
-    } catch (_e) {}
-  }
-
-  // 3. Luma Dream Machine Ray 2
-  if (process.env.LUMA_API_KEY) {
-    chainTried.push('luma:ray-2');
-    try {
-      const init = await fetchWithTimeout(
-        'https://api.lumalabs.ai/dream-machine/v1/generations',
-        {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${process.env.LUMA_API_KEY}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt: cleanPrompt, model: 'ray-2', aspect_ratio: ratio }),
-        },
-        15000
-      );
-      if (init.ok) {
-        const gen: any = await init.json();
-        if (gen?.id) {
-          const start = Date.now();
-          while (Date.now() - start < 35000) {
-            await new Promise((r) => setTimeout(r, 3000));
-            const st = await fetchWithTimeout(
-              `https://api.lumalabs.ai/dream-machine/v1/generations/${gen.id}`,
-              { headers: { Authorization: `Bearer ${process.env.LUMA_API_KEY}` } },
-              8000
-            );
-            if (st.ok) {
-              const sj: any = await st.json();
-              if (sj?.state === 'completed' && sj?.assets?.video) {
-                const dl = await downloadVideoAsDataUrl(sj.assets.video, 20000);
-                if (dl) {
-                  return {
-                    dataUrl: dl.dataUrl,
-                    mimeType: dl.mimeType,
-                    provider: 'Luma Dream Machine',
-                    model: 'ray-2',
-                    duration,
-                    ratio,
-                    ...dims,
-                    isNeuralVideo: true,
-                    chainTried,
-                  };
-                }
-              }
-              if (sj?.state === 'failed') break;
-            }
-          }
-        }
-      }
-    } catch (_e) {}
-  }
-
-  // 4. Pollinations Video Gateway (Seedance / Veo)
-  if (process.env.POLLINATIONS_API_KEY) {
-    for (const pvModel of ['seedance', 'veo']) {
-      chainTried.push(`pollinations-video:${pvModel}`);
-      try {
-        const encoded = encodeURIComponent(cleanPrompt.slice(0, 600));
-        const url = `https://gen.pollinations.ai/video/${encoded}?model=${pvModel}&duration=${duration}&aspectRatio=${encodeURIComponent(ratio)}`;
-        const r = await fetchWithTimeout(
-          url,
-          { headers: { Authorization: `Bearer ${process.env.POLLINATIONS_API_KEY}`, Accept: 'video/*' } },
-          40000
-        );
-        if (r.ok) {
-          const buf = Buffer.from(await r.arrayBuffer());
-          const ct = String(r.headers.get('content-type') || 'video/mp4').split(';')[0];
-          if (ct.startsWith('video/') && buf.length > 4096) {
-            return {
-              dataUrl: `data:${ct};base64,${buf.toString('base64')}`,
-              mimeType: ct,
-              provider: `Pollinations (${pvModel})`,
-              model: pvModel,
-              duration,
-              ratio,
-              ...dims,
-              isNeuralVideo: true,
-              chainTried,
-            };
-          }
-        }
-      } catch (_e) {}
-    }
-  }
-
-  // 5. Lightricks LTX-Video Distilled (Free HuggingFace Gradio Space — real T2V diffusion)
-  chainTried.push('hf-space:lightricks-ltx-video');
+  if (!cleanPrompt && !opts.sourceImageUrl) throw new Error('Video prompt is required');
+  const duration = Math.min(15, Math.max(3, Math.round(Number(opts.duration) || 4)));
+  const ratio = ['16:9', '9:16', '1:1', '4:3', '3:4'].includes(String(opts.ratio || '')) ? String(opts.ratio) : '16:9';
   try {
-    const ltx = await callGradioVideoSpace(
-      'https://lightricks-ltx-video-distilled.hf.space',
-      'text_to_video',
-      [
-        cleanPrompt,
-        'worst quality, inconsistent motion, blurry, jittery, distorted, watermark',
-        null,
-        null,
-        dims.height,
-        dims.width,
-        'text-to-video',
-        Math.min(4, duration),
-        9,
-        Math.floor(Math.random() * 100000),
-        true,
-        1,
-        true,
-      ],
-      28000
-    );
-    if (ltx?.videoUrl) {
-      const dl = await downloadVideoAsDataUrl(ltx.videoUrl, 18000);
-      if (dl) {
-        return {
-          dataUrl: dl.dataUrl,
-          mimeType: dl.mimeType,
-          provider: 'Lightricks LTX-Video',
-          model: 'LTX-Video-Distilled',
-          duration,
-          ratio,
-          ...dims,
-          isNeuralVideo: true,
-          chainTried,
-        };
-      }
-    }
-  } catch (_e) {}
-
-  // 6. Alibaba Wan 2.1 Fast (Free HuggingFace Gradio Space)
-  chainTried.push('hf-space:wan2.1-fast');
-  try {
-    const wan = await callGradioVideoSpace(
-      'https://multimodalart-wan2-1-fast.hf.space',
-      'generate_video',
-      [
-        null,
-        cleanPrompt,
-        dims.height,
-        dims.width,
-        'blurry, static, distorted, watermark, low quality',
-        Math.min(4, duration),
-        1,
-        4,
-        Math.floor(Math.random() * 100000),
-        true,
-      ],
-      26000
-    );
-    if (wan?.videoUrl) {
-      const dl = await downloadVideoAsDataUrl(wan.videoUrl, 18000);
-      if (dl) {
-        return {
-          dataUrl: dl.dataUrl,
-          mimeType: dl.mimeType,
-          provider: 'Alibaba Wan 2.1 Fast',
-          model: 'Wan2.1-Fast',
-          duration,
-          ratio,
-          ...dims,
-          isNeuralVideo: true,
-          chainTried,
-        };
-      }
-    }
-  } catch (_e) {}
-
-  // 7. Airforce Video Gateway (wan2.5-t2v / veo_3_1-fast)
-  for (const afVid of ['wan2.5-t2v', 'veo_3_1-fast', 'seedance-2.5']) {
-    chainTried.push(`airforce-video:${afVid}`);
-    try {
-      const r = await fetchWithTimeout(
-        'https://api.airforce/v1/video/generations',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'User-Agent': 'LokizenithAI/2.8' },
-          body: JSON.stringify({ model: afVid, prompt: cleanPrompt, duration, aspect_ratio: ratio }),
-        },
-        15000
-      );
-      if (r.ok) {
-        const j: any = await r.json();
-        const vUrl = j?.data?.[0]?.url || j?.url || j?.video?.url;
-        if (typeof vUrl === 'string' && vUrl.startsWith('http')) {
-          const dl = await downloadVideoAsDataUrl(vUrl, 18000);
-          if (dl) {
-            return {
-              dataUrl: dl.dataUrl,
-              mimeType: dl.mimeType,
-              provider: `Airforce (${afVid})`,
-              model: afVid,
-              duration,
-              ratio,
-              ...dims,
-              isNeuralVideo: true,
-              chainTried,
-            };
-          }
-        }
-      }
-    } catch (_e) {}
+    const out = await generateNordicVideo(normalizeRequest({
+      prompt: cleanPrompt, seconds: duration, ratio, quality: 'standard',
+      image: opts.sourceImageUrl || null,
+    }), { signal: opts.signal });
+    if (out.mime !== 'video/mp4' && out.mime !== 'video/webm') throw new Error('not a video');
+    return {
+      dataUrl: `data:${out.mime};base64,${out.buf.toString('base64')}`,
+      mimeType: out.mime,
+      provider: 'Nordic 1.1',
+      model: 'nordic-1.1',
+      duration: out.seconds,
+      ratio,
+      width: out.width,
+      height: out.height,
+      isNeuralVideo: true,
+      chainTried: ['nordic-1.1'],
+    };
+  } catch (e: any) {
+    if (opts.signal?.aborted) throw e;
+    const err: any = new Error('Nordic 1.1 is busy right now. Please try again in a minute.');
+    err.code = 'NORDIC_BUSY';
+    throw err;
   }
-
-  // 8. Guaranteed Multi-Keyframe AI Cinematic Storyboard Fallback (2 progressive scenes rendered smoothly by client ReWind 2.0)
-  chainTried.push('multi-keyframe-storyboard');
-  const keyframeWidth = ratio === '9:16' ? 576 : ratio === '1:1' ? 768 : 960;
-  const keyframeHeight = ratio === '9:16' ? 960 : ratio === '1:1' ? 768 : 544;
-
-  const scene1 = opts.sourceImageUrl
-    ? { dataUrl: opts.sourceImageUrl, provider: 'User Keyframe', model: 'source' }
-    : await generateImageChain(
-        `${cleanPrompt}, opening cinematic establishing shot, film grain, volumetric lighting, 8k`,
-        keyframeWidth,
-        keyframeHeight
-      );
-
-  let scene2Url = scene1.dataUrl;
-  try {
-    const s2 = await generateImageChain(
-      `${cleanPrompt}, dynamic camera push-in action shot, dramatic motion blur, golden cinematic lighting, 8k`,
-      keyframeWidth,
-      keyframeHeight
-    );
-    scene2Url = s2.dataUrl;
-  } catch (_e) {}
-
-  return {
-    dataUrl: scene1.dataUrl,
-    keyframeUrl: scene1.dataUrl,
-    keyframes: [scene1.dataUrl, scene2Url],
-    mimeType: 'image/jpeg',
-    provider: `ReWind 2.0 Multi-Keyframe (${scene1.provider})`,
-    model: 'rewind-2.0-storyboard',
-    duration,
-    ratio,
-    width: keyframeWidth,
-    height: keyframeHeight,
-    isNeuralVideo: false,
-    chainTried,
-  };
 }

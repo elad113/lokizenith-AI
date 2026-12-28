@@ -453,15 +453,15 @@ Assistant answered: ${answer.slice(0, 1500)}`;
 
       let streamedAny = false;
       const raced = await hedgedStream({
-        candidates: candidatesFor(VISION_ROUTES),
+        candidates: candidatesFor(VISION_ROUTES, new Set(), 1),
         messages: visionMsgs,
         systemInstruction: sysText,
         maxTokens: 2048,
         promptTokens: 1800,
-        hedgeMs: 0,
-        maxParallel: 2,
+        hedgeMs: 500,
+        maxParallel: 6,
         firstTokenTimeoutMs: 2500,
-        totalTimeoutMs: 25_000,
+        totalTimeoutMs: 20_000,
         onDelta: (d) => {
           streamedAny = true;
           writeDelta(d);
@@ -475,6 +475,7 @@ Assistant answered: ${answer.slice(0, 1500)}`;
           maxTokens: 2048,
           purpose: 'vision',
           firstTokenTimeoutMs: 2500,
+          totalTimeoutMs: 15_000,
           hedgeAfterMs: 0,
           onDelta: (d) => {
             streamedAny = true;

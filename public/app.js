@@ -1761,7 +1761,7 @@ function Work(host, opts = {}){
   const entries = [];
   const actionQueue = (window.LZ && LZ.makeActionQueue) ? LZ.makeActionQueue((name) => {
     if (nowEl && root.isConnected){ nowEl.textContent = name; nowEl.style.animation = 'none'; void nowEl.offsetWidth; nowEl.style.animation = ''; }
-  }) : null;
+  }, {minMs: 300, maxMs: 800}) : null;
   $('.work-toggle', root).onclick = () => root.classList.toggle('open');
   if (opts.open) root.classList.add('open');
   let detachedTicks = 0;
@@ -3700,7 +3700,7 @@ async function addFiles(files){
       if (f.type.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(f.name || '')){
         if (imageSlots <= 0){ toast('You can attach up to 10 photos at once.', 'err'); return; }
         imageSlots -= 1;
-        const plan = f.size > 1_500_000 ? {max: 896, q: 0.74} : {max: 1024, q: 0.82};
+        const plan = f.size > 6_000_000 ? {max: 2048, q: 0.88} : {max: 2048, q: 0.92}; // vision2: keep small text readable
         const dataUrl = LZ.recompressFile ? await LZ.recompressFile(f, plan.max, plan.q) : await LZ.recompress(await LZ.blobToDataURL(f), plan.max, plan.q);
         return {kind:'image', name: f.name || 'image.jpg', dataUrl, size: Math.round(dataUrl.length * .75)};
       }

@@ -275,3 +275,8 @@ html.rd41 .widget-card .wg-head{
 html.rd41 .widget-card .wg-ic{color:#fff!important}
 html.rd41 .widget-card iframe{background:#0c0c0c!important}
 html.rd41 .wg-skel{background:#0c0c0c!important}
+
+/* Working indicator: exactly the live look — plain gray text, no bubble,
+   no background anywhere, floating timeline with no panel. */
+html.rd41 body .work,html.rd41 body .work .work-head,html.rd41 body .work .work-log,html.rd41 body .work .work-body,html.rd41 body .work .work-log ol,html.rd41 body .work .work-log li{background:transparent!important;background-image:none!important;border:0!important;box-shadow:none!important}
+html.rd41 body .work .work-log li{padding-inline-start:30px!important;padding-inline-end:10px!important}

@@ -47,24 +47,44 @@ function clean(text){
   return String(text).replace(/\[\[ACTION:[^\]]*\]\]/gi,'').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^\s*<\/?think>\s*/gi,'').trim();
 }
 /* Working action protocol: the AI reports its current action with
-   [[ACTION: short name]] markers (stripped from the answer) and the server
-   heartbeats the current action every 100ms as SSE {action}. Display queue:
-   every shown name stays at least 400ms; faster reports wait in line. */
-const ACTION_SYSTEM = 'WORKING ACTION REPORTS (invisible to the user): While you work, report the name of the action you are doing right now by emitting a marker exactly like [[ACTION: Reading the task]] — first thing in your reply, again whenever what you are doing changes, and frequently as you go (every few seconds / every short paragraph or code section: e.g. [[ACTION: Planning]], [[ACTION: Writing app.js]], [[ACTION: Checking the code]], [[ACTION: Writing the answer]]). Keep each action name short (2-6 words, same language as the user). Markers are removed before display; never mention them, never put them inside code fences or JSON.';
-function makeActionQueue(onStatus){
+   [[ACTION: short name]] markers (stripped from the answer). Every 300ms
+   a fresh description is written from scratch out of the live state
+   (current action, time in this step, chars streamed) and shown only
+   when it differs. Display: each description stays at least 300ms, and
+   the newest pending one replaces it within 800ms of the previous
+   arrival. Latest-only pending, so no backlog, jumps, or repeats. */
+const ACTION_SYSTEM = 'WORKING ACTION REPORTS (invisible to the user): While you work, report the name of the action you are doing right now by emitting a marker exactly like [[ACTION: Reading the task]] — first thing in your reply, again whenever what you are doing changes, and at every sentence or short code section as you go (e.g. [[ACTION: Planning]], [[ACTION: Writing app.js]], [[ACTION: Checking the code]], [[ACTION: Writing the answer]]). Keep each action name short and specific (2-7 words naming the exact object, e.g. the file, number, or detail, same language as the user). Markers are removed before display; never mention them, never put them inside code fences or JSON.';
+function describeAction(base){ return String(base||'').slice(0,80); }
+function makeActionQueue(onStatus, opts = {}){
   if (typeof onStatus !== 'function') return null;
-  const q=[]; let showing='', shownAt=0, timer=null, stopped=false;
-  const pump=()=>{ timer=null; if(stopped||!q.length) return;
-    const wait=Math.max(0,400-(Date.now()-shownAt));
-    if(showing && wait>0){ timer=setTimeout(pump,wait); return; }
-    showing=q.shift(); shownAt=Date.now(); try{onStatus(showing);}catch(_){}
-    if(q.length) timer=setTimeout(pump,400); };
+  const minMs = opts.minMs ?? 300, maxMs = opts.maxMs ?? 800;
+  let showing = '', shownAt = 0, pending = '', pendingAt = 0, timer = null, stopped = false;
+  let base = '', stepAt = Date.now(), chars = 0;
+  const show = (text) => { showing = text; shownAt = Date.now(); try { onStatus(text); } catch (_) {} };
+  const pump = () => {
+    timer = null;
+    if (stopped || !pending) return;
+    if (pending === showing){ pending = ''; return; }
+    const age = Date.now() - shownAt;
+    const wait = Math.min(Math.max(0, minMs - age), Math.max(0, maxMs - (Date.now() - pendingAt)));
+    if (showing && wait > 0){ timer = setTimeout(pump, wait); return; }
+    const next = pending; pending = ''; show(next);
+  };
   return {
-    report(name){ const n=String(name||'').replace(/\s+/g,' ').trim().slice(0,80);
-      if(!n||stopped||n===showing||q[q.length-1]===n) return;
-      q.push(n); if(q.length>24) q.splice(0,q.length-24); if(!timer) pump(); },
-    stop(){ stopped=true; q.length=0; if(timer)clearTimeout(timer); },
-    get current(){ return showing; }
+    report(name){
+      const raw = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (!raw || stopped) return;
+      const bare = raw.replace(/ · .*\d.*$/, '');
+      if (bare && bare !== base){ base = bare; stepAt = Date.now(); }
+      if (raw === showing || raw === pending) return;
+      pending = raw; pendingAt = Date.now();
+      if (!timer) pump();
+    },
+    noteChars(n){ chars = Math.max(chars, Number(n) || 0); },
+    tick(){ if (base && !stopped) this.report(describeAction(base, stepAt, chars)); },
+    stop(){ stopped = true; pending = ''; if (timer) clearTimeout(timer); },
+    get current(){ return showing; },
+    get base(){ return base; }
   };
 }
 /* Stateful [[ACTION:...]] stripper for streamed text (markers may split). */
@@ -512,10 +532,12 @@ async function chat(messages, opts = {}){
   if (!opts._noConsume) checkQuotaOrThrow();
   const actionQueue = (!opts.json && typeof opts.onStatus === 'function') ? makeActionQueue(opts.onStatus) : null;
   if (actionQueue){
-    opts = {...opts, onStatus: (a) => actionQueue.report(a)};
+    const origOnToken = opts.onToken;
+    opts = {...opts, onStatus: (a) => actionQueue.report(a),
+      onToken: typeof origOnToken === 'function' ? (d, full) => { actionQueue.noteChars(String(full || '').length); origOnToken(d, full); } : origOnToken};
     messages = [{role:'system', content: ACTION_SYSTEM}, ...(messages || [])];
-    // 100ms local heartbeat of the AI's last reported action (deduped by queue)
-    const hb = setInterval(() => { if (actionQueue.current) actionQueue.report(actionQueue.current); }, 100);
+    // Every 300ms write a fresh description of what is happening right now.
+    const hb = setInterval(() => actionQueue.tick(), 300);
     const origSignal = opts.signal;
     try { return await chatInner(messages, opts, actionQueue); }
     finally { clearInterval(hb); actionQueue.stop(); }
@@ -738,8 +760,10 @@ async function streamBackendVision(body, opts = {}, signal){
 async function vision(messages, opts = {}){
   if (!opts._noConsume) checkQuotaOrThrow();
   const vq = typeof opts.onStatus === 'function' ? makeActionQueue(opts.onStatus) : null;
-  if (vq){ opts = {...opts, onStatus: (a) => vq.report(a)};
-    const hb = setInterval(() => { if (vq.current) vq.report(vq.current); }, 100);
+  if (vq){ const origOnToken = opts.onToken;
+    opts = {...opts, onStatus: (a) => vq.report(a),
+      onToken: typeof origOnToken === 'function' ? (d, full) => { vq.noteChars(String(full || '').length); origOnToken(d, full); } : origOnToken};
+    const hb = setInterval(() => vq.tick(), 300);
     try { return await visionInner(messages, opts); } finally { clearInterval(hb); vq.stop(); } }
   return visionInner(messages, opts);
 }
@@ -1125,13 +1149,13 @@ async function generateVideo(prompt, opts = {}){
 }
 function blobToDataURL(blob){ return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); }); }
 function loadImg(src){ return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
-async function toVisionJpeg(dataUrl, max = 1024, q = 0.85){
+async function toVisionJpeg(dataUrl, max = 2048, q = 0.9){ // vision2 detail
   if (!dataUrl || typeof dataUrl !== 'string') return dataUrl;
   if (!/^data:image\/|^blob:|^https?:/i.test(dataUrl)) return dataUrl;
   try {
     const img = await loadImg(dataUrl);
     const s = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
-    if (s === 1 && /^data:image\/jpeg/i.test(dataUrl) && dataUrl.length < 400000) return dataUrl;
+    if (s === 1 && /^data:image\/jpeg/i.test(dataUrl) && dataUrl.length < 1200000) return dataUrl;
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round((img.width || 1) * s));
     c.height = Math.max(1, Math.round((img.height || 1) * s));
@@ -2021,6 +2045,7 @@ async function analyzeFiles(body, opts = {}){
         try {
           const j = JSON.parse(data);
           if ((j.action || j.status) && typeof opts.onStatus === 'function') opts.onStatus(j.action || j.status);
+          if (j.progress && typeof opts.onProgress === 'function') opts.onProgress(j.progress);
           if (j.meta && typeof opts.onMeta === 'function') opts.onMeta(j.meta);
           if (j.delta){ full += j.delta; if (typeof opts.onToken === 'function') opts.onToken(j.delta, full); }
         } catch(_){}

@@ -250,8 +250,8 @@ window.LZDots = {mount, imagePlaceholder, videoPlaceholder};
  * Nordic 1.1 — options dialog
  * ===================================================================================== */
 const RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'];
-const SECONDS = [2, 3, 4, 5];
-const QUALITIES = [{id: 'fast', label: 'Fast', long: 640}, {id: 'standard', label: 'Balanced', long: 768}, {id: 'high', label: 'High', long: 1024}];
+const SECONDS = [3, 4, 5, 8, 10, 15];
+const QUALITIES = [{id: 'fast', label: 'Fast 720p', long: 1280}, {id: 'standard', label: 'Balanced 720p', long: 1280}, {id: 'high', label: 'High 1080p', long: 1920}];
 const STYLES = [['none', 'No style'], ['cinematic', 'Cinematic'], ['realistic', 'Realistic'], ['anime', 'Anime'], ['3d', '3D animation'], ['claymation', 'Claymation'], ['watercolor', 'Watercolor'], ['neon', 'Neon'], ['vintage', 'Vintage film']];
 const MOTIONS = [['subtle', 'Subtle'], ['natural', 'Natural'], ['dynamic', 'Dynamic']];
 const CAMERAS = [['auto', 'Auto'], ['static', 'Static'], ['pan', 'Pan'], ['push', 'Push in'], ['orbit', 'Orbit'], ['drone', 'Drone']];
@@ -282,6 +282,7 @@ function askOptions(init = {}, h = {}){
     negative: saved.negative || '',
     enhance: saved.enhance !== false,
     image: init.image || null, useImage: !!init.image,
+    continueFrom: saved.interactionId || null, continueScene: false,
   };
   return new Promise(resolve => {
     const scrim = document.createElement('div');
@@ -294,6 +295,7 @@ function askOptions(init = {}, h = {}){
         <div class="nd-bd">
           <div><div class="nd-lbl">${escH(tr('Scene'))}<em>${escH(tr('Describe what happens'))}</em></div>
             <textarea class="nd-ta" dir="auto" maxlength="1500" placeholder="${escH(tr('A paper boat drifting down a rainy neon street…'))}"></textarea></div>
+          ${st.continueFrom ? `<label class="nd-src"><span>${escH(tr('Continue previous scene'))}</span><span style="margin-left:auto" class="nd-chk"><input type="checkbox" data-k="continueScene"></span></label>` : ''}
           ${st.image ? `<label class="nd-src"><img alt="" src="${escH(st.image)}"><span>${escH(tr('Animate this image'))}</span><span style="margin-left:auto" class="nd-chk"><input type="checkbox" data-k="useImage" ${st.useImage ? 'checked' : ''}></span></label>` : ''}
           <div><div class="nd-lbl">${escH(tr('Aspect ratio'))}</div><div class="nd-row">${RATIOS.map(r => opt('ratio', r, r, st.ratio === r, ratioIcon(r)).replace('class="nd-opt', 'class="nd-opt nd-ratio')).join('')}</div></div>
           <div class="nd-grid2">
@@ -358,7 +360,7 @@ function askOptions(init = {}, h = {}){
       const out = {
         prompt, ratio: st.ratio, seconds: st.seconds, quality: st.quality, style: st.style, motion: st.motion, camera: st.camera,
         seed: st.randomSeed ? null : (parseInt(String(seedIn.value).replace(/\D/g, ''), 10) || 0),
-        negative: negIn.value.trim(), enhance: !!st.enhance, image: (st.image && st.useImage) ? st.image : null
+        negative: negIn.value.trim(), enhance: !!st.enhance, image: (st.image && st.useImage) ? st.image : null, continueFrom: st.continueScene ? st.continueFrom : null
       };
       try { localStorage.setItem(SAVE_KEY, JSON.stringify({ratio: out.ratio, seconds: out.seconds, quality: out.quality, style: out.style, motion: out.motion, camera: out.camera, negative: out.negative, enhance: out.enhance})); } catch(_){}
       close(out);
@@ -543,7 +545,7 @@ async function toolVideo(text, ctx, h = {}){
   const tr = h.t || (s => s);
   const step = txt => { try { work && work.log(txt); } catch(_){} if (ph && ph.step) ph.step(tr(txt)); };
   const raw = String(text || '');
-  const durMatch = raw.match(/\b([1-8])\s*(?:s|sec|secs|seconds?|שניות)\b/i);
+  const durMatch = raw.match(/\b(1[0-5]|[1-9])\s*(?:s|sec|secs|seconds?|שניות)\b/i);
   let ratio = '16:9', ratioExplicit = true;
   if (/\b9:16\b|portrait|vertical|reels|tiktok|shorts|סטורי|טיקטוק/i.test(raw)) ratio = '9:16';
   else if (/\b1:1\b|square|ריבוע|אינסטגרם/i.test(raw)) ratio = '1:1';
@@ -560,7 +562,7 @@ async function toolVideo(text, ctx, h = {}){
   if (scene.length < 4) scene = raw.trim();
 
   step('Waiting for your video settings…');
-  const o = await askOptions({prompt: scene, ratio, ratioExplicit, seconds: durMatch ? clamp(parseInt(durMatch[1], 10), 2, 5) : 4, secondsExplicit: !!durMatch, image: srcImg}, {t: tr});
+  const o = await askOptions({prompt: scene, ratio, ratioExplicit, seconds: durMatch ? clamp(parseInt(durMatch[1], 10), 3, 15) : 4, secondsExplicit: !!durMatch, image: srcImg}, {t: tr});
   if (!o) throw abortErr();
   if (signal && signal.aborted) throw abortErr();
   if (ph && ph.setRatio) ph.setRatio(o.ratio);
@@ -573,7 +575,7 @@ async function toolVideo(text, ctx, h = {}){
     const d = await director(window.LZ, o.prompt, o, signal, ctx.turnId);
     if (d){ prompt = d.prompt; title = d.title || ''; }
   }
-  const req = {prompt, negative: o.negative, ratio: o.ratio, seconds: o.seconds, quality: o.quality, style: o.style, motion: o.motion, camera: o.camera, seed: o.seed, image: o.image};
+  const req = {prompt, negative: o.negative, ratio: o.ratio, seconds: o.seconds, quality: o.quality, style: o.style, motion: o.motion, camera: o.camera, seed: o.seed, image: o.image, continueFrom: o.continueFrom || null};
   const mapStage = progressMapper(ph);
   let lastLog = '';
   const onStage = ev => {
@@ -590,6 +592,7 @@ async function toolVideo(text, ctx, h = {}){
     const e = new Error(tr('Nordic 1.1 is busy right now. Please try again in a minute.'));
     e.userFacing = true; throw e;
   }
+  if (res.interactionId) { try { const sv = loadSaved(); sv.interactionId = res.interactionId; localStorage.setItem(SAVE_KEY, JSON.stringify(sv)); } catch(_){} }
   const secs = ((performance.now() - t0) / 1000).toFixed(1);
   const heb = h.isHeb ? h.isHeb(raw) : /[\u0590-\u05FF]/.test(raw);
   const meta = `${res.seconds}s · ${o.ratio} · ${res.width}×${res.height}`;
@@ -599,7 +602,7 @@ async function toolVideo(text, ctx, h = {}){
       nordic: true, isNeuralVideo: true, dataUrl: res.dataUrl, mimeType: res.mimeType || 'video/mp4',
       provider: NAME, model: 'nordic-1.1', title: title || (o.prompt || scene).slice(0, 60), prompt, userPrompt: o.prompt,
       duration: res.seconds, ratio: o.ratio, width: res.width, height: res.height, seed: res.seed,
-      quality: o.quality, style: o.style, motion: o.motion, camera: o.camera, ms: Math.round(performance.now() - t0)
+      quality: o.quality, style: o.style, motion: o.motion, camera: o.camera, interactionId: res.interactionId || null, ms: Math.round(performance.now() - t0)
     }
   };
 }

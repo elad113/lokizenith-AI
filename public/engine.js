@@ -990,7 +990,7 @@ async function generateVideo(prompt, opts = {}){
       const j = await r.json();
       serverProvider = j.provider || serverProvider;
       serverModel = j.model || serverModel;
-      // Direct real neural video (.mp4 / .webm) from Fal Wan 2.1, Replicate, Luma Ray 2, Pollinations Seedance/Veo, Lightricks LTX-Video, Wan 2.1 Fast, or Airforce!
+      // Direct real neural video (.mp4 / .webm) from Fal Wan 2.1, Replicate, Luma Ray 2, Nordic 1.1, Lightricks LTX-Video, Wan 2.1 Fast, or Airforce!
       if (j.isNeuralVideo && j.dataUrl){
         consumeAfterCall([{role:'user', content: prompt}], '', opts, 1400);
         return {

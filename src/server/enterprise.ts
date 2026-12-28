@@ -46,6 +46,8 @@ function ensure(e: any) {
   e.messages.group = e.messages.group || [];
   e.messages.dms = e.messages.dms || {};
   e.tasks = e.tasks || [];
+  e.taskGroups = e.taskGroups || [];
+  e.notifications = e.notifications || [];
   e.events = e.events || [];
   e.scheduled = e.scheduled || [];
   e.activity = e.activity || [];
@@ -63,9 +65,20 @@ function ensure(e: any) {
     m.muted = m.muted || [];       // room keys this member muted
     m.starred = m.starred || [];   // [{ id, room }]
     if (m.title === undefined) m.title = '';           // job title (directory)
+    if (m.jobRole === undefined) m.jobRole = m.title || ''; // free role tag shown by the name
     if (m.department === undefined) m.department = ''; // department (directory)
     if (m.manager === undefined) m.manager = '';       // manager username (directory)
     m.archived = m.archived || []; // room keys this member archived (WhatsApp-style)
+  }
+  for (const t of e.tasks) {
+    t.assignees = Array.isArray(t.assignees) && t.assignees.length ? t.assignees : (t.assignee ? [t.assignee] : []);
+    t.assignee = t.assignees[0] || t.assignee || '';
+    t.description = t.description ?? t.notes ?? ''; t.notes = t.description;
+    if (!['todo','doing','blocked','done'].includes(t.status)) t.status = 'todo';
+    t.progress = t.status === 'done' ? 100 : Math.max(0, Math.min(100, Number(t.progress) || 0));
+    t.groupIds = t.groupIds || []; t.jobRoles = t.jobRoles || [];
+    t.comments = t.comments || []; t.links = t.links || []; t.checklist = t.checklist || [];
+    t.history = t.history || []; t.dependsOn = t.dependsOn || [];
   }
   return e;
 }
@@ -191,13 +204,17 @@ function pub(e: any, u: any) {
       for (const m of e.members) if (m.username !== u.username) dms[m.username] = timerOf(e, 'dm:' + m.username, u.username);
       return { group: timerOf(e, 'group', u.username), dms };
     })(),
-    tasks: e.tasks, events: e.events,
+    tasks: e.tasks, taskGroups: e.taskGroups, events: e.events,
+    notifications: (e.notifications || []).filter((n: any) => n.to === u.username).slice(0, 50),
     approvals: e.approvals, incidents: e.incidents, kb: e.kb, oncall: e.oncall,
     org: {
       unacked: e.announcements.filter((a: any) => a.by && a.by !== u.username && !(a.acks || []).some((x: any) => x.username === u.username)).length,
       approvalsForMe: e.approvals.filter((a: any) => a.status === 'pending' && a.approver === u.username).length,
       approvalsOpen: e.approvals.filter((a: any) => a.status === 'pending').length,
       incidentsOpen: e.incidents.filter((i: any) => i.status !== 'resolved').length,
+      tasksForMe: e.tasks.filter((t: any) => t.status !== 'done' && (t.assignees || []).includes(u.username)).length,
+      tasksOverdue: e.tasks.filter((t: any) => t.status !== 'done' && t.dueAt && t.dueAt < Date.now() && (t.assignees || []).includes(u.username)).length,
+      notificationsUnread: (e.notifications || []).filter((n: any) => n.to === u.username && !n.read).length,
     },
     scheduled: e.scheduled.filter((x: any) => x.from === u.username),
     stats: (() => {
@@ -696,40 +713,187 @@ export function registerEnterprise(app: express.Express, h: H) {
     res.json({ ok: true, enterprise: pub(x.e, x.u) });
   });
 
-  /* ---------------- tasks ---------------- */
+  /* ---------------- free job roles (tag by the name) ---------------- */
+  app.post('/api/enterprise/job-role', (req, res) => {
+    const x = member(req, res); if (!x) return;
+    const target = clean(req.body.username, 60) || x.u.username;
+    const m = x.e.members.find((mm: any) => mm.username === target);
+    if (!m) return res.status(404).json({ ok: false, error: 'Member not found' });
+    if (target !== x.u.username && !isAdmin(x.e, x.u.username))
+      return res.status(403).json({ ok: false, error: 'Only the member, an admin or the host can change this role' });
+    m.jobRole = clean(req.body.jobRole, 40);
+    logActivity(x.e, 'tag', `set ${m.name} role to ${m.jobRole || 'none'}`, x.u.username);
+    persistStore();
+    broadcast(x.e.code, 'members', { members: x.e.members.map((mm: any) => { const { muted, starred, archived, ...r } = mm; return r; }), online: onlineOf(x.e.code) });
+    res.json({ ok: true, enterprise: pub(x.e, x.u) });
+  });
+
+  /* ---------------- tasks v2: people / groups / job roles ---------------- */
+  const notifyTask = (e: any, to: string[], kind: string, title: string, body: string, taskId: string) => {
+    ensure(e);
+    for (const u of [...new Set(to)]) {
+      const n = { id: crypto.randomUUID(), to: u, kind, title, body, taskId, at: Date.now(), read: false };
+      e.notifications.unshift(n);
+      broadcast(e.code, 'task-notification', n, u);
+    }
+    e.notifications = e.notifications.slice(0, 500);
+  };
+  const resolveAssignees = (e: any, body: any, fallback: string) => {
+    const out = new Set<string>();
+    const valid = (u: any) => e.members.some((m: any) => m.username === u);
+    for (const u of (Array.isArray(body.assignees) ? body.assignees : [])) if (valid(u)) out.add(u);
+    if (valid(body.assignee)) out.add(body.assignee);
+    for (const gid of (Array.isArray(body.groupIds) ? body.groupIds : [])) {
+      const g = (e.taskGroups || []).find((gg: any) => gg.id === gid);
+      if (g) for (const u of g.members || []) if (valid(u)) out.add(u);
+    }
+    const roles = (Array.isArray(body.jobRoles) ? body.jobRoles : []).map((r: any) => clean(r, 40).toLowerCase()).filter(Boolean);
+    if (roles.length) for (const m of e.members) if (roles.includes(String(m.jobRole || '').toLowerCase())) out.add(m.username);
+    if (!out.size) out.add(fallback);
+    return [...out];
+  };
+  const cleanChecklist = (v: any) => (Array.isArray(v) ? v : []).slice(0, 50)
+    .map((c: any) => ({ id: c.id || crypto.randomUUID(), text: clean(c.text, 160), done: !!c.done })).filter((c: any) => c.text);
+  const cleanLinks = (v: any) => (Array.isArray(v) ? v : []).slice(0, 20)
+    .map((l: any) => clean(l, 500)).filter((l: string) => /^https?:\/\//i.test(l));
+
+  app.post('/api/enterprise/task-group', (req, res) => {
+    const x = member(req, res); if (!x) return;
+    const name = clean(req.body.name, 60);
+    if (!name) return res.status(400).json({ ok: false, error: 'Group name required' });
+    const members = [...new Set((Array.isArray(req.body.members) ? req.body.members : [])
+      .filter((u: any) => x.e.members.some((m: any) => m.username === u)))];
+    let g = req.body.id ? x.e.taskGroups.find((gg: any) => gg.id === req.body.id) : null;
+    if (g && g.by !== x.u.username && !isAdmin(x.e, x.u.username)) return res.status(403).json({ ok: false, error: 'Creator or admin only' });
+    if (!g) { g = { id: crypto.randomUUID(), by: x.u.username, at: Date.now() }; x.e.taskGroups.unshift(g); }
+    g.name = name; g.members = members; g.updatedAt = Date.now();
+    logActivity(x.e, 'group', `${req.body.id ? 'updated' : 'created'} task group "${name}"`, x.u.username);
+    persistStore(); broadcast(x.e.code, 'enterprise', { refresh: true });
+    res.json({ ok: true, group: g, enterprise: pub(x.e, x.u) });
+  });
+  app.post('/api/enterprise/task-group/delete', (req, res) => {
+    const x = member(req, res); if (!x) return;
+    const g = x.e.taskGroups.find((gg: any) => gg.id === req.body.id);
+    if (!g) return res.status(404).json({ ok: false });
+    if (g.by !== x.u.username && !isAdmin(x.e, x.u.username)) return res.status(403).json({ ok: false, error: 'Creator or admin only' });
+    x.e.taskGroups = x.e.taskGroups.filter((gg: any) => gg.id !== g.id);
+    persistStore(); broadcast(x.e.code, 'enterprise', { refresh: true });
+    res.json({ ok: true, enterprise: pub(x.e, x.u) });
+  });
+
   app.post('/api/enterprise/task', (req, res) => {
     const x = member(req, res); if (!x) return;
     const title = clean(req.body.title, 160);
     if (!title) return res.status(400).json({ ok: false, error: 'Task title required' });
-    const assignee = x.e.members.some((m: any) => m.username === req.body.assignee) ? req.body.assignee : x.u.username;
-    const task = {
-      id: crypto.randomUUID(), title, notes: cleanText(req.body.notes, 1000),
-      assignee, by: x.u.username, status: 'todo',
-      priority: ['low', 'normal', 'high'].includes(req.body.priority) ? req.body.priority : 'normal',
-      dueAt: Number(req.body.dueAt) || null, at: Date.now(), doneAt: null as any,
+    const assignees = resolveAssignees(x.e, req.body, x.u.username);
+    const dueAt = Number(req.body.dueAt) || null;
+    const task: any = {
+      id: crypto.randomUUID(), title,
+      description: cleanText(req.body.description ?? req.body.notes, 4000),
+      assignees, assignee: assignees[0], by: x.u.username, status: 'todo', progress: 0,
+      priority: ['low', 'normal', 'high', 'urgent'].includes(req.body.priority) ? req.body.priority : 'normal',
+      dueAt, at: Date.now(), updatedAt: Date.now(), doneAt: null,
+      groupIds: (Array.isArray(req.body.groupIds) ? req.body.groupIds : []).filter((id: any) => x.e.taskGroups.some((g: any) => g.id === id)),
+      jobRoles: (Array.isArray(req.body.jobRoles) ? req.body.jobRoles : []).map((r: any) => clean(r, 40)).filter(Boolean),
+      checklist: cleanChecklist(req.body.checklist), links: cleanLinks(req.body.links),
+      comments: [], dependsOn: (Array.isArray(req.body.dependsOn) ? req.body.dependsOn : []).filter((id: any) => x.e.tasks.some((t: any) => t.id === id)),
+      estimateMin: Math.max(0, Number(req.body.estimateMin) || 0) || null,
+      actualMin: null, recurrence: ['none','daily','weekly','monthly'].includes(req.body.recurrence) ? req.body.recurrence : 'none',
+      history: [{ at: Date.now(), by: x.u.username, text: 'created the task' }],
+      remindedFor: null, overdueFor: null,
     };
-    x.e.tasks.unshift(task);
-    x.e.tasks = x.e.tasks.slice(0, 500);
-    addMemory(x.e, x.u.username, memberName(x.e, x.u.username), `Task "${title}" for ${memberName(x.e, assignee)}.`, 'task');
-    logActivity(x.e, '✅', `added task "${title}" for ${memberName(x.e, assignee)}`, x.u.username);
-    persistStore();
-    broadcast(x.e.code, 'enterprise', { refresh: true });
+    task.notes = task.description;
+    x.e.tasks.unshift(task); x.e.tasks = x.e.tasks.slice(0, 500);
+    addMemory(x.e, x.u.username, memberName(x.e, x.u.username),
+      `Task "${title}" for ${assignees.map((u: string) => memberName(x.e, u)).join(', ')}${dueAt ? ' due ' + new Date(dueAt).toISOString() : ''}.`, 'task');
+    logActivity(x.e, 'task', `added task "${title}"`, x.u.username);
+    notifyTask(x.e, assignees.filter((u: string) => u !== x.u.username), 'task-assigned',
+      'New task for you', title + (dueAt ? ' · due ' + new Date(dueAt).toLocaleString() : ''), task.id);
+    persistStore(); broadcast(x.e.code, 'enterprise', { refresh: true });
     res.json({ ok: true, task, enterprise: pub(x.e, x.u) });
   });
+
   app.post('/api/enterprise/task/update', (req, res) => {
     const x = member(req, res); if (!x) return;
     const t = x.e.tasks.find((tt: any) => tt.id === req.body.id);
     if (!t) return res.status(404).json({ ok: false });
-    if (['todo', 'doing', 'done'].includes(req.body.status)) {
-      if (req.body.status === 'done' && t.status !== 'done')
-        logActivity(x.e, '🎉', `completed task "${t.title}"`, x.u.username);
+    const canEdit = t.by === x.u.username || isAdmin(x.e, x.u.username);
+    const canWork = canEdit || (t.assignees || []).includes(x.u.username);
+    if (!canWork) return res.status(403).json({ ok: false, error: 'Assignee, creator or admin only' });
+    const before = JSON.stringify([t.status, t.assignees, t.dueAt]);
+    if (['todo', 'doing', 'blocked', 'done'].includes(req.body.status)) {
+      if (req.body.status === 'done' && t.status !== 'done') {
+        logActivity(x.e, 'task', `completed task "${t.title}"`, x.u.username);
+        if (t.recurrence && t.recurrence !== 'none' && t.dueAt) {
+          const step = t.recurrence === 'daily' ? 864e5 : t.recurrence === 'weekly' ? 7 * 864e5 : 30 * 864e5;
+          const copy = { ...t, id: crypto.randomUUID(), status: 'todo', progress: 0, doneAt: null,
+            dueAt: t.dueAt + step, at: Date.now(), updatedAt: Date.now(), remindedFor: null, overdueFor: null,
+            comments: [], history: [{ at: Date.now(), by: x.u.username, text: 'created from recurring task' }] };
+          x.e.tasks.unshift(copy);
+          notifyTask(x.e, copy.assignees.filter((u: string) => u !== x.u.username), 'task-assigned', 'Recurring task', copy.title, copy.id);
+        }
+      }
       t.status = req.body.status;
       t.doneAt = t.status === 'done' ? Date.now() : null;
+      if (t.status === 'done') t.progress = 100;
+      t.history.push({ at: Date.now(), by: x.u.username, text: 'status: ' + t.status });
     }
-    if (x.e.members.some((m: any) => m.username === req.body.assignee)) t.assignee = req.body.assignee;
-    persistStore();
-    broadcast(x.e.code, 'enterprise', { refresh: true });
+    if (req.body.progress !== undefined) {
+      t.progress = Math.max(0, Math.min(100, Number(req.body.progress) || 0));
+      if (t.progress === 100 && t.status !== 'done') { t.status = 'done'; t.doneAt = Date.now(); }
+      if (t.progress > 0 && t.progress < 100 && t.status === 'todo') t.status = 'doing';
+    }
+    if (req.body.checklist !== undefined) t.checklist = cleanChecklist(req.body.checklist);
+    if (req.body.actualMin !== undefined) t.actualMin = Math.max(0, Number(req.body.actualMin) || 0) || null;
+    if (canEdit) {
+      if (req.body.title !== undefined && clean(req.body.title, 160)) t.title = clean(req.body.title, 160);
+      if (req.body.description !== undefined) { t.description = cleanText(req.body.description, 4000); t.notes = t.description; }
+      if (req.body.priority && ['low','normal','high','urgent'].includes(req.body.priority)) t.priority = req.body.priority;
+      if (req.body.dueAt !== undefined) { t.dueAt = Number(req.body.dueAt) || null; t.remindedFor = null; t.overdueFor = null; }
+      if (req.body.assignees !== undefined || req.body.groupIds !== undefined || req.body.jobRoles !== undefined) {
+        t.assignees = resolveAssignees(x.e, req.body, t.assignees[0] || x.u.username);
+        t.assignee = t.assignees[0];
+        t.groupIds = (Array.isArray(req.body.groupIds) ? req.body.groupIds : t.groupIds || []);
+        t.jobRoles = (Array.isArray(req.body.jobRoles) ? req.body.jobRoles : t.jobRoles || []).map((r: any) => clean(r, 40)).filter(Boolean);
+      }
+      if (req.body.links !== undefined) t.links = cleanLinks(req.body.links);
+      if (req.body.estimateMin !== undefined) t.estimateMin = Math.max(0, Number(req.body.estimateMin) || 0) || null;
+      if (req.body.recurrence && ['none','daily','weekly','monthly'].includes(req.body.recurrence)) t.recurrence = req.body.recurrence;
+      if (req.body.dependsOn !== undefined) t.dependsOn = (Array.isArray(req.body.dependsOn) ? req.body.dependsOn : []).filter((id: any) => id !== t.id && x.e.tasks.some((tt: any) => tt.id === id));
+    }
+    t.updatedAt = Date.now(); t.history = t.history.slice(-80);
+    if (before !== JSON.stringify([t.status, t.assignees, t.dueAt]))
+      notifyTask(x.e, (t.assignees || []).filter((u: string) => u !== x.u.username), 'task-updated',
+        'Task updated', t.title + ' · ' + t.status, t.id);
+    persistStore(); broadcast(x.e.code, 'enterprise', { refresh: true });
     res.json({ ok: true, task: t, enterprise: pub(x.e, x.u) });
+  });
+
+  app.post('/api/enterprise/task/comment', (req, res) => {
+    const x = member(req, res); if (!x) return;
+    const t = x.e.tasks.find((tt: any) => tt.id === req.body.id);
+    const text = cleanText(req.body.text, 1000);
+    if (!t || !text) return res.status(400).json({ ok: false, error: 'Comment required' });
+    t.comments = t.comments || [];
+    t.comments.push({ id: crypto.randomUUID(), by: x.u.username, name: memberName(x.e, x.u.username), text, at: Date.now() });
+    t.history.push({ at: Date.now(), by: x.u.username, text: 'commented' });
+    notifyTask(x.e, [...(t.assignees || []), t.by].filter((u: string) => u !== x.u.username),
+      'task-comment', 'New task comment', t.title + ': ' + text.slice(0, 120), t.id);
+    persistStore(); broadcast(x.e.code, 'enterprise', { refresh: true });
+    res.json({ ok: true, task: t, enterprise: pub(x.e, x.u) });
+  });
+  app.post('/api/enterprise/task/duplicate', (req, res) => {
+    const x = member(req, res); if (!x) return;
+    const t = x.e.tasks.find((tt: any) => tt.id === req.body.id);
+    if (!t) return res.status(404).json({ ok: false });
+    const copy = { ...JSON.parse(JSON.stringify(t)), id: crypto.randomUUID(), title: t.title + ' (copy)',
+      status: 'todo', progress: 0, doneAt: null, at: Date.now(), updatedAt: Date.now(), by: x.u.username,
+      comments: [], remindedFor: null, overdueFor: null,
+      history: [{ at: Date.now(), by: x.u.username, text: 'duplicated the task' }] };
+    x.e.tasks.unshift(copy);
+    notifyTask(x.e, copy.assignees.filter((u: string) => u !== x.u.username), 'task-assigned', 'New task for you', copy.title, copy.id);
+    persistStore(); broadcast(x.e.code, 'enterprise', { refresh: true });
+    res.json({ ok: true, task: copy, enterprise: pub(x.e, x.u) });
   });
   app.post('/api/enterprise/task/delete', (req, res) => {
     const x = member(req, res); if (!x) return;
@@ -737,10 +901,39 @@ export function registerEnterprise(app: express.Express, h: H) {
     if (!t) return res.status(404).json({ ok: false });
     if (t.by !== x.u.username && !isAdmin(x.e, x.u.username)) return res.status(403).json({ ok: false, error: 'Creator or admin only' });
     x.e.tasks = x.e.tasks.filter((tt: any) => tt.id !== t.id);
-    persistStore();
-    broadcast(x.e.code, 'enterprise', { refresh: true });
+    persistStore(); broadcast(x.e.code, 'enterprise', { refresh: true });
     res.json({ ok: true, enterprise: pub(x.e, x.u) });
   });
+  app.post('/api/enterprise/notifications/read', (req, res) => {
+    const x = member(req, res); if (!x) return;
+    for (const n of x.e.notifications || []) if (n.to === x.u.username) n.read = true;
+    persistStore();
+    res.json({ ok: true, enterprise: pub(x.e, x.u) });
+  });
+
+  /* Deadline reminders + overdue alerts, checked every minute. */
+  const taskClock = () => {
+    let changed = false;
+    for (const e of Object.values(pc()) as any[]) {
+      ensure(e);
+      for (const t of e.tasks) {
+        if (!t.dueAt || t.status === 'done') continue;
+        if (t.dueAt - Date.now() <= 3600e3 && t.dueAt > Date.now() && t.remindedFor !== t.dueAt) {
+          t.remindedFor = t.dueAt; changed = true;
+          notifyTask(e, t.assignees || [], 'task-deadline', 'Task due soon', t.title + ' · ' + new Date(t.dueAt).toLocaleString(), t.id);
+        }
+        if (t.dueAt < Date.now() && t.overdueFor !== t.dueAt) {
+          t.overdueFor = t.dueAt; changed = true;
+          notifyTask(e, t.assignees || [], 'task-overdue', 'Task overdue', t.title, t.id);
+        }
+      }
+    }
+    if (changed) persistStore();
+  };
+  if (!(globalThis as any).__lzEntTaskClock) {
+    (globalThis as any).__lzEntTaskClock = setInterval(taskClock, 60000);
+    (globalThis as any).__lzEntTaskClock.unref?.();
+  }
 
   /* ---------------- events / calendar ---------------- */
   app.post('/api/enterprise/event', (req, res) => {

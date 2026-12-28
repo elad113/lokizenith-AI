@@ -10,10 +10,10 @@
   if (window.LZLazy) return;
 
   var FEATURES = {
-    meetings:   { global: 'LZMeetings',   css: ['/meetings.css?v=9'],   js: ['/meetings.js?v=8'] },
-    science:    { global: 'LZScience',    css: ['/science-ai.css?v=1'], js: ['/science-ai.js?v=1'] },
-    power:      { global: 'LZPower',      css: ['/power-hub.css?v=3'],  js: ['/power-hub.js?v=3'] },
-    enterprise: { global: 'LZEnterprise', css: ['/enterprise.css?v=13'], js: ['/enterprise.js?v=13'] },
+    meetings:   { global: 'LZMeetings',   css: ['/meetings.css?v=9'],   js: ['/meetings.js?v=9'] },
+    science:    { global: 'LZScience',    css: ['/science-ai.css?v=1'], js: ['/science-ai.js?v=2'] },
+    power:      { global: 'LZPower',      css: ['/power-hub.css?v=3'],  js: ['/power-hub.js?v=4'] },
+    enterprise: { global: 'LZEnterprise', css: ['/enterprise.css?v=14'], js: ['/enterprise.js?v=14'] },
     admin: {
       global: 'LZAdmin2',
       css: ['/admin-v2.css?v=4', '/admin-batch.css?v=2', '/admin-ai.css?v=2', '/admin-bui18.css?v=2', '/admin-email-ai.css?v=2'],
@@ -46,14 +46,34 @@
     var f = FEATURES[name];
     if (!f) return Promise.reject(new Error('Unknown feature ' + name));
     if (pending[name]) return pending[name];
-    // The real scripts guard on their global (if (window.LZMeetings) return),
-    // so the stub must go before the real file executes.
-    if (window[f.global] && window[f.global].__lzStub) delete window[f.global];
+    // Keep the stub installed while loading: a click during the download
+    // (e.g. right after hover-warming) must queue on the pending load, not
+    // hit an undefined global and silently do nothing. Real scripts guard
+    // with !window.<global>.__lzStub and overwrite the stub when they run.
     pending[name] = Promise.all(f.css.map(loadCss))
       .then(function () { return f.js.reduce(function (p, src) { return p.then(function () { return loadJs(src); }); }, Promise.resolve()); })
       .then(function () { return window[f.global]; })
       .catch(function (e) { delete pending[name]; installStub(name); throw e; });
     return pending[name];
+  }
+
+  var LABELS = { enterprise: 'Enterprise', meetings: 'Meetings', science: 'Science AI', power: 'Power Hub', admin: 'Admin' };
+  function showLoading(name) {
+    hideLoading();
+    var o = document.createElement('div');
+    o.id = 'lzLazyLoading';
+    o.setAttribute('role', 'status');
+    o.innerHTML = '<div style="text-align:center"><div class="lz-lazy-spin"></div><b>' + (LABELS[name] || name) + '</b><small>Loading…</small></div>';
+    o.style.cssText = 'position:fixed;inset:0;z-index:9998;background:#030305;color:#fff;display:grid;place-items:center;font-family:Inter,system-ui,sans-serif';
+    var st = document.createElement('style');
+    st.id = 'lzLazyLoadingStyle';
+    st.textContent = '.lz-lazy-spin{width:44px;height:44px;margin:0 auto 16px;border-radius:50%;border:3px solid #ffffff2a;border-top-color:#fff;animation:lzLazySpin .7s linear infinite}@keyframes lzLazySpin{to{transform:rotate(360deg)}}#lzLazyLoading b{display:block;font-size:22px}#lzLazyLoading small{display:block;color:#aaa;margin-top:6px}';
+    document.head.appendChild(st);
+    document.body.appendChild(o);
+  }
+  function hideLoading() {
+    var o = document.getElementById('lzLazyLoading'); if (o) o.remove();
+    var st = document.getElementById('lzLazyLoadingStyle'); if (st) st.remove();
   }
 
   function installStub(name) {
@@ -63,9 +83,11 @@
       __lzStub: true,
       open: function () {
         var args = arguments;
+        showLoading(name);
         return load(name).then(function (real) {
+          hideLoading();
           if (real && typeof real.open === 'function') return real.open.apply(real, args);
-        });
+        }).catch(function (e) { hideLoading(); throw e; });
       },
       close: function () {}
     };
@@ -105,6 +127,13 @@
     var name = TILE_FEATURE[(t.querySelector('b') || {}).textContent];
     if (name) load(name).catch(function () {});
   }
+  function warmEnterprise(e) {
+    var t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest('#rdAvatar') || t.closest('#rdProfMenu')) load('enterprise').catch(function () {});
+  }
+  document.addEventListener('pointerover', warmEnterprise, true);
+  document.addEventListener('focusin', warmEnterprise, true);
   document.addEventListener('pointerover', warm, true);
   document.addEventListener('focusin', warm, true);
 

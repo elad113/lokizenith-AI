@@ -2161,13 +2161,43 @@
     } catch {}
   }
 
+  const ENT_CACHE = 'lz.ent.cache.v1';
+  function cacheEnt() {
+    try {
+      if (!ent) { localStorage.removeItem(ENT_CACHE); return; }
+      const raw = JSON.stringify(ent);
+      if (raw.length < 250000) localStorage.setItem(ENT_CACHE, raw);
+    } catch {}
+  }
+  function cachedEnt() {
+    try { return JSON.parse(localStorage.getItem(ENT_CACHE) || 'null'); } catch { return null; }
+  }
+  function renderLoading() {
+    const b = shell().querySelector('.ent-box');
+    b.classList.remove('ent2-wide');
+    b.innerHTML = '<div class="ent2-loading" role="status" aria-label="Loading Enterprise">'
+      + '<div class="ent2-loading-brand"><span></span><div><i></i><i class="short"></i></div></div>'
+      + '<div class="ent2-loading-tabs"><i></i><i></i><i></i><i></i><i></i></div>'
+      + '<div class="ent2-loading-grid"><i></i><i></i><i></i><i></i></div>'
+      + '<p>Loading Enterprise…</p></div>';
+  }
+
   window.LZEnterprise = {
     async open() {
       const o = shell();
       o.classList.add('open');
-      draw();
-      try { ent = (await api('/api/enterprise/me')).enterprise; } catch { ent = null; }
       view = 'home';
+      // Paint instantly: cached snapshot if we have one, skeleton otherwise.
+      // Never wait for the network before showing the screen.
+      const cached = cachedEnt();
+      if (cached && cached.members && cached.me) { ent = cached; try { render(); } catch { renderLoading(); } }
+      else renderLoading();
+      // Stars are decoration: start them after first paint, not before.
+      if (window.requestIdleCallback) requestIdleCallback(() => { if (o.classList.contains('open')) draw(); }, { timeout: 600 });
+      else setTimeout(() => { if (o.classList.contains('open')) draw(); }, 60);
+      try { ent = (await api('/api/enterprise/me')).enterprise; } catch { if (!cached) ent = null; }
+      cacheEnt();
+      if (!o.classList.contains('open')) return;
       render();
       if (ent) startSse();
     },

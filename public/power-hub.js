@@ -7,7 +7,7 @@
    voice, research, analyze, files, integrations, offline, phone). Also ?power=<tool> auto-opens. */
 (() => {
   'use strict';
-  if (window.LZPower) return;
+  if (window.LZPower && !window.LZPower.__lzStub) return;
 
   const TOOLS = [
     { n: 1,  slug: 'agent',         ico: '🖥️', he: 'סוכן מחשב ענן',            en: 'Cloud Computer Agent',      dhe: 'תנו משימה — הסוכן מריץ אותה על מחשב בענן ומדווח צעדים.', den: 'Give a task — the agent runs it on a cloud computer and reports steps.' },

@@ -5,7 +5,7 @@
    host-presented image as a big tile for everyone. */
 (function () {
   'use strict';
-  if (window.LZMeetings) return;
+  if (window.LZMeetings && !window.LZMeetings.__lzStub) return;
 
   var S = {
     open: false, view: 'home', // home | prejoin | waiting | room

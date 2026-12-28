@@ -2,7 +2,7 @@
    חשוף: window.LZScience = { open(tool?), close() }  |  תמיכה ב-?science=1 / ?science=<tool> */
 (function () {
   'use strict';
-  if (window.LZScience) return;
+  if (window.LZScience && !window.LZScience.__lzStub) return;
 
   /* ---------- טעינת CSS צמוד (אם לא נטען בעמוד) ---------- */
   (function loadCss() {

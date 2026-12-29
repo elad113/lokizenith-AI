@@ -51,23 +51,23 @@ function render(root,m){
     <img class="da-icon" src="/media/icon-512.png" alt="Lokizenith" width="96" height="96">
     <div class="da-kicker">Lokiz Studios · אפליקציה עצמאית</div>
     <h1>Get App — Lokizenith</h1>
-    <p>תוכנה מיוחדת לטלפון ולמחשב, מנותקת מהדפדפן: חלון משלה, סמל Lokizenith, ועדכון עצמאי בערוץ נפרד מהאתר.</p>
-    <div class="da-ver"><span class="da-chip">גרסה v${esc(m.version||'1.1.0')}</span><span class="da-chip">${native?'אתם כבר באפליקציה ✓':'לא בדפדפן — אפליקציה נפרדת'}</span><span class="da-chip">עדכון עצמאי</span></div>
+    <p>האתר עצמו כאפליקציה לטלפון ולמחשב, אותו עיצוב בדיוק, עם יכולות מכשיר נוספות. LokiSky זמין רק באפליקציית המחשב.</p>
+    <div class="da-ver"><span class="da-chip">גרסה v${esc(m.version||'1.1.0')}</span><span class="da-chip">${native?'אתם כבר באפליקציה':'האתר עצמו, כאפליקציה'}</span><span class="da-chip">עדכון עצמאי</span></div>
     <div class="da-two">
-      <a class="da-dl da-computer" id="daComputerBtn" href="${esc(win.url)}" download="${esc(win.file||'Lokizenith-AI-Setup.exe')}">⬇ הורדה למחשב<small>Windows ${esc(fmt(win.sizeBytes))}</small></a>
-      <a class="da-dl da-phone" id="daPhoneBtn" href="${esc(and.url)}" download="${esc(and.file||'Lokizenith-AI.apk')}">⬇ הורדה לטלפון<small>Android APK ${esc(fmt(and.sizeBytes))}</small></a>
+      <a class="da-dl da-computer" id="daComputerBtn" href="${esc(win.url)}" download="${esc(win.file||'Lokizenith-AI-Setup.exe')}">הורדה למחשב<small>Windows v${esc(win.version||m.version||'')} ${esc(fmt(win.sizeBytes))}</small></a>
+      <a class="da-dl da-phone" id="daPhoneBtn" href="${esc(and.url)}" download="${esc(and.file||'Lokizenith-AI.apk')}">הורדה לטלפון<small>Android APK v${esc(and.version||m.version||'')} ${esc(fmt(and.sizeBytes))}</small></a>
     </div>
-    <button type="button" class="da-install" id="daInstallBtn" ${deferredInstall?'':'hidden'}>📲 התקן כאפליקציה במכשיר הזה</button>
-    ${isIOS?'<p class="da-note">באייפון: Safari ← שיתוף ⬆ ← «הוסף למסך הבית» — יופיע סמל Lokizenith כאפליקציה עצמאית.</p>':''}
-    ${isAndroid&&!native?'<p class="da-note">באנדרואיד אפשר גם: תפריט Chrome ⋮ ← «התקן אפליקציה».</p>':''}
+    <button type="button" class="da-install" id="daInstallBtn" ${deferredInstall?'':'hidden'}>התקן כאפליקציה במכשיר הזה</button>
+    ${isIOS?'<p class="da-note">באייפון: Safari ← שיתוף ← «הוסף למסך הבית» — יופיע סמל Lokizenith כאפליקציה עצמאית.</p>':''}
+    ${isAndroid&&!native?'<p class="da-note">באנדרואיד אפשר גם: תפריט Chrome ← «התקן אפליקציה».</p>':''}
   </div>
   <section class="da-update">
-    <div><h3>🔄 עדכון האפליקציה</h3><p id="daUpdateStatus">האפליקציה בודקת ומתעדכנת בנפרד מהדפדפן ומהאתר.</p></div>
+    <div><h3>עדכון האפליקציה</h3><p id="daUpdateStatus">האפליקציה בודקת ומתעדכנת בנפרד מהדפדפן ומהאתר.</p></div>
     <button type="button" id="daUpdateBtn">בדוק עדכון עכשיו</button>
   </section>
   <div class="da-grid">
-    <article class="da-card"><h2>💻 מחשב</h2><p>מתקין Windows עם סמל Lokizenith, חלון עצמאי, מגש מערכת, קיצורי מקלדת, קבצים מקומיים, שיתוף מסך ועדכון אוטומטי.</p><div class="da-meta">${esc(win.file||'')} ${esc(fmt(win.sizeBytes))}</div><a class="da-dl" href="${esc(win.url)}" download="${esc(win.file||'')}">⬇ הורדה למחשב</a></article>
-    <article class="da-card"><h2>📱 טלפון</h2><p>APK לאנדרואיד מותאם אישית לטלפון עם סמל Lokizenith במסך הבית, מסך מלא, התראות, שיתוף מסך ועדכון נפרד.</p><div class="da-meta">${esc(and.file||'')} ${esc(fmt(and.sizeBytes))}</div><a class="da-dl" href="${esc(and.url)}" download="${esc(and.file||'')}">⬇ הורדה לטלפון</a></article>
+    <article class="da-card"><h2>מחשב</h2><p>האתר עצמו בחלון Windows עם סמל Lokizenith, מגש מערכת, קיצורי מקלדת, קבצים מקומיים, שיתוף מסך ו־LokiSky צף מעל כל האפליקציות.</p><div class="da-meta">v${esc(win.version||m.version||'')} · ${esc(win.file||'')} ${esc(fmt(win.sizeBytes))}</div><a class="da-dl" href="${esc(win.url)}" download="${esc(win.file||'')}">הורדה למחשב</a></article>
+    <article class="da-card"><h2>טלפון</h2><p>האתר עצמו כ־APK לאנדרואיד עם סמל Lokizenith במסך הבית, מסך מלא, התראות ושיתוף מסך. בלי LokiSky בטלפון.</p><div class="da-meta">v${esc(and.version||m.version||'')} · ${esc(and.file||'')} ${esc(fmt(and.sizeBytes))}</div><a class="da-dl" href="${esc(and.url)}" download="${esc(and.file||'')}">הורדה לטלפון</a></article>
   </div>
   <section class="da-features"><h3>מה יש באפליקציה</h3><ul>${feats.map(f=>'<li><span>✦</span><span>'+esc(f)+'</span></li>').join('')}</ul></section>
   <section class="da-safety"><h3>התקנה</h3><p><strong>מחשב:</strong> הורידו, פתחו את המתקין. אם Windows SmartScreen מופיע: More info ← Run anyway.</p><p><strong>טלפון:</strong> הורידו APK, אשרו «התקנה ממקור זה». באייפון התקינו למסך הבית מ־Safari כנ״ל.</p></section>`;
@@ -84,7 +84,7 @@ function applyNativeChrome(){
   document.body.classList.toggle('lz-standalone-app',!!(native&&native.kind==='pwa'));
   if(native&&native.kind==='desktop'&&window.LokizenithDesktop&&!document.getElementById('daNativeFileBtn')){
     const host=document.getElementById('fileInput')&&document.getElementById('fileInput').parentElement;
-    if(host){const b=document.createElement('button');b.type='button';b.id='daNativeFileBtn';b.className='icon-btn da-native-file';b.title='Open local files (Windows app)';b.textContent='📂';b.style.display='inline-flex';b.onclick=openDesktopFiles;host.appendChild(b);}
+    if(host){const b=document.createElement('button');b.type='button';b.id='daNativeFileBtn';b.className='icon-btn da-native-file';b.title='Open local files (Windows app)';b.textContent='';b.style.display='inline-flex';b.onclick=openDesktopFiles;host.appendChild(b);}
   }
 }
 function init(){applyNativeChrome();}

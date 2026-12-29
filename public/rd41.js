@@ -68,7 +68,21 @@ const LENGTH = [
   { id: 'long', name: 'Long', icon: PIC.long, blurb: 'Full guide with sections' }
 ];
 const user = () => { try { return (window.LZAuth && LZAuth.getUser && LZAuth.getUser()) || null; } catch { return null; } };
-const isAdmin = () => { const u = user(); if (u && (u.isAdmin || u.isRootAdmin || u.ownerGoogleAdmin || u.devAdmin || u.adminAccessLevel === 'full' || u.adminAccessLevel === 'partial' || (Array.isArray(u.adminPermissions) && u.adminPermissions.length))) return true; const b = $('#adminPanelBtn'); return !!(b && !b.hidden && u); };
+/* Admin from every flag: isAdmin / isRootAdmin / ownerGoogleAdmin /
+   devAdmin / full / partial / non-empty permissions list. */
+const isAdminUser = (u) => !!u && (u.isAdmin === true || u.isRootAdmin === true || u.ownerGoogleAdmin === true || u.devAdmin === true || u.adminAccessLevel === 'full' || u.adminAccessLevel === 'partial' || (Array.isArray(u.adminPermissions) && u.adminPermissions.length > 0) || (Array.isArray(u.permissions) && u.permissions.length > 0));
+const isAdmin = () => { const u = user(); if (isAdminUser(u)) return true; try { if (window.LZAuth && LZAuth.isAdmin && LZAuth.isAdmin()) return true; } catch {} const b = $('#adminPanelBtn'); return !!(b && !b.hidden && u); };
+/* A shown name never looks like a token (guest<hex> / LokiUser<hex> / blob). */
+const isTokenLikeName = (name) => { const n = String(name || '').trim(); return !n || /^guest[_-]?[0-9a-f]{4,}$/i.test(n) || /^loki[_-]?user[_-]?[0-9a-z]{4,}$/i.test(n) || /^(user|account|anon|anonymous)[_-]?[0-9a-f]{6,}$/i.test(n) || /^[0-9a-f]{16,}$/i.test(n) || (/^[A-Za-z0-9+/=_-]{32,}$/.test(n) && /[0-9]/.test(n) && /[A-Za-z]/.test(n)); };
+const safeName = (u) => {
+  if (!u) return 'Guest';
+  try { if (window.LZAuth && LZAuth.safeDisplayName) return LZAuth.safeDisplayName(u); } catch {}
+  const disp = String(u.displayName || '').trim(); if (disp && !isTokenLikeName(disp)) return disp;
+  const uname = String(u.username || '').trim(); if (uname && !isTokenLikeName(uname)) return uname;
+  const email = String(u.googleEmail || u.email || '').trim();
+  if (email.includes('@')){ const local = email.split('@')[0].replace(/[._-]+/g, ' ').trim(); if (local && !isTokenLikeName(local.replace(/\s/g, ''))) return local.replace(/\b\w/g, c => c.toUpperCase()); }
+  return /^guest/i.test(uname) || /^guest/i.test(disp) ? 'Guest' : 'Loki user';
+};
 let ultronOpen = true; // Ultron is open to everyone by default; admin Models toggle can lock it globally (server-persisted)
 const ultronAllowed = () => isAdmin() || ultronOpen;
 const visionAllowed = () => isAdmin(); // Vision 4.2: Coming soon, admin-only preview
@@ -285,7 +299,7 @@ function buildSide(){
   if ($('#rdSide')) return;
   rdSide = document.createElement('aside'); rdSide.id = 'rdSide'; rdSide.className = 'rd-side'; rdSide.setAttribute('aria-label', 'Sidebar');
   rdSide.innerHTML = '<div class="rd-side-head"><div class="rd-brand-wrap"><button type="button" id="rdBrand" class="rd-brand" aria-haspopup="menu" aria-expanded="false"></button><div class="rd-brand-menu" role="menu"><button type="button" class="rd-brand-opt" data-s="chats" role="menuitem"><span>Lokichats</span><small>Chat with Lokizenith</small></button><button type="button" class="rd-brand-opt" data-s="code" role="menuitem"><span>LokiCode</span><small>Code environments</small></button></div></div><button type="button" class="rd-icon" id="rdCollapse" aria-label="Close sidebar" title="Close sidebar"><span class="rd-ic-pc">' + SVG.side + '</span><span class="rd-ic-ph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></span></button></div>' +
-    '<nav class="rd-nav" id="rdNav" aria-label="Main"><button type="button" class="rd-nav-btn" id="rdNewChat"><span class="rd-ic">' + SVG.newchat + '</span><span>New chat</span></button><button type="button" class="rd-nav-btn" id="rdMoreBtn"><span class="rd-ic">' + ICON.more + '</span><span>More</span></button><button type="button" class="rd-nav-btn" id="rdSpaceBtn"><span class="rd-ic">' + ICON.space + '</span><span>Space</span></button><button type="button" class="rd-nav-btn" id="rdLokiBotBtn"><span class="rd-ic">' + ICON.lokibot + '</span><span>LokiBot</span></button><button type="button" class="rd-nav-btn" id="rdImagesBtn"><span class="rd-ic">' + ICON.images + '</span><span>Images</span></button><button type="button" class="rd-nav-btn" id="rdSettingsBtn"><span class="rd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><span>Settings</span></button></nav>' +
+    '<nav class="rd-nav" id="rdNav" aria-label="Main"><button type="button" class="rd-nav-btn" id="rdNewChat"><span class="rd-ic">' + SVG.newchat + '</span><span>New chat</span></button><button type="button" class="rd-nav-btn" id="rdMoreBtn"><span class="rd-ic">' + ICON.more + '</span><span>More</span></button><button type="button" class="rd-nav-btn" id="rdSpaceBtn"><span class="rd-ic">' + ICON.space + '</span><span>Space</span></button><button type="button" class="rd-nav-btn" id="rdLokiBotBtn"><span class="rd-ic">' + ICON.lokibot + '</span><span>LokiBot</span></button><button type="button" class="rd-nav-btn" id="rdLokiSkyBtn"><span class="rd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 7-6.5 1.5L9 18z"/><path d="M12.5 11.5L19 18"/></svg></span><span>LokiSky</span></button><button type="button" class="rd-nav-btn" id="rdImagesBtn"><span class="rd-ic">' + ICON.images + '</span><span>Images</span></button><button type="button" class="rd-nav-btn" id="rdSettingsBtn"><span class="rd-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><span>Settings</span></button></nav>' +
     '<div class="rd-hist-head"><span>Chats</span><button type="button" class="rd-icon sm" id="rdSearchBtn" aria-label="Search chats" title="Search chats">' + SVG.search + '</button></div><div class="rd-hist-search" id="rdHistSearch" hidden></div><div class="rd-hist" id="rdHist"></div>';
   const app = $('#app') || document.body; app.insertBefore(rdSide, app.firstChild);
   brandBtn = $('#rdBrand', rdSide); brandMenu = $('.rd-brand-menu', rdSide);
@@ -295,6 +309,30 @@ function buildSide(){
   $('#rdNewChat').onclick = () => { closeSideMobile(); if (surface() === 'code') setSurface('chats'); $('#newChat')?.click(); };
   $('#rdMoreBtn').onclick = () => { closeSideMobile(); openMore(); };
   $('#rdSpaceBtn').onclick = () => { closeSideMobile(); window.dispatchEvent(new CustomEvent('rd41:open', { detail: 'space' })); };
+  const lokiSkyBtn = $('#rdLokiSkyBtn');
+  const isDesktopApp = () => !!(window.lokizenithDesktop || window.LokizenithDesktop) || /LokizenithAI-Desktop\//i.test(navigator.userAgent || '');
+  const isMobileDevice = () => !!(window.LokizenithAndroid || window.LokizenithApp) || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (window.matchMedia && matchMedia('(max-width: 820px) and (pointer: coarse)').matches);
+  const paintLokiSky = () => { if (lokiSkyBtn) lokiSkyBtn.hidden = isMobileDevice() && !isDesktopApp(); };
+  paintLokiSky(); window.addEventListener('resize', paintLokiSky);
+  lokiSkyBtn.onclick = async () => {
+    closeSideMobile();
+    const d = window.lokizenithDesktop || window.LokizenithDesktop;
+    if (d && d.showOverlay) { d.showOverlay(); return; }
+    document.getElementById('rdLokiSkyGate')?.remove();
+    const gate = document.createElement('div'); gate.id = 'rdLokiSkyGate'; gate.className = 'rd-lokisky-gate';
+    gate.innerHTML = '<div class="rd-lokisky-card" role="dialog" aria-modal="true" aria-label="Download the Lokizenith desktop app"><button type="button" class="rd-lokisky-x" aria-label="Close">×</button><h2>LokiSky is in the desktop app</h2><p>LokiSky controls your PC from a small floating bar, so it only works in the Lokizenith desktop app. Download it to use LokiSky.</p><div class="rd-lokisky-actions"><a class="rd-lokisky-dl" href="#" download>Download desktop app</a><button type="button" class="rd-lokisky-later">Not now</button></div></div>';
+    document.body.appendChild(gate);
+    const close = () => gate.remove();
+    gate.querySelector('.rd-lokisky-x').onclick = close;
+    gate.querySelector('.rd-lokisky-later').onclick = close;
+    gate.onclick = e => { if (e.target === gate) close(); };
+    try {
+      const r = await fetch('/api/app-version', { cache: 'no-store' });
+      const m = r.ok ? await r.json() : null;
+      const win = m && m.downloads && m.downloads.windows;
+      if (win && win.url) { const a = gate.querySelector('.rd-lokisky-dl'); a.href = win.url; if (win.file) a.setAttribute('download', win.file); }
+    } catch (_) {}
+  };
   $('#rdLokiBotBtn').onclick = () => { closeSideMobile(); import('/lokibot.js').then(m => m.open()).catch(e => console.warn('[rd41] LokiBot', e)); };
   $('#rdSettingsBtn').onclick = () => { closeSideMobile(); $('#openSettings')?.click(); };
   $('#rdImagesBtn').onclick = () => { closeSideMobile(); window.dispatchEvent(new CustomEvent('rd41:open', { detail: 'images' })); };
@@ -364,7 +402,7 @@ function renderProf(){
     null,
     ['Log out', () => $('#lzLogoutBtn')?.click(), 'danger']
   ];
-  profMenu.innerHTML = '<div class="rd-prof-head"><span class="rd-avatar lg">' + esc((u.username || 'U')[0].toUpperCase()) + '</span><span class="rd-prof-id"><b>' + esc(u.username || 'Account') + '</b><small>' + esc(plan) + (usageLine() ? ' · ' + esc(usageLine()) : '') + '</small></span></div><div class="rd-sep"></div>';
+  profMenu.innerHTML = '<div class="rd-prof-head"><span class="rd-avatar lg">' + esc(safeName(u)[0].toUpperCase()) + '</span><span class="rd-prof-id"><b>' + esc(safeName(u)) + '</b><small>' + (u.username && !isTokenLikeName(u.username) ? '@' + esc(u.username) + ' · ' : '') + esc(plan) + (usageLine() ? ' · ' + esc(usageLine()) : '') + '</small></span></div><div class="rd-sep"></div>';
   items.forEach(it => {
     if (!it){ const s = document.createElement('div'); s.className = 'rd-sep'; profMenu.appendChild(s); return; }
     const bt = document.createElement('button'); bt.type = 'button'; bt.className = 'rd-prof-item' + (it[2] ? ' ' + it[2] : ''); bt.setAttribute('role', 'menuitem'); bt.innerHTML = (PROF_IC[it[0]] || '') + '<span>' + esc(it[0]) + '</span>';
@@ -377,8 +415,10 @@ function paintAuth(){
   const guest = !u;
   $('#rdGuest') && ($('#rdGuest').hidden = !guest);
   $('#rdProfWrap') && ($('#rdProfWrap').hidden = guest);
-  if (u && $('#rdAvatar')) $('#rdAvatar').textContent = (u.username || 'U')[0].toUpperCase();
-  const adm = isAdmin(); const ab = $('#rdAdminBtn'); if (ab) ab.hidden = !adm; const classic = $('#adminPanelBtn'); if (classic && adm) classic.hidden = false;
+  if (u && $('#rdAvatar')) $('#rdAvatar').textContent = safeName(u)[0].toUpperCase();
+  const adm = isAdmin(); const ab = $('#rdAdminBtn');
+  if (ab){ ab.hidden = !adm; if (adm){ ab.style.setProperty('display', 'inline-flex', 'important'); ab.style.setProperty('flex', 'none', 'important'); ab.style.setProperty('visibility', 'visible', 'important'); } else { ab.style.removeProperty('display'); ab.style.removeProperty('visibility'); } }
+  const classic = $('#adminPanelBtn'); if (classic && adm) classic.hidden = false;
   if (rdHello) paintHello();
 }
 /* ---------- empty chat: centered greeting + centered composer (ChatGPT-style) ---------- */
@@ -393,7 +433,7 @@ function paintHello(){
   const u = user();
   const h = new Date().getHours();
   const g = h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-  $('.rd-hello-t', rdHello).textContent = u ? g + ', ' + (u.username || '') : 'What can I help with?';
+  $('.rd-hello-t', rdHello).textContent = u ? g + ', ' + safeName(u) : 'What can I help with?';
 }
 function buildHello(){
   const cv = $('#chatView'); const cw = cv && $('.composer-wrap', cv); if (!cw || $('#rdHello')) return;
@@ -463,11 +503,29 @@ function pages(){
       { name: 'Meetings', sub: 'Video meetings · Zoom-style', on: call(() => window.LZMeetings && LZMeetings.open()) },
       { name: 'Science AI', sub: 'Electrical engineering · 20 tools', on: call(() => window.LZScience && LZScience.open()) },
       { name: 'Power Hub', sub: '17 power tools', on: call(() => window.LZPower && LZPower.open()) },
+      { name: 'Missions', sub: 'Agent missions with approvals', on: call(() => window.LZMissionsProjects && LZMissionsProjects.open('missions')) },
+      { name: 'Projects', sub: 'Chats, files, goals, decisions', on: call(() => window.LZMissionsProjects && LZMissionsProjects.open('projects')) },
       { name: 'Routines', sub: 'Schedule & automate', on: click('#openRoutinesNav') },
       { name: 'Team Chat', sub: 'Live rooms', on: click('#openTeamChat') },
       { name: 'Shared Hub', sub: 'Shared chats & code', on: click('#openSharedHub') },
       { name: 'Community Event', sub: 'Live event', on: click('#communityEventTopBtn'), show: () => { const e = $('#communityEventTopBtn'); return e && !e.hidden; } },
       { name: 'Quick Commands', sub: 'Command palette', on: click('#cmdPaletteBtn') }
+    ]],
+    ['Platform', [
+      { name: 'Plugins', sub: 'Plugin SDK & sandbox', on: call(() => window.LZPlatform61 && LZPlatform61.open('plugins')) },
+      { name: 'Connections', sub: 'Drive, Notion, Slack & more', on: call(() => window.LZPlatform61 && LZPlatform61.open('connections')) },
+      { name: 'Mail & Calendar', sub: 'Drafts & approval queue', on: call(() => window.LZPlatform61 && LZPlatform61.open('mail')) },
+      { name: 'Research', sub: 'Sources & claims', on: call(() => window.LZPlatform61 && LZPlatform61.open('research')) },
+      { name: 'Data', sub: 'CSV, charts & alerts', on: call(() => window.LZPlatform61 && LZPlatform61.open('data')) },
+      { name: 'Voice Agent', sub: 'Phone agent console', on: call(() => window.LZPlatform67 && LZPlatform67.open('voice')) },
+      { name: 'Avatar', sub: 'Talking presenter video', on: call(() => window.LZPlatform67 && LZPlatform67.open('avatar')) },
+      { name: 'Audio Studio', sub: 'Record, trim, subtitles', on: call(() => window.LZPlatform67 && LZPlatform67.open('audio')) },
+      { name: 'Video Studio', sub: 'Trim, captions, export', on: call(() => window.LZPlatform67 && LZPlatform67.open('video')) },
+      { name: 'App Builder', sub: 'Build & publish apps', on: call(() => window.LZPlatform67 && LZPlatform67.open('apps')) },
+      { name: 'Marketplace', sub: 'Templates, skills, agents', on: call(() => window.LZPlatform67 && LZPlatform67.open('market')) },
+      { name: 'Collab', sub: 'Live shared workspace', on: call(() => window.LZPlatform67 && LZPlatform67.open('collab')) },
+      { name: 'Offline', sub: 'Queue & sync', on: call(() => window.LZPlatform67 && LZPlatform67.open('offline')) },
+      { name: 'Trust Center', sub: 'Privacy, export, status', on: call(() => window.LZPlatform67 && LZPlatform67.open('trust')) }
     ]],
     ['Account', [
       { name: 'Plans', sub: 'Upgrade & benchmarks', on: click('#benchesBtn') },
@@ -531,6 +589,6 @@ function boot(){
   setInterval(() => { if (window.rd41Live && typeof rd41Live.ultronOpen === 'boolean') applyFlags(rd41Live.ultronOpen); paintBtn(); paintAuth(); }, 3000);
   paintAuth(); loadFlags();
 }
-window.LZRD41 = { openMore, closeMore, setSurface, pickModel, pickThink, pickIntel, pickSpeed, pickLen, curModel, curThink, curIntel, curSpeed, curLen, autoLevel, autoLen, isAdmin, visionAllowed };
+window.LZRD41 = { openMore, closeMore, setSurface, pickModel, pickThink, pickIntel, pickSpeed, pickLen, curModel, curThink, curIntel, curSpeed, curLen, autoLevel, autoLen, isAdmin, isAdminUser, safeName, isTokenLikeName, paintAuth, visionAllowed };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(boot, 0)); else setTimeout(boot, 0);
 })();

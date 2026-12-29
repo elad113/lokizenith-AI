@@ -26,6 +26,7 @@
   }
   function eng(x, unit) {
     if (!isFinite(x)) return '—';
+    if (x === 0) return '0 ' + (unit || '');
     var p = [[1e12, 'T'], [1e9, 'G'], [1e6, 'M'], [1e3, 'k'], [1, ''], [1e-3, 'm'], [1e-6, 'µ'], [1e-9, 'n'], [1e-12, 'p']];
     var a = Math.abs(x);
     for (var i = 0; i < p.length; i++) if (a >= p[i][0] || i === p.length - 1) return fmt(x / p[i][0], 4) + ' ' + p[i][1] + (unit || '');
@@ -238,7 +239,7 @@
         else { y = 0; coef.forEach(function (kc) { y += kc[1] * (sig === 'triangle' ? Math.cos(2 * Math.PI * kc[0] * f0 * t) : Math.sin(2 * Math.PI * kc[0] * f0 * t)); }); }
         pts.push([t * 1000, y]);
       }
-      var lap = { square: 'גל ריבועי: לא פונקציית Laplace יחידה — מפרקים לטור פורייה / סכום מדרגות מושהות e^(−sT/2)/(1+e^(−sT/2))·A/s',
+      var lap = { square: 'גל ריבועי מחזורי (±A): (A/s)*(1-e^(-sT/2))/(1+e^(-sT/2))',
         triangle: 'משולש: נבנה מאינטגרציה של ריבועי → חלוקה ב-s נוספת, לכן ההרמוניות דועכות כ-1/k²',
         saw: 'שן מסור (רמפה מחזורית): A/(Ts²) − … עם גורם 1/(1−e^(−sT))',
         sine: 'A·sin(ω0t) ↔ A·ω0/(s²+ω0²),  ω0 = ' + fmt(2 * Math.PI * f0) + ' rad/s',
@@ -247,7 +248,7 @@
         coef.filter(function (kc) { return Math.abs(kc[1]) > 1e-9; }).map(function (kc) { return 'k=' + kc[0] + ' (' + fmt(kc[0] * f0) + 'Hz): ' + fmt(kc[1]); }).join('  |  ') || '—',
         'Laplace: ' + lap,
         'זוגות שימושיים: u(t)↔1/s · t·u(t)↔1/s² · cos(ωt)↔s/(s²+ω²) · e^(−at)cos(ωt)↔(s+a)/((s+a)²+ω²) · δ(t)↔1',
-        'THD (עד הרמוניה ' + H + ') ≈ ' + fmt(100 * Math.sqrt(coef.slice(1).reduce(function (s, kc) { return s + kc[1] * kc[1]; }, 0)) / (Math.abs(coef[0][1]) || 1), 2) + '%'];
+        (sig === 'exp' || sig === 'sine' ? 'THD: לא ישים (not applicable) לאות זה' : 'THD (עד הרמוניה ' + H + ') ≈ ' + fmt(100 * Math.sqrt(coef.slice(1).reduce(function (s, kc) { return s + kc[1] * kc[1]; }, 0)) / (Math.abs(coef[0][1]) || 1), 2) + '%')];
       return { text: lines.join('\n'), dual: [
         { title: 'אות בזמן (שחזור ' + H + ' הרמוניות)', xlabel: 't [ms]', series: [{ pts: pts, label: 'x(t)' }] },
         { title: 'ספקטרום משרעת', xlabel: 'k·f0 [Hz]', series: [{ pts: coef.map(function (kc) { return [kc[0] * f0, Math.abs(kc[1])]; }), label: '|Xk|' }] }] };
@@ -259,12 +260,12 @@
     compute: function (v) {
       var K = n(v, 'K', 1), wn = Math.max(n(v, 'wn', 100), 0.01), z = n(v, 'zeta', 0.3);
       function H(w) { var re = wn * wn - w * w, im = 2 * z * wn * w, den = re * re + im * im; return [K * wn * wn * re / den, -K * wn * wn * im / den]; }
-      var mag = [], ph = [], nyq = [], wgc = null, wpc = null, pm = null, gm = null;
+      var mag = [], ph = [], nyq = [], wgc = null, pm = null, prevM = null;
       for (var i = 0; i <= 400; i++) {
         var w = wn * Math.pow(10, -2 + 4 * i / 400), h = H(w), m = Math.hypot(h[0], h[1]);
         mag.push([w, 20 * Math.log10(m || 1e-12)]); ph.push([w, Math.atan2(h[1], h[0]) * 180 / Math.PI]); nyq.push([h[0], h[1]]);
-        if (wgc === null && m < 1 && i > 0) { wgc = w; pm = 180 + Math.atan2(h[1], h[0]) * 180 / Math.PI; }
-        if (wpc === null && h[1] > -1e-9 && w > wn) { wpc = w; gm = -20 * Math.log10(m || 1e-12); }
+        if (wgc === null && prevM !== null && prevM >= 1 && m < 1) { wgc = w; pm = 180 + Math.atan2(h[1], h[0]) * 180 / Math.PI; }
+        prevM = m;
       }
       var wr = wn * Math.sqrt(Math.max(0, 1 - 2 * z * z)), Mr = z < 0.707 ? K / (2 * z * Math.sqrt(1 - z * z)) : K;
       var text = ['H(s) = ' + fmt(K) + '·' + fmt(wn * wn) + ' / (s² + ' + fmt(2 * z * wn) + 's + ' + fmt(wn * wn) + ')',
@@ -272,6 +273,7 @@
         'הגבר DC = ' + fmt(20 * Math.log10(Math.abs(K) || 1e-12), 2) + ' dB , תדר תהודה ωr = ' + fmt(wr) + ' rad/s , שיא Mr = ' + fmt(Mr) + ' (' + fmt(20 * Math.log10(Math.abs(Mr) || 1e-12), 2) + ' dB)',
         'שיפוע אסימפטוטי: −40 dB/dec מעל ωn , פאזה: 0° → −180°',
         wgc ? 'תדר חציית הגבר ωgc ≈ ' + fmt(wgc) + ' rad/s , שולי פאזה PM ≈ ' + fmt(pm, 1) + '°' : 'אין חציית 0dB בתחום (הגבר תמיד מתחת/מעל 1)',
+        (K > 0 && z > 0 ? 'שולי הגבר GM: אינסופי (לא מושג) — פאזת מערכת מסדר שני מגיעה ל-−180° רק אסימפטוטית' : 'שולי הגבר GM: לא מוגדרים כאן עבור סימני K/ζ אלה'),
         'יציבות (חוג סגור, משוב יחידה): ' + (z > 0 && K > -1 ? 'קטבי חוג פתוח ב-LHP; בדוק הקפות Nyquist סביב −1' : 'שים לב לסימני K/ζ')].join('\n');
       if (v.mode === 'nyquist') return { text: text, title: 'Nyquist: Im מול Re (נקודה −1 מסומנת בקו)', xlabel: 'Re', series: [{ pts: nyq, label: 'H(jω)' }, { pts: [[-1, -Math.abs(K) * 0.2], [-1, Math.abs(K) * 0.2]], color: G3, dash: [5, 5], label: 'Re=−1' }] };
       return { text: text, dual: [
@@ -286,13 +288,13 @@
     compute: function (v) {
       var Kp = n(v, 'kp'), Ki = n(v, 'ki'), Kd = n(v, 'kd'), K = n(v, 'plantK', 1), tau = Math.max(n(v, 'tau', 1), 0.01),
         delay = Math.max(n(v, 'delay'), 0), sp = n(v, 'sp', 1), T = Math.max(n(v, 'T', 10), 0.1);
-      var steps = 1200, dt = T / steps, buf = new Array(Math.max(1, Math.round(delay / dt))).fill(0);
+      var steps = 1200, dt = T / steps, buf = new Array(delay === 0 ? 0 : Math.max(1, Math.round(delay / dt))).fill(0);
       var y = 0, integ = 0, yPrev = 0, pts = [], uPts = [], peak = -Infinity, t10 = null, t90 = null, settle = 0;
       for (var i = 0; i <= steps; i++) {
         var t = i * dt, e = sp - y;
         integ += e * dt; integ = Math.max(-50, Math.min(50, integ));
         var u = Kp * e + Ki * integ - Kd * (y - yPrev) / dt; yPrev = y;
-        buf.push(u); var ud = buf.shift();
+        var ud; if (buf.length) { buf.push(u); ud = buf.shift(); } else ud = u;
         y += dt * (K * ud - y) / tau;
         pts.push([t, y]); uPts.push([t, u]); peak = Math.max(peak, y);
         if (t10 === null && y >= 0.1 * sp) t10 = t; if (t90 === null && y >= 0.9 * sp) t90 = t;
@@ -303,13 +305,13 @@
         'צמח: G(s) = ' + fmt(K) + '·e^(−' + fmt(delay) + 's)/(' + fmt(tau) + 's+1)',
         'זמן עלייה (10%→90%): ' + (t10 !== null && t90 !== null ? fmt(t90 - t10, 3) + ' s' : 'לא הגיע ל-90%'),
         'חריגה (overshoot): ' + fmt(os, 2) + '% , שיא y = ' + fmt(peak),
-        'זמן התייצבות (±2%): ≈ ' + fmt(settle, 3) + ' s , שגיאת מצב מתמיד: ' + fmt(sp - y),
+        'זמן התייצבות (±2%): ' + (Math.abs(y - sp) > 0.02 * Math.abs(sp || 1) ? 'לא התייצב בתוך זמן הסימולציה' : '≈ ' + fmt(settle, 3) + ' s') + ' , שגיאת מצב מתמיד: ' + fmt(sp - y),
         'טיפ כוונון: Ki מוחק שגיאה מתמדת אך מוסיף חריגה; Kd מרסן אך רגיש לרעש; עם השהיה — הורד Kp/Ki.'].join('\n'),
         title: 'תגובת מדרגה בחוג סגור', xlabel: 't [s]',
         series: [{ pts: pts, label: 'y(t)' }, { pts: [[0, sp], [T, sp]], color: G3, dash: [6, 5], label: 'setpoint' }] };
     } },
 
-  { id: 'em', icon: '∮', title: 'שדות אלקטרומגנטיים', desc: 'שדה מטען נקודתי, פוטנציאל, כוח לורנץ ורדיוס ציקלוטרון.',
+  { id: 'em', icon: '∮', title: 'שדות אלקטרומגנטיים', desc: 'שדה מטען נקודתי, פוטנציאל וכוח לורנץ.',
     fields: [['q', 'מטען מקור q [µC]', 5, 'n'], ['r', 'מרחק r [m]', 0.2, 'n'], ['epsr', 'εr של התווך', 1, 'n'],
       ['qt', 'מטען בוחן [µC]', 1, 'n'], ['B', 'שדה מגנטי B [T]', 0.5, 'n'], ['vel', 'מהירות מטען בוחן [m/s]', 100000, 'n'], ['ang', 'זווית v מול B [°]', 90, 'n']],
     compute: function (v) {
@@ -365,11 +367,11 @@
       ['vl', 'מתח קו VL [V]', 400, 'n'], ['il', 'זרם קו IL [A]', 25, 'n'], ['pf', 'מקדם הספק pf', 0.85, 'n'],
       ['kind', 'סוג עומס', 'lag', 's', [['lag', 'השראי (זרם מפגר)'], ['lead', 'קיבולי (זרם מקדים)']]], ['freq', 'תדר [Hz]', 50, 'n']],
     compute: function (v) {
-      var VL = n(v, 'vl'), IL = n(v, 'il'), pf = Math.max(-1, Math.min(1, n(v, 'pf', 1))), phi = Math.acos(Math.abs(pf)) * (v.kind === 'lead' ? -1 : 1);
+      var VL = n(v, 'vl'), IL = n(v, 'il'), pf = Math.max(0, Math.min(1, n(v, 'pf', 1))), phi = Math.acos(Math.abs(pf)) * (v.kind === 'lead' ? -1 : 1);
       var S = Math.sqrt(3) * VL * IL, P = S * pf, Q = S * Math.sin(phi);
       var Vph = v.conn === 'Y' ? VL / Math.sqrt(3) : VL, Iph = v.conn === 'Y' ? IL : IL / Math.sqrt(3);
       var Z = Vph / (Iph || 1), R = Z * Math.cos(phi), X = Z * Math.sin(phi);
-      var comp = Q > 0 ? 'קבלי פיצוי ל-pf=1: Qc = ' + eng(Q, 'var') + ' → C לפאזה (Y) = Q/(3·ω·Vph²) = ' + eng(Q / (3 * 2 * Math.PI * n(v, 'freq', 50) * Vph * Vph), 'F') : 'אין צורך בפיצוי קיבולי (Q ≤ 0)';
+      var comp = Q > 0 ? 'קבלי פיצוי ל-pf=1: Qc = ' + eng(Q, 'var') + ' → C לפאזה (Y) = Q/(3·ω·(VL/√3)²) = ' + eng(Q / (3 * 2 * Math.PI * n(v, 'freq', 50) * Math.pow(VL / Math.sqrt(3), 2)), 'F') : 'אין צורך בפיצוי קיבולי (Q ≤ 0)';
       return { text: ['S = √3·VL·IL = ' + eng(S, 'VA') + ' , P = S·pf = ' + eng(P, 'W') + ' , Q = S·sinφ = ' + eng(Q, 'var') + ' , φ = ' + fmt(phi * 180 / Math.PI, 2) + '°',
         'חיבור ' + (v.conn === 'Y' ? 'Y: Vph = VL/√3' : 'Δ: Vph = VL') + ' = ' + eng(Vph, 'V') + ' , Iph = ' + eng(Iph, 'A'),
         'עכבת פאזה Zph = Vph/Iph = ' + fmt(Z) + ' Ω ∠' + fmt(phi * 180 / Math.PI, 1) + '° = ' + fmt(R) + (X >= 0 ? ' + j' : ' − j') + fmt(Math.abs(X)) + ' Ω' +
@@ -406,7 +408,7 @@
       for (var k = 0; k <= N / 2; k++) {
         var re = 0, im = 0;
         for (var m = 0; m < N; m++) { var ang = -2 * Math.PI * k * m / N; re += x[m] * Math.cos(ang); im += x[m] * Math.sin(ang); }
-        var mag = Math.hypot(re, im) * 2 / N * (v.win === 'rect' ? 1 : 2);
+        var mag = Math.hypot(re, im) * 2 / N * (v.win === 'rect' ? 1 : v.win === 'hamming' ? 1 / 0.54 : 2);
         spec.push([k * fs / N, mag]); if (mag > peak[1]) peak = [k * fs / N, mag];
       }
       function alias(f) { var r = f % fs; return r > fs / 2 ? fs - r : r; }
@@ -444,8 +446,8 @@
 
   { id: 'transistor', icon: '⊣', title: 'טרנזיסטורים ומגברים', desc: 'נקודת עבודה BJT-CE / MOSFET-CS, gm, הגבר וקו עומס.',
     fields: [['mode', 'סוג', 'bjt', 's', [['bjt', 'BJT — פולט משותף CE'], ['mos', 'MOSFET — מקור משותף CS']]],
-      ['vcc', 'Vcc/Vdd [V]', 12, 'n'], ['rc', 'Rc/Rd [kΩ]', 4.7, 'n'], ['rb', 'Rb [kΩ] (BJT)', 470, 'n'], ['beta', 'β (BJT)', 150, 'n'],
-      ['re', 'Re/Rs [kΩ]', 1, 'n'], ['rl', 'RL [kΩ]', 10, 'n'], ['kn', 'Kn [mA/V²] (MOS)', 0.5, 'n'], ['vgs', 'Vgs [V] (MOS)', 3, 'n'], ['vth', 'Vth [V] (MOS)', 1, 'n']],
+      ['vcc', 'Vcc/Vdd [V]', 12, 'n'], ['rc', 'Rc/Rd [kΩ]', 2.2, 'n'], ['rb', 'Rb [kΩ] (BJT)', 470, 'n'], ['beta', 'β (BJT)', 150, 'n'],
+      ['re', 'Re/Rs [kΩ]', 0.1, 'n'], ['rl', 'RL [kΩ]', 10, 'n'], ['kn', 'Kn [mA/V²] (MOS)', 0.5, 'n'], ['vgs', 'Vgs [V] (MOS)', 3, 'n'], ['vth', 'Vth [V] (MOS)', 1, 'n']],
     compute: function (v) {
       var Vcc = n(v, 'vcc'), Rc = n(v, 'rc') * 1e3, RL = n(v, 'rl') * 1e3, Rpar = Rc * RL / (Rc + RL), lines = [], pts = [], mark;
       if (v.mode === 'mos') {
@@ -453,8 +455,8 @@
         var Vds = Vcc - Id * (Rc + Rs), gm = 2 * Kn * Math.max(Vov, 0), Av = -gm * Rpar / (1 + gm * Rs);
         lines = ['Vov = Vgs−Vth = ' + fmt(Vov) + ' V → Id = Kn·Vov² = ' + eng(Id, 'A'),
           'Vds = Vdd − Id(Rd+Rs) = ' + fmt(Vds) + ' V → אזור: ' + (Vov <= 0 ? 'קטעון (cutoff)' : Vds >= Vov ? 'רוויה (saturation) ✓' : 'לינארי/טריודה — לא טוב להגבר'),
-          'gm = 2Kn·Vov = ' + eng(gm, 'S') + ' , Av = −gm(Rd∥RL)/(1+gm·Rs) = ' + fmt(Av, 2) + ' (' + fmt(20 * Math.log10(Math.abs(Av) || 1e-9), 1) + ' dB)',
-          'הספק בטרנזיסטור: ' + eng(Vds * Id, 'W')];
+          (Vov > 0 && Vds >= Vov ? 'gm = 2Kn·Vov = ' + eng(gm, 'S') + ' , Av = −gm(Rd∥RL)/(1+gm·Rs) = ' + fmt(Av, 2) + ' (' + fmt(20 * Math.log10(Math.abs(Av) || 1e-9), 1) + ' dB)' : 'gm/Av: לא תקפים באזור זה (הנוסחאות מניחות רוויה)'),
+          (Vov > 0 && Vds >= Vov ? 'הספק בטרנזיסטור: ' + eng(Vds * Id, 'W') : 'הספק/תנודה: לא תקפים באזור זה')];
         for (var s2 = 0.5; s2 <= 2.01; s2 += 0.5) { var curve = []; for (var i = 0; i <= 60; i++) { var vd = Vcc * i / 60, idd = Kn * Math.pow(Vov * s2, 2); if (vd < Vov * s2) idd = 2 * Kn * (Vov * s2 * vd - vd * vd / 2); curve.push([vd, idd * 1000]); } pts.push({ pts: curve, color: G3 }); }
         mark = [Vds, Id * 1000];
         pts.push({ pts: [[0, Vcc / (Rc + Rs) * 1000], [Vcc, 0]], color: G2, dash: [6, 5], label: 'קו עומס' });
@@ -465,9 +467,9 @@
       var gm2 = Ic / 0.02585, rpi = beta / gm2, Av2 = -gm2 * Rpar / (1 + gm2 * Re);
       lines = ['Ib = (Vcc−Vbe)/(Rb+(β+1)Re) = ' + eng(Ib, 'A') + ' , Ic = β·Ib = ' + eng(Ic, 'A') + ' , Ie = ' + eng(Ic + Ib, 'A'),
         'Vce = Vcc − Ic·Rc − Ie·Re = ' + fmt(Vce) + ' V → אזור: ' + (Vce > 0.3 ? 'פעיל (active) ✓' : 'רוויה! הורד Rb/הגדל Rc… בעצם הגדל Rb או הקטן Rc'),
-        'gm = Ic/VT = ' + eng(gm2, 'S') + ' , rπ = β/gm = ' + eng(rpi, 'Ω') + ' , re = 1/gm = ' + eng(1 / gm2, 'Ω'),
-        'Av = −gm(Rc∥RL)/(1+gm·Re) = ' + fmt(Av2, 2) + ' (' + fmt(20 * Math.log10(Math.abs(Av2) || 1e-9), 1) + ' dB)' + (Re === 0 ? '' : ' ; בלי Re היה Av ≈ ' + fmt(-gm2 * Rpar, 1)),
-        'הספק בטרנזיסטור: ' + eng(Vce * Ic, 'W') + ' , תנודת מוצא מרבית ≈ ±' + fmt(Math.min(Vce - 0.3, Ic * Rpar), 2) + ' V'];
+        (Vce > 0.3 ? 'gm = Ic/VT = ' + eng(gm2, 'S') + ' , rπ = β/gm = ' + eng(rpi, 'Ω') + ' , re = 1/gm = ' + eng(1 / gm2, 'Ω') : 'gm/rπ/re: לא תקפים באזור זה (הנוסחאות מניחות אזור פעיל)'),
+        (Vce > 0.3 ? 'Av = −gm(Rc∥RL)/(1+gm·Re) = ' + fmt(Av2, 2) + ' (' + fmt(20 * Math.log10(Math.abs(Av2) || 1e-9), 1) + ' dB)' + (Re === 0 ? '' : ' ; בלי Re היה Av ≈ ' + fmt(-gm2 * Rpar, 1)) : 'Av: לא תקף באזור זה'),
+        (Vce > 0.3 ? 'הספק בטרנזיסטור: ' + eng(Vce * Ic, 'W') + ' , תנודת מוצא מרבית ≈ ±' + fmt(Math.min(Vce - 0.3, Ic * Rpar), 2) + ' V' : 'הספק/תנודת מוצא: לא תקפים באזור זה')];
       for (var f = 0.5; f <= 2.01; f += 0.5) { var c2 = []; for (var j = 0; j <= 60; j++) { var vc = Vcc * j / 60; c2.push([vc, Ic * f * (1 - Math.exp(-vc / 0.15)) * 1000]); } pts.push({ pts: c2, color: G3 }); }
       pts.push({ pts: [[0, Vcc / (Rc + Re) * 1000], [Vcc, 0]], color: G2, dash: [6, 5], label: 'קו עומס' });
       return { text: lines.join('\n'), title: 'Ic [mA] מול Vce [V] + קו עומס', xlabel: 'Vce [V]', series: pts.concat([{ pts: [[Vce, Ic * 1000]], mark: [Vce, Ic * 1000], label: 'Q' }]) };
@@ -494,7 +496,8 @@
         chk(count(/\bmodule\b/g) === count(/\bendmodule\b/g), 'module/endmodule מאוזנים', 'לכל module צריך endmodule');
         chk(count(/\bbegin\b/g) === count(/\bend\b/g), 'begin/end מאוזנים', 'ספור begin מול end');
         chk(!/always\s*@\s*\(\s*posedge/.test(code) || /<=/.test(code), 'ב-always @(posedge) משתמשים ב-<= (non-blocking)', 'לוגיקה סדרתית: q <= d; לא q = d;');
-        chk(!/always\s*@\s*\*/.test(code) || !/<=/.test(code.split(/always\s*@\s*\*/)[1] || ''), 'ב-always @* משתמשים ב-= (blocking)', 'לוגיקה צירופית: y = a & b;');
+        var combMatch = code.match(/always\s*@\s*\*([\s\S]*?)(?=\balways\b|\bendmodule\b|$)/), combBlock = combMatch ? combMatch[1] : '';
+        chk(!/always\s*@\s*\*/.test(code) || !/<=/.test(combBlock), 'ב-always @* משתמשים ב-= (blocking)', 'לוגיקה צירופית: y = a & b;');
         chk(!/\bcase\b/.test(code) || /\bdefault\b/.test(code), 'ל-case יש default (מניעת latch)', 'הוסף default: ...');
         chk(!/#\s*\d/.test(code.replace(/parameter[^;]*/g, '')), 'אין השהיות # (לא ניתן לסינתזה)', '#10 מתאים רק ל-testbench');
         chk(/input|output|inout/.test(code), 'מוגדרים פורטים', 'input/output בפורטי המודול');
@@ -516,20 +519,20 @@
       var need = n(v, 'target') / 1000 / tick, fits = need <= maxCount;
       var ubrr = Math.round(clk / (16 * n(v, 'baud', 9600))) - 1, actualBaud = clk / (16 * (ubrr + 1));
       var baudErr = 100 * (actualBaud - n(v, 'baud')) / n(v, 'baud');
-      var pwmFreq = clk / (pre * (n(v, 'pwmTop', 255) + 1)), duty = Math.max(0, Math.min(100, n(v, 'duty')));
+      var pwmTop = n(v, 'pwmTop', 255), pwmFreq = clk / (pre * (pwmTop + 1)), duty = Math.max(0, Math.min(100, n(v, 'duty'))), ocr = Math.max(0, Math.min(pwmTop, Math.round(duty / 100 * (pwmTop + 1)) - 1));
       var pts = [], period = 1000 / pwmFreq;
       for (var i = 0; i <= 200; i++) { var t = 2 * period * i / 200; pts.push([t, (t % period) < period * duty / 100 ? 1 : 0]); }
       return { text: ['טיימר: tick = prescaler/clk = ' + eng(tick, 's') + ' , גלישה כל ' + eng(overflow, 's') + ' (' + fmt(1 / overflow, 3) + ' Hz)',
         'להשהיה ' + fmt(n(v, 'target')) + 'ms צריך ' + fmt(need, 1) + ' ticks → ' + (fits ? 'נכנס בטיימר ' + bits + '-bit ✓ (OCR = ' + (Math.round(need) - 1) + ' במצב CTC)' : 'לא נכנס! הגדל prescaler/רוחב או ספור גלישות: ' + fmt(Math.ceil(need / maxCount)) + ' גלישות'),
         'UART: UBRR = clk/(16·baud)−1 = ' + ubrr + ' → baud בפועל ' + fmt(actualBaud, 1) + ' , שגיאה ' + fmt(baudErr, 2) + '% ' + (Math.abs(baudErr) < 2 ? '✓ תקין' : '✗ גדולה מ-2% — נסה U2X או שעון אחר'),
-        'PWM: f = clk/(prescaler·(TOP+1)) = ' + eng(pwmFreq, 'Hz') + ' , duty ' + fmt(duty) + '% → OCR ≈ ' + Math.round(n(v, 'pwmTop') * duty / 100) + ' , מתח ממוצע (3.3V) = ' + fmt(3.3 * duty / 100, 3) + ' V',
+        'PWM: f = clk/(prescaler·(TOP+1)) = ' + eng(pwmFreq, 'Hz') + ' , duty ' + fmt(duty) + '% → OCR = ' + ocr + ' , מתח ממוצע (3.3V) = ' + fmt(3.3 * duty / 100, 3) + ' V',
         'זיכרון: טיימר ' + bits + '-bit סופר עד ' + fmt(maxCount - 1, 0) + ' · ADC 10-bit: LSB = Vref/1024'].join('\n'),
         title: 'גל PWM (2 מחזורים)', xlabel: 't [ms]', series: [{ pts: pts, label: 'PWM' }] };
     } },
 
   { id: 'ode', icon: '∫', title: 'ODE שלב-שלב (RK4)', desc: 'פתרון נומרי Runge-Kutta עם טבלת צעדים מלאה וגרף.',
     fields: [['kind', 'משוואה', 'decay', 's', [['decay', "y' = −a·y + b"], ['logistic', "לוגיסטית y' = a·y(1−y/b)"], ['osc', "מתנד y'' + 2a·y' + b²·y = 0"]]],
-      ['a', 'a', 1.5, 'n'], ['b', 'b', 3, 'n'], ['y0', 'y(0)', 0, 'n'], ['v0', "y'(0) (למתנד)", 0, 'n'], ['h', 'צעד h', 0.1, 'n'], ['steps', 'מספר צעדים', 60, 'n']],
+      ['a', 'a', 1.5, 'n'], ['b', 'b', 3, 'n'], ['y0', 'y(0)', 0.1, 'n'], ['v0', "y'(0) (למתנד)", 0, 'n'], ['h', 'צעד h', 0.1, 'n'], ['steps', 'מספר צעדים', 60, 'n']],
     compute: function (v) {
       var a = n(v, 'a'), b = n(v, 'b'), h = Math.max(n(v, 'h', 0.1), 1e-6), steps = Math.max(1, Math.min(3000, Math.round(n(v, 'steps', 60))));
       function f(state) {
@@ -537,7 +540,7 @@
         if (v.kind === 'logistic') return [a * state[0] * (1 - state[0] / (b || 1))];
         return [state[1], -2 * a * state[1] - b * b * state[0]];
       }
-      var state = v.kind === 'osc' ? [n(v, 'y0'), n(v, 'v0')] : [n(v, 'y0') || (v.kind === 'logistic' ? 0.1 : 0)];
+      var state = v.kind === 'osc' ? [n(v, 'y0'), n(v, 'v0')] : [n(v, 'y0')];
       var pts = [[0, state[0]]], rows = ['צעד | t | y' + (v.kind === 'osc' ? " | y'" : ' | k1 | k2 | k3 | k4')];
       for (var i = 1; i <= steps; i++) {
         var k1 = f(state), s2 = state.map(function (y, j) { return y + h / 2 * k1[j]; }), k2 = f(s2),
@@ -547,7 +550,7 @@
         pts.push([i * h, state[0]]);
         if (i <= 12) rows.push(i + ' | ' + fmt(i * h, 3) + ' | ' + fmt(state[0], 6) + (v.kind === 'osc' ? ' | ' + fmt(state[1], 6) : ' | ' + [k1, k2, k3, k4].map(function (k) { return fmt(k[0], 5); }).join(' | ')));
       }
-      var analytic = v.kind === 'decay' ? 'פתרון אנליטי: y(t) = b/a + (y0−b/a)e^(−at) → מצב מתמיד y∞ = ' + fmt(b / (a || 1)) + ' , τ = ' + eng(1 / (a || 1), 's')
+      var analytic = v.kind === 'decay' ? (a === 0 ? 'פתרון אנליטי: y(t) = y0 + b·t = ' + fmt(n(v, 'y0')) + ' + ' + fmt(b) + '·t (אין מצב מתמיד)' : 'פתרון אנליטי: y(t) = b/a + (y0−b/a)e^(−at) → מצב מתמיד y∞ = ' + fmt(b / a) + ' , τ = ' + eng(1 / a, 's'))
         : v.kind === 'logistic' ? 'קיבולת נשיאה K=b=' + fmt(b) + ' , נקודות שיווי משקל: y=0 (לא יציבה), y=' + fmt(b) + ' (יציבה)'
         : 'ωn=b=' + fmt(b) + ' rad/s , ζ=a/b=' + fmt(a / (b || 1), 3) + ' → ' + (a < b ? 'תת-ריסון, ωd=' + fmt(Math.sqrt(b * b - a * a), 3) : a === b ? 'ריסון קריטי' : 'יתר-ריסון');
       return { text: [analytic, 'RK4: yₙ₊₁ = yₙ + h/6·(k1+2k2+2k3+k4) , שגיאה מקומית O(h⁵)', '', rows.join('\n'),
@@ -664,7 +667,9 @@
       var R = 1.72e-8 * L / (wMm / 1000 * oz * 35e-6);
       var volt = n(v, 'voltage'), clearance = volt <= 15 ? 0.13 : volt <= 30 ? 0.25 : volt <= 50 ? 0.6 : volt <= 100 ? 0.8 : volt <= 170 ? 1.25 : volt <= 250 ? 2.5 : volt * 0.01;
       var h = Math.max(n(v, 'h', 0.2), 0.01), epsr = Math.max(n(v, 'epsr', 4.4), 1);
-      var z0 = 87 / Math.sqrt(epsr + 1.41) * Math.log(5.98 * h / (0.8 * wMm + oz * 0.035)); // Hammerstad מקורב
+      var wh = wMm / h, epsEff = (epsr + 1) / 2 + (epsr - 1) / 2 * Math.pow(1 + 12 * h / wMm, -0.5); // Hammerstad-Jensen
+      var z0 = wh <= 1 ? 60 / Math.sqrt(epsEff) * Math.log(8 * h / wMm + wMm / (4 * h))
+        : 120 * Math.PI / (Math.sqrt(epsEff) * (wh + 1.393 + 0.667 * Math.log(wh + 1.444)));
       return { text: ['IPC-2221 (שכבה חיצונית): מוליך ' + fmt(wMm) + 'mm / ' + fmt(oz) + 'oz נושא עד ≈ ' + fmt(Imax, 2) + ' A בעליית ' + fmt(dT) + '°C → ' + (I <= Imax ? 'הזרם שלך תקין ✓' : 'הזרם חורג ✗'),
         'רוחב נדרש ל-' + fmt(I) + 'A: ≈ ' + fmt(wReqMm, 2) + ' mm',
         'התנגדות מוליך: ' + eng(R, 'Ω') + ' · מפל מתח: ' + eng(I * R, 'V') + ' · חימום I²R: ' + eng(I * I * R, 'W'),

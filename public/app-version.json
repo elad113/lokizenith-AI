@@ -27,11 +27,20 @@
       "version": "2.2.1",
       "sha256": "570fb0d462f9339bd4bc317e43a54a6f70a31ba725b519eace771bdc7de57a1d",
       "sizeBytes": 729921
+    },
+    "linux": {
+      "label": "Download for Linux",
+      "file": "Lokizenith-AI-Linux-2.2.1.tar.gz",
+      "url": "https://storage.googleapis.com/lokizenith-ai-app-downloads/Lokizenith-AI-Linux-2.2.1.tar.gz",
+      "sha256": "c883f3d21a18e8d8efc6ab57fd877b5cc0f2d23176236efd010b0f1f280e6881",
+      "sizeBytes": 106764589,
+      "contentType": "application/gzip",
+      "version": "2.2.1"
     }
   },
   "desktopFeatures": [
     "LokiSky: press Ctrl+Alt+Space, talk or type in the small floating bar, and Lokizenith controls your PC until the task is done or you press Stop in the bar",
-    "One small floating bar on top of every app \u2014 the only LokiSky prompt",
+    "One small floating bar on top of every app — the only LokiSky prompt",
     "Voice calls that keep working while Lokizenith controls your PC",
     "All permissions granted to the app, with a first-run check and clear fixes",
     "System tray, Start with Windows (optional) and Run as administrator (optional)",

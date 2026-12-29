@@ -43,7 +43,7 @@ async function checkUpdate(manifest){
   if(btn)btn.disabled=false;
 }
 function render(root,m){
-  const native=detectNative(),win=m.downloads.windows,and=m.downloads.android;
+  const native=detectNative(),win=m.downloads.windows,and=m.downloads.android,lin=m.downloads.linux||{};
   const ua=navigator.userAgent||'',isIOS=/iPhone|iPad|iPod/i.test(ua),isAndroid=/Android/i.test(ua);
   const feats=(m.desktopFeatures&&m.desktopFeatures.length?m.desktopFeatures:['חלון עצמאי בלי לשוניות דפדפן','סמל Lokizenith במסך הבית / שולחן העבודה','עדכון אפליקציה נפרד מהאתר','עבודה אופליין ומטמון','התראות ושיתוף מסך','אותו חשבון וצ׳אטים כמו באתר']);
   root.innerHTML=`
@@ -55,6 +55,7 @@ function render(root,m){
     <div class="da-ver"><span class="da-chip">גרסה v${esc(m.version||'1.1.0')}</span><span class="da-chip">${native?'אתם כבר באפליקציה':'האתר עצמו, כאפליקציה'}</span><span class="da-chip">עדכון עצמאי</span></div>
     <div class="da-two">
       <a class="da-dl da-computer" id="daComputerBtn" href="${esc(win.url)}" download="${esc(win.file||'Lokizenith-AI-Setup.exe')}">הורדה למחשב<small>Windows v${esc(win.version||m.version||'')} ${esc(fmt(win.sizeBytes))}</small></a>
+      <a class="da-dl da-linux" id="daLinuxBtn" href="${esc(lin.url||'')}" download="${esc(lin.file||'Lokizenith-AI-Linux.tar.gz')}">הורדה ל־Linux<small>Linux v${esc(lin.version||m.version||'')} ${esc(fmt(lin.sizeBytes))}</small></a>
       <a class="da-dl da-phone" id="daPhoneBtn" href="${esc(and.url)}" download="${esc(and.file||'Lokizenith-AI.apk')}">הורדה לטלפון<small>Android APK v${esc(and.version||m.version||'')} ${esc(fmt(and.sizeBytes))}</small></a>
     </div>
     <button type="button" class="da-install" id="daInstallBtn" ${deferredInstall?'':'hidden'}>התקן כאפליקציה במכשיר הזה</button>
@@ -67,6 +68,7 @@ function render(root,m){
   </section>
   <div class="da-grid">
     <article class="da-card"><h2>מחשב</h2><p>האתר עצמו בחלון Windows עם סמל Lokizenith, מגש מערכת, קיצורי מקלדת, קבצים מקומיים, שיתוף מסך ו־LokiSky צף מעל כל האפליקציות.</p><div class="da-meta">v${esc(win.version||m.version||'')} · ${esc(win.file||'')} ${esc(fmt(win.sizeBytes))}</div><a class="da-dl" href="${esc(win.url)}" download="${esc(win.file||'')}">הורדה למחשב</a></article>
+    <article class="da-card"><h2>Linux</h2><p>האתר עצמו כאפליקציית Linux עם סמל Lokizenith, מגש מערכת, קיצורי מקלדת ו־LokiSky צף מעל כל האפליקציות. שליטת LokiSky ב־Linux דורשת xdotool.</p><div class="da-meta">v${esc(lin.version||m.version||'')} · ${esc(lin.file||'')} ${esc(fmt(lin.sizeBytes))}</div><a class="da-dl" href="${esc(lin.url||'')}" download="${esc(lin.file||'')}">הורדה ל־Linux</a></article>
     <article class="da-card"><h2>טלפון</h2><p>האתר עצמו כ־APK לאנדרואיד עם סמל Lokizenith במסך הבית, מסך מלא, התראות ושיתוף מסך. בלי LokiSky בטלפון.</p><div class="da-meta">v${esc(and.version||m.version||'')} · ${esc(and.file||'')} ${esc(fmt(and.sizeBytes))}</div><a class="da-dl" href="${esc(and.url)}" download="${esc(and.file||'')}">הורדה לטלפון</a></article>
   </div>
   <section class="da-features"><h3>מה יש באפליקציה</h3><ul>${feats.map(f=>'<li><span>✦</span><span>'+esc(f)+'</span></li>').join('')}</ul></section>

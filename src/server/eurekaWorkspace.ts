@@ -7,6 +7,7 @@
  */
 import crypto from 'crypto';
 import type express from 'express';
+import { registerEurekaWindowsRoutes } from './eurekaWindows.ts';
 import { store, persistStore } from './store.ts';
 import { isRootAdminAccount, type AccountRecord } from '../utils/authQuota.ts';
 import { callKeyedAiChain } from './aiKeyChain.ts';
@@ -131,6 +132,7 @@ function stateSummary(st: any): string {
 }
 
 export function registerEurekaWorkspaceRoutes(app: express.Express, helpers: { getAuthUser: (req: express.Request) => AccountRecord | undefined | null }) {
+  registerEurekaWindowsRoutes(app, helpers);
   const { getAuthUser } = helpers;
   const need = (req: express.Request, res: express.Response): AccountRecord | null => {
     const u = getAuthUser(req);
